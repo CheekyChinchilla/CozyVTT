@@ -215,7 +215,7 @@ describe('the sheet of an installed game system', () => {
     expect(within(section('Cargo')).getByText('Nothing listed yet.')).toBeInTheDocument();
     expect(screen.queryByText(/Switch to edit mode/)).toBeNull();
     // The Flexible sheet's list keeps its own words.
-    render(<ListDisplay section={{ id: 'kit', title: 'Kit', type: 'list', items: [] }} />);
+    render(<ListDisplay section={{ id: 'kit', title: 'Kit', type: 'list', items: [] }} called="Kit" />);
     expect(screen.getByText('No items in this list. Switch to edit mode to add items.')).toBeInTheDocument();
   });
 

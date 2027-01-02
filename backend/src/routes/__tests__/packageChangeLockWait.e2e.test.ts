@@ -14,7 +14,7 @@ import { createTestApp } from '../../__tests__/helpers/test-app';
 import { prisma, createTestUser, cleanupUsers, TEST_PASSWORD } from '../../__tests__/helpers/db';
 import { bytesOf, exampleCopy } from '../../validators/systemPackage/__fixtures__/refused/cases';
 import { ADMIN_MFA_POLICY_MESSAGE, resetAdminMfaPolicyCache } from '../../services/adminMfaPolicy';
-import { REPLACING_LOCK_WAIT_MS } from '../../services/installedGameSystems';
+import { REPLACING_LOCK } from '../../services/installedGameSystems';
 import { toJson } from '../../utils/prisma-json';
 
 jest.setTimeout(120_000);
@@ -27,8 +27,8 @@ const systems: string[] = [];
 let admin: ReturnType<typeof request.agent>;
 let ownerId = '';
 
-/** How long the other transaction holds the character's row: longer than a change may wait, well inside the time it is given. */
-const HELD_MS = REPLACING_LOCK_WAIT_MS + 12_000;
+/** How long a change waits for the row here, and how much longer it may take in all. */
+const [WAITS_MS, AT_MOST_MS] = [500, 8_000];
 
 const send = (method: 'post' | 'put', url: string, bytes: Buffer): request.Test =>
   admin[method](url).attach('file', bytes, { filename: 'package.json', contentType: 'application/json' });
@@ -55,17 +55,19 @@ function nextVersion(id: string): Buffer {
   return bytesOf(pkg);
 }
 
-/** Holds the character's row locked for HELD_MS in a transaction of its own, as a slow save would; resolves once the lock is taken. */
-async function holdRow(characterId: string): Promise<{ released: Promise<void> }> {
+/** Holds the character's row locked in a transaction of its own until it is let go, as a slow save would; resolves once the lock is taken. */
+async function holdRow(characterId: string): Promise<{ letGo: () => Promise<void> }> {
   let taken: () => void = () => {};
   const isTaken = new Promise<void>((resolve) => { taken = resolve; });
+  let end: () => void = () => {};
+  const isOver = new Promise<void>((resolve) => { end = resolve; });
   const released = prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM "Character" WHERE id = ${characterId} FOR UPDATE`;
     taken();
-    await new Promise((resolve) => { setTimeout(resolve, HELD_MS); });
-  }, { timeout: HELD_MS + 10_000 });
+    await isOver;
+  }, { timeout: 60_000 });
   await isTaken;
-  return { released };
+  return { letGo: () => { end(); return released; } };
 }
 
 /** How long `work` takes, in milliseconds, with what it answers. */
@@ -101,17 +103,23 @@ afterAll(async () => {
 });
 
 describe('a row another transaction holds', () => {
+  const { waitMs } = REPLACING_LOCK;
+  beforeEach(() => { jest.replaceProperty(REPLACING_LOCK, 'waitMs', WAITS_MS); });
+  afterEach(() => { jest.restoreAllMocks(); });
+
+  it('is waited for five seconds', () => { expect(waitMs).toBe(5_000); });
+
   it('ends an update in a few seconds as one something being saved holds back, nothing changed', async () => {
     const { id, characterId } = await packageWithCharacter();
     const before = await prisma.character.findUniqueOrThrow({ where: { id: characterId } });
-    const { released } = await holdRow(characterId);
-    const update = await timed(() => send('put', `${ROOT}/${id}`, nextVersion(id)));
-    await released;
+    const { letGo } = await holdRow(characterId);
+    const update = await timed(() => send('put', `${ROOT}/${id}`, nextVersion(id))).finally(letGo);
     expect({ status: update.value.status, body: update.value.body }).toEqual({
       status: 409,
       body: { error: 'Conflict', message: 'Something on this game system is being saved right now. Nothing was changed. Try again in a moment.' },
     });
-    expect(update.ms).toBeLessThan(HELD_MS - 4_000);
+    expect(update.ms).toBeGreaterThanOrEqual(WAITS_MS);
+    expect(update.ms).toBeLessThan(AT_MOST_MS);
     expect(await prisma.character.findUniqueOrThrow({ where: { id: characterId } })).toEqual(before);
     expect((await prisma.installedGameSystem.findUniqueOrThrow({ where: { id } })).version).toBe('1.0.0');
   });
@@ -119,14 +127,14 @@ describe('a row another transaction holds', () => {
   it('ends a removal in a few seconds as one something being saved holds back, nothing changed', async () => {
     const { id, characterId } = await packageWithCharacter();
     const before = await prisma.character.findUniqueOrThrow({ where: { id: characterId } });
-    const { released } = await holdRow(characterId);
-    const removal = await timed(() => admin.delete(`${ROOT}/${id}`).send({ confirmId: id }));
-    await released;
+    const { letGo } = await holdRow(characterId);
+    const removal = await timed(() => admin.delete(`${ROOT}/${id}`).send({ confirmId: id })).finally(letGo);
     expect({ status: removal.value.status, body: removal.value.body }).toEqual({
       status: 409,
       body: { error: 'Conflict', message: 'Something on this game system is being saved right now. Nothing was changed. Try again in a moment.' },
     });
-    expect(removal.ms).toBeLessThan(HELD_MS - 4_000);
+    expect(removal.ms).toBeGreaterThanOrEqual(WAITS_MS);
+    expect(removal.ms).toBeLessThan(AT_MOST_MS);
     expect(await prisma.character.findUniqueOrThrow({ where: { id: characterId } })).toEqual(before);
     expect(await prisma.installedGameSystem.findUnique({ where: { id } })).not.toBeNull();
   });

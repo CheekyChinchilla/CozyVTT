@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 /**
  * A number input you can actually clear and retype.
@@ -36,7 +36,7 @@ interface NumberFieldProps {
    */
   integer?: boolean;
   /**
-   * Committed when the field is left empty or unparseable. Defaults to
+   * Committed when what was typed leaves the field empty or unparseable. Defaults to
    * `min ?? 0`. Null commits nothing and shows the committed value again, for
    * a box whose stored value it cannot show and must not replace.
    */
@@ -48,6 +48,10 @@ interface NumberFieldProps {
   'aria-label'?: string;
   /** Marks the box as holding a value the form refused, or none where one is needed. */
   'aria-invalid'?: boolean;
+  /** The id of the message that says why. */
+  'aria-describedby'?: string;
+  /** The key of what a form may ask of the box, for its list of refusals to find it by. */
+  'data-asked'?: string;
   title?: string;
 }
 
@@ -65,12 +69,19 @@ export default function NumberField({
   id,
   'aria-label': ariaLabel,
   'aria-invalid': ariaInvalid,
+  'aria-describedby': ariaDescribedBy,
+  'data-asked': dataAsked,
   title,
 }: NumberFieldProps) {
   // What the box shows. Tracks `value` except while the user is mid-edit, which
   // is the whole point — "" and "-" are valid things to be typing and neither is
   // a number yet.
   const [text, setText] = useState<string>(value == null ? '' : String(value));
+
+  // Whether anything was typed since the box was last left. Focus passing
+  // through is not an edit, whatever the box holds: an empty one stays empty,
+  // and a stored number outside the range stays as it is stored.
+  const typed = useRef(false);
 
   // Follow the value when it changes from outside (a recalculation, a reset, or
   // switching to a different character), without fighting the user's typing.
@@ -85,6 +96,7 @@ export default function NumberField({
   const resolvedFallback = fallback === null ? null : fallback ?? min ?? 0;
 
   const handleChange = (next: string) => {
+    typed.current = true;
     setText(next);
 
     // Commit as soon as it is a number, so downstream derived values (modifiers,
@@ -99,9 +111,10 @@ export default function NumberField({
   };
 
   const handleBlur = () => {
+    if (!typed.current) return;
+    typed.current = false;
     // Now that editing has finished, settle on something valid. A value that
-    // is already the committed one is not reported again: focus passing
-    // through a box is not an edit.
+    // is already the committed one is not reported again.
     if (text === '' || text === '-' || !Number.isFinite(Number(text))) {
       if (resolvedFallback === null) {
         setText(value == null ? '' : String(value));
@@ -128,6 +141,8 @@ export default function NumberField({
       id={id}
       aria-label={ariaLabel}
       aria-invalid={ariaInvalid || undefined}
+      aria-describedby={ariaDescribedBy}
+      data-asked={dataAsked}
       title={title}
       value={text}
       min={min}

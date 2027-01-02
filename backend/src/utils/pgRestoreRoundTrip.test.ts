@@ -25,7 +25,7 @@ import os from 'os';
 import path from 'path';
 import { promisify } from 'util';
 import { Client } from 'pg';
-import { buildDumpArgs, buildRestoreArgs, pgConnection, prepareDumpForRestore } from './pgRestore';
+import { buildDumpArgs, buildRestoreArgs, loadCertainlyFailed, pgConnection, prepareDumpForRestore } from './pgRestore';
 
 jest.setTimeout(180000);
 
@@ -137,6 +137,27 @@ describeWithTools('a backup of an install whose DATABASE_URL names a schema', ()
     expect(await rows(`SELECT v FROM "${NEIGHBOUR}".kept ORDER BY v`)).toEqual(['after the backup', 'before the backup']);
     // The app's own tables in public, which the shared test database holds, are still there.
     expect(await rows(`SELECT to_regclass('public."User"')::text AS v`)).toEqual(['"User"']);
+  });
+
+  it.each([
+    ['could not connect', 2, true, '', (() => {
+      const url = new URL(instanceUrl);
+      url.port = '1';
+      return url.toString();
+    })()],
+    ['meets a statement that fails', 3, true, 'SELECT 1 / 0;', instanceUrl],
+    ['loses its connection', 2, false, 'SELECT pg_terminate_backend(pg_backend_pid());', instanceUrl],
+  ])('leaves the database as it was where psql %s, and tells whether that is certain', async (_how, code, isCertain, statement, url) => {
+    const users = () => rows(`SELECT id AS v FROM "${SCHEMA}"."User" ORDER BY id`);
+    const before = await users();
+    const [broken, brokenPath] = [path.join(dir, 'broken.sql'), path.join(dir, 'broken-restore.sql')];
+    await fs.writeFile(broken, (await fs.readFile(dumpPath(), 'utf8')).replace(/^-- PostgreSQL database dump complete$/m, (line) => `${statement}\n${line}`));
+    expect((await prepareDumpForRestore(broken, brokenPath, instanceUrl)).refused).toBeNull();
+
+    const end: unknown = await run('psql', buildRestoreArgs(url, brokenPath), { env: pgConnection(url).env }).catch((error: unknown) => error);
+    expect(end).toMatchObject({ code });
+    expect(loadCertainlyFailed(end)).toBe(isCertain);
+    expect(await users()).toEqual(before);
   });
 
   it.each([

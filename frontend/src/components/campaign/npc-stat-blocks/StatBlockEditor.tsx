@@ -15,7 +15,7 @@
  * over its values.
  */
 
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useId } from 'react';
 import { Plus, X, ChevronDown, ChevronRight } from 'lucide-react';
 import type { NpcStatBlock } from '@/types';
 import { ABILITY_KEYS, CHALLENGE_RATINGS } from '@/utils/rules/fifthEdition';
@@ -31,6 +31,7 @@ import { SCORE_BOX_CLASS } from './scoreBox';
 import { changeAbilitiesOrRating } from './statBlockProficiency';
 import { readAttributeModifiers, setAttributeModifier } from './fantasyD20StatBlock';
 import { STAT_BLOCK_LIMITS, statBlockNumberBounds } from '@/constants/statBlockLimits';
+import { namesApart } from '@/utils/namesApart';
 
 interface StatBlockEditorProps {
   statBlock: NpcStatBlock;
@@ -77,6 +78,8 @@ function BuiltInStatBlockEditor({
   const { minScore, maxScore } = statBlockNumberBounds(gameSystem);
   const isFantasyD20 = model === 'fantasyD20';
   const fantasyD20Modifiers = readAttributeModifiers(statBlock);
+  // Each label names its box by an id made from this.
+  const fieldId = useId();
   const [expandedSections, setExpandedSections] = useState<Set<string>>(new Set(['core', 'abilities']));
 
   const toggleSection = (section: string) => {
@@ -120,17 +123,20 @@ function BuiltInStatBlockEditor({
   );
 
   const isExpanded = (s: string) => expandedSections.has(s);
+  /** The id of what a section's heading opens. */
+  const bodyId = (s: string) => `${fieldId}-${s}-section`;
 
   return (
     <div className="space-y-1 text-xs">
       {/* ── Core Stats ── */}
-      <SectionHeader title="Core Stats" section="core" expanded={isExpanded('core')} toggle={toggleSection} />
+      <SectionHeader title="Core Stats" section="core" expanded={isExpanded('core')} controls={bodyId('core')} toggle={toggleSection} />
       {isExpanded('core') && (
-        <div className="space-y-2 pl-1">
+        <div id={bodyId('core')} className="space-y-2 pl-1">
           <div className="grid grid-cols-2 gap-2">
             <div>
-              <label className="text-[10px] text-ink-muted block mb-0.5">Creature Type</label>
+              <label htmlFor={`${fieldId}-creature-type`} className="text-[10px] text-ink-muted block mb-0.5">Creature Type</label>
               <input
+                id={`${fieldId}-creature-type`}
                 type="text"
                 value={statBlock.creatureType || ''}
                 onChange={(e) => update({ creatureType: e.target.value })}
@@ -140,8 +146,9 @@ function BuiltInStatBlockEditor({
               />
             </div>
             <div>
-              <label className="text-[10px] text-ink-muted block mb-0.5">Alignment</label>
+              <label htmlFor={`${fieldId}-alignment`} className="text-[10px] text-ink-muted block mb-0.5">Alignment</label>
               <input
+                id={`${fieldId}-alignment`}
                 type="text"
                 value={statBlock.alignment || ''}
                 onChange={(e) => update({ alignment: e.target.value })}
@@ -153,8 +160,9 @@ function BuiltInStatBlockEditor({
           </div>
           <div className="grid grid-cols-3 gap-2">
             <div>
-              <label className="text-[10px] text-ink-muted block mb-0.5">AC</label>
+              <label htmlFor={`${fieldId}-ac`} className="text-[10px] text-ink-muted block mb-0.5">AC</label>
               <input
+                id={`${fieldId}-ac`}
                 type="number"
                 value={statBlock.ac}
                 onChange={(e) => update({ ac: parseInt(e.target.value, 10) || 0 })}
@@ -198,8 +206,9 @@ function BuiltInStatBlockEditor({
               </div>
             ) : null}
             <div>
-              <label className="text-[10px] text-ink-muted block mb-0.5">XP</label>
+              <label htmlFor={`${fieldId}-xp`} className="text-[10px] text-ink-muted block mb-0.5">XP</label>
               <input
+                id={`${fieldId}-xp`}
                 type="number"
                 value={statBlock.xp ?? ''}
                 onChange={(e) => update({ xp: e.target.value ? parseInt(e.target.value, 10) : undefined })}
@@ -208,8 +217,9 @@ function BuiltInStatBlockEditor({
             </div>
           </div>
           <div>
-            <label className="text-[10px] text-ink-muted block mb-0.5">Speed</label>
+            <label htmlFor={`${fieldId}-speed`} className="text-[10px] text-ink-muted block mb-0.5">Speed</label>
             <input
+              id={`${fieldId}-speed`}
               type="text"
               value={statBlock.speed}
               onChange={(e) => update({ speed: e.target.value })}
@@ -226,16 +236,18 @@ function BuiltInStatBlockEditor({
         title={isFantasyD20 ? 'Attribute Modifiers' : 'Ability Scores'}
         section="abilities"
         expanded={isExpanded('abilities')}
+        controls={bodyId('abilities')}
         toggle={toggleSection}
       />
       {isExpanded('abilities') && isFantasyD20 && (
         // Fantasy d20 stat blocks print modifiers ("Str +4") with no score behind
         // them, so these are entered directly rather than derived from a score.
-        <div className="grid grid-cols-6 gap-1.5 pl-1">
+        <div id={bodyId('abilities')} className="grid grid-cols-6 gap-1.5 pl-1">
           {ABILITY_KEYS.map((ab) => (
             <div key={ab} className="text-center">
-              <label className="text-[9px] font-bold text-brand-ink uppercase block mb-0.5">{ab}</label>
+              <label htmlFor={`${fieldId}-${ab}`} className="text-[9px] font-bold text-brand-ink uppercase block mb-0.5">{ab}</label>
               <input
+                id={`${fieldId}-${ab}`}
                 type="number"
                 aria-label={`${ab} modifier`}
                 min={-10}
@@ -252,12 +264,12 @@ function BuiltInStatBlockEditor({
         </div>
       )}
       {isExpanded('abilities') && !isFantasyD20 && (
-        <div className="grid grid-cols-6 gap-1.5 pl-1">
+        <div id={bodyId('abilities')} className="grid grid-cols-6 gap-1.5 pl-1">
           {ABILITY_KEYS.map((ab) => (
             <div key={ab} className="text-center">
-              <label className="text-[9px] font-bold text-brand-ink uppercase block mb-0.5">{scoreLabel(gameSystem, ab)}</label>
+              <label htmlFor={`${fieldId}-${ab}`} className="text-[9px] font-bold text-brand-ink uppercase block mb-0.5">{scoreLabel(gameSystem, ab)}</label>
               <NumberField
-                aria-label={scoreLabel(gameSystem, ab)}
+                id={`${fieldId}-${ab}`}
                 min={minScore}
                 max={maxScore}
                 fallback={null}
@@ -275,20 +287,23 @@ function BuiltInStatBlockEditor({
       )}
 
       {/* ── Saves & Skills ── */}
-      <SectionHeader title={model === 'printed' ? 'Skills' : 'Saves & Skills'} section="saves" expanded={isExpanded('saves')} toggle={toggleSection} />
-      {isExpanded('saves') &&
-        (model === 'fantasyD20' ? (
-          <FantasyD20ProficiencyEditor statBlock={statBlock} onChange={onChange} />
-        ) : model === 'printed' ? (
-          <PrintedSkillsEditor statBlock={statBlock} onChange={onChange} gameSystem={gameSystem} />
-        ) : (
-          <ProficiencyEditor statBlock={statBlock} onChange={onChange} />
-        ))}
+      <SectionHeader title={model === 'printed' ? 'Skills' : 'Saves & Skills'} section="saves" expanded={isExpanded('saves')} controls={bodyId('saves')} toggle={toggleSection} />
+      {isExpanded('saves') && (
+        <div id={bodyId('saves')}>
+          {model === 'fantasyD20' ? (
+            <FantasyD20ProficiencyEditor statBlock={statBlock} onChange={onChange} />
+          ) : model === 'printed' ? (
+            <PrintedSkillsEditor statBlock={statBlock} onChange={onChange} gameSystem={gameSystem} />
+          ) : (
+            <ProficiencyEditor statBlock={statBlock} onChange={onChange} />
+          )}
+        </div>
+      )}
 
       {/* ── Defenses ── */}
-      <SectionHeader title="Defenses & Senses" section="defenses" expanded={isExpanded('defenses')} toggle={toggleSection} />
+      <SectionHeader title="Defenses & Senses" section="defenses" expanded={isExpanded('defenses')} controls={bodyId('defenses')} toggle={toggleSection} />
       {isExpanded('defenses') && (
-        <div className="pl-1 space-y-1.5">
+        <div id={bodyId('defenses')} className="pl-1 space-y-1.5">
           {([
             ['damageVulnerabilities', 'Damage Vulnerabilities'],
             ['damageResistances', 'Damage Resistances'],
@@ -298,8 +313,9 @@ function BuiltInStatBlockEditor({
             ['languages', 'Languages'],
           ] as const).map(([field, label]) => (
             <div key={field}>
-              <label className="text-[10px] text-ink-muted block mb-0.5">{label}</label>
+              <label htmlFor={`${fieldId}-${field}`} className="text-[10px] text-ink-muted block mb-0.5">{label}</label>
               <input
+                id={`${fieldId}-${field}`}
                 type="text"
                 value={(statBlock[field] as string) || ''}
                 onChange={(e) => update({ [field]: e.target.value || undefined })}
@@ -323,21 +339,24 @@ function BuiltInStatBlockEditor({
         const items = statBlock[field] || [];
         return (
           <div key={field}>
-            <SectionHeader title={titles[field]} section={field} expanded={isExpanded(field)} toggle={toggleSection} />
+            <SectionHeader title={titles[field]} section={field} expanded={isExpanded(field)} controls={bodyId(field)} toggle={toggleSection} />
             {isExpanded(field) && (
-              <ActionListEditor
-                items={items}
-                onChange={(updated) => updateActionList(field, updated)}
-              />
+              <div id={bodyId(field)}>
+                <ActionListEditor
+                  title={titles[field]}
+                  items={items}
+                  onChange={(updated) => updateActionList(field, updated)}
+                />
+              </div>
             )}
           </div>
         );
       })}
 
       {/* ── Notes ── */}
-      <SectionHeader title="Notes" section="notes" expanded={isExpanded('notes')} toggle={toggleSection} />
+      <SectionHeader title="Notes" section="notes" expanded={isExpanded('notes')} controls={bodyId('notes')} toggle={toggleSection} />
       {isExpanded('notes') && (
-        <div className="pl-1">
+        <div id={bodyId('notes')} className="pl-1">
           <textarea
             value={statBlock.notes || ''}
             onChange={(e) => update({ notes: e.target.value || undefined })}
@@ -358,18 +377,23 @@ function SectionHeader({
   title,
   section,
   expanded,
+  controls,
   toggle,
 }: {
   title: string;
   section: string;
   expanded: boolean;
+  /** The id of what it opens. */
+  controls: string;
   toggle: (s: string) => void;
 }) {
   return (
     <button
       type="button"
       onClick={() => toggle(section)}
-      className="flex items-center gap-1 w-full text-left py-1 text-[10px] font-semibold text-brand-ink uppercase tracking-wide hover:text-brand-ink/80 transition-colors"
+      aria-expanded={expanded}
+      aria-controls={controls}
+      className="flex items-center gap-1 w-full text-left py-1 text-[10px] font-semibold text-brand-ink uppercase tracking-wide hover:text-ink transition-colors"
     >
       {expanded ? <ChevronDown className="w-3 h-3" /> : <ChevronRight className="w-3 h-3" />}
       {title}
@@ -379,9 +403,12 @@ function SectionHeader({
 
 
 function ActionListEditor({
+  title,
   items,
   onChange,
 }: {
+  /** The list's heading, which tells its Add entry from another list's. */
+  title: string;
   items: ActionEntry[];
   onChange: (updated: ActionEntry[]) => void;
 }) {
@@ -396,6 +423,8 @@ function ActionListEditor({
     onChange(items.filter((_, i) => i !== idx));
   };
 
+  const called = namesApart(items.map((item, i) => item.name.trim() || `entry ${i + 1}`));
+
   return (
     <div className="pl-1 space-y-1.5">
       {items.map((item, i) => (
@@ -404,6 +433,7 @@ function ActionListEditor({
             <input
               type="text"
               value={item.name}
+              aria-label={`${title} ${i + 1}, name`}
               onChange={(e) => updateItem(i, { name: e.target.value })}
               placeholder="Ability name"
               maxLength={STAT_BLOCK_LIMITS.maxEntryNameLength}
@@ -411,6 +441,7 @@ function ActionListEditor({
             />
             <textarea
               value={item.description}
+              aria-label={`${title} ${i + 1}, description`}
               onChange={(e) => updateItem(i, { description: e.target.value })}
               placeholder="Description..."
               maxLength={STAT_BLOCK_LIMITS.maxEntryDescriptionLength}
@@ -423,6 +454,7 @@ function ActionListEditor({
             onClick={() => removeItem(i)}
             className="p-1 mt-1 text-ink-muted hover:text-danger-ink transition-colors shrink-0"
             title="Remove"
+            aria-label={`Remove ${called[i]} from ${title}`}
           >
             <X className="w-3 h-3" />
           </button>
@@ -432,7 +464,8 @@ function ActionListEditor({
         type="button"
         onClick={addItem}
         disabled={items.length >= STAT_BLOCK_LIMITS.maxListEntries}
-        className="flex items-center gap-1 text-[10px] text-brand-ink hover:text-brand-ink/80 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+        aria-label={`Add entry: ${title}`}
+        className="flex items-center gap-1 text-[10px] text-brand-ink hover:text-ink transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
       >
         <Plus className="w-3 h-3" /> Add entry
       </button>

@@ -11,6 +11,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
+import { aMomentLater } from '@/test/leavingAPage';
+import { pressEnter } from '@/test/pressEnter';
 import SetupWizardPage from '../SetupWizardPage';
 
 vi.mock('framer-motion', () => {
@@ -69,9 +71,9 @@ function fillAccount(withToken: boolean) {
 }
 
 async function reachReview() {
-  fireEvent.click(screen.getByRole('button', { name: /next/i }));
+  aMomentLater(() => fireEvent.click(screen.getByRole('button', { name: /next/i })));
   await screen.findByText('System Configuration');
-  fireEvent.click(screen.getByRole('button', { name: /next/i }));
+  aMomentLater(() => fireEvent.click(screen.getByRole('button', { name: /next/i })));
   await screen.findByText('Review & Confirm');
 }
 
@@ -87,10 +89,28 @@ describe('SetupWizardPage', () => {
     await openAccountStep();
     fillAccount(false);
 
-    fireEvent.click(screen.getByRole('button', { name: /next/i }));
+    aMomentLater(() => fireEvent.click(screen.getByRole('button', { name: /next/i })));
 
-    expect(await screen.findByText('Setup token is required')).toBeInTheDocument();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Setup token is required');
+    const box = screen.getByLabelText('Setup token');
+    expect(box).toHaveAttribute('aria-invalid', 'true');
+    expect(box).toHaveAccessibleDescription('Setup token is required');
+    expect(screen.getByLabelText('Display Name')).not.toHaveAttribute('aria-invalid', 'true');
     expect(screen.getByText('Create Admin Account')).toBeInTheDocument();
+  });
+
+  it('ties each account box to the fault under it', async () => {
+    await openAccountStep();
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'short' } });
+
+    aMomentLater(() => fireEvent.click(screen.getByRole('button', { name: /next/i })));
+
+    await screen.findAllByRole('alert');
+    for (const label of ['Setup token', 'Display Name', 'Email Address', 'Password', 'Confirm Password']) {
+      const box = screen.getByLabelText(label);
+      expect(box).toHaveAttribute('aria-invalid', 'true');
+      expect(box).toHaveAccessibleDescription(/\S/);
+    }
   });
 
   it('sends the token with the administrator\'s details', async () => {
@@ -99,13 +119,29 @@ describe('SetupWizardPage', () => {
     fillAccount(true);
     await reachReview();
 
-    fireEvent.click(screen.getByRole('button', { name: /complete setup/i }));
+    aMomentLater(() => fireEvent.click(screen.getByRole('button', { name: /complete setup/i })));
 
     await waitFor(() => expect(setupService.initializeSetup).toHaveBeenCalledTimes(1));
     expect(setupService.initializeSetup).toHaveBeenCalledWith(
       expect.objectContaining({ email: 'admin@example.com', password: PASSWORD, displayName: 'First Admin', setupToken: TOKEN })
     );
-    await waitFor(() => expect(navigate).toHaveBeenCalledWith('/dashboard'));
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith('/dashboard', { replace: true }));
+  });
+
+  it('goes on by Enter in a box, one step at a time, as by Next', async () => {
+    await openAccountStep();
+    fillAccount(false);
+
+    aMomentLater(() => pressEnter(screen.getByLabelText('Confirm Password')));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Setup token is required');
+
+    fireEvent.change(screen.getByLabelText('Setup token'), { target: { value: TOKEN } });
+    aMomentLater(() => pressEnter(screen.getByLabelText('Setup token')));
+    await screen.findByText('System Configuration');
+
+    aMomentLater(() => pressEnter(screen.getByLabelText(/Instance Name/)));
+    await screen.findByText('Review & Confirm');
+    expect(setupService.initializeSetup).not.toHaveBeenCalled();
   });
 
   // Nothing used the timezone the wizard asked for, so it no longer asks.
@@ -113,17 +149,17 @@ describe('SetupWizardPage', () => {
     setupService.initializeSetup.mockResolvedValue({ message: 'Setup completed successfully', user: { id: 'u1', platformRole: 'ADMIN' } });
     await openAccountStep();
     fillAccount(true);
-    fireEvent.click(screen.getByRole('button', { name: /next/i }));
+    aMomentLater(() => fireEvent.click(screen.getByRole('button', { name: /next/i })));
     await screen.findByText('System Configuration');
 
     expect(screen.getByLabelText(/Instance Name/)).toBeInTheDocument();
     expect(screen.queryByLabelText(/Timezone/)).toBeNull();
 
-    fireEvent.click(screen.getByRole('button', { name: /next/i }));
+    aMomentLater(() => fireEvent.click(screen.getByRole('button', { name: /next/i })));
     await screen.findByText('Review & Confirm');
     expect(screen.queryByText(/Timezone/)).toBeNull();
 
-    fireEvent.click(screen.getByRole('button', { name: /complete setup/i }));
+    aMomentLater(() => fireEvent.click(screen.getByRole('button', { name: /complete setup/i })));
     await waitFor(() => expect(setupService.initializeSetup).toHaveBeenCalledTimes(1));
     expect(setupService.initializeSetup.mock.calls[0][0]).not.toHaveProperty('timezone');
   });
@@ -135,9 +171,9 @@ describe('SetupWizardPage', () => {
     fillAccount(true);
     await reachReview();
 
-    fireEvent.click(screen.getByRole('button', { name: /complete setup/i }));
+    aMomentLater(() => fireEvent.click(screen.getByRole('button', { name: /complete setup/i })));
 
-    expect(await screen.findByText(message)).toBeInTheDocument();
+    expect(await screen.findByRole('alert')).toHaveTextContent(message);
     expect(adoptSession).not.toHaveBeenCalled();
     expect(navigate).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { name: /complete setup/i })).toBeInTheDocument();

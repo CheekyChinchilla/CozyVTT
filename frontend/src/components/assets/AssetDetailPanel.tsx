@@ -1,6 +1,8 @@
-import { useState, useEffect } from 'react';
+import { useCallback, useState, useEffect, useId } from 'react';
 import { campaignsToPlaceAssetIn } from '@/utils/campaignRoles';
+import ErrorLine from '@/components/common/ErrorLine';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
+import LoadFailed from '@/components/common/LoadFailed';
 import {
   Download,
   Trash2,
@@ -18,15 +20,16 @@ import {
   Check,
   Loader,
 } from 'lucide-react';
-import { Asset, AssetType, AssetScope, PlatformRole, Campaign } from '../../types';
+import { Asset, AssetType, AssetScope, PlatformRole, ListedCampaign } from '../../types';
 import { useAuth } from '../../contexts/AuthContext';
 import { api } from '../../services/api';
 import campaignService from '../../services/campaign.service';
 import Button from '@/components/ui/Button';
 import SlideOver, { SlideOverClose, SlideOverTitle } from '@/components/ui/SlideOver';
-import { apiErrorMessage } from '@/utils/errors';
+import { apiErrorMessage, errorSummary } from '@/utils/errors';
 import { assetScopeLabel } from '@/utils/assetUrl';
 import { formatFileSize } from '@/utils/format';
+import { CHOICE, CHOICE_FILLED } from '@/components/common/choice';
 
 interface AssetDetailPanelProps {
   asset: Asset;
@@ -44,6 +47,8 @@ interface AssetDetailPanelProps {
 export default function AssetDetailPanel({ asset, onClose, onDelete, onUpdate }: AssetDetailPanelProps) {
   const { user } = useAuth();
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const campaignListId = useId();
+  const moveHeadingId = useId();
 
   // Local asset state so scope changes reflect immediately
   const [currentAsset, setCurrentAsset] = useState<Asset>(asset);
@@ -57,15 +62,25 @@ export default function AssetDetailPanel({ asset, onClose, onDelete, onUpdate }:
   const [previewFailed, setPreviewFailed] = useState(false);
 
   // Campaigns the user belongs to
-  const [userCampaigns, setUserCampaigns] = useState<Campaign[]>([]);
+  const [userCampaigns, setUserCampaigns] = useState<ListedCampaign[]>([]);
 
   useEffect(() => {
     setCurrentAsset(asset);
   }, [asset]);
 
-  useEffect(() => {
-    campaignService.getCampaigns().then(setUserCampaigns).catch(() => {});
+  const [campaignsFailed, setCampaignsFailed] = useState(false);
+  const loadCampaigns = useCallback(async () => {
+    try {
+      setUserCampaigns(await campaignService.getCampaigns());
+      setCampaignsFailed(false);
+    } catch (err) {
+      console.error('Failed to load the campaigns to move to:', errorSummary(err));
+      setCampaignsFailed(true);
+    }
   }, []);
+  useEffect(() => {
+    void loadCampaigns();
+  }, [loadCampaigns]);
 
   // Reset move state whenever the panel opens on a new asset
   useEffect(() => {
@@ -150,6 +165,7 @@ export default function AssetDetailPanel({ asset, onClose, onDelete, onUpdate }:
 
   // ---------- Handlers ----------
   const handleDownload = () => {
+    // Tells no failure: the browser opens it in a tab of its own, which shows the answer.
     window.open(api.getAssetDownloadUrl(currentAsset.id), '_blank', 'noopener,noreferrer');
   };
 
@@ -254,7 +270,7 @@ export default function AssetDetailPanel({ asset, onClose, onDelete, onUpdate }:
         </div>
 
         {/* Content */}
-        <div className="p-6 space-y-6">
+        <div data-panel-end="" className="p-6 space-y-6">
           {/* Preview */}
           <div>
             <h3 className="text-lg font-semibold text-brand-ink mb-3">Preview</h3>
@@ -270,7 +286,7 @@ export default function AssetDetailPanel({ asset, onClose, onDelete, onUpdate }:
                 // In state, as React renders it: the fallback used to
                 // replace React's own nodes here with innerHTML.
                 <div className="flex items-center justify-center h-64">
-                  <div className="text-stone-gray/40">Preview not available</div>
+                  <div className="text-stone-gray">Preview not available</div>
                 </div>
               ) : (
                 <img
@@ -312,16 +328,17 @@ export default function AssetDetailPanel({ asset, onClose, onDelete, onUpdate }:
           {/* Move to… */}
           {canMove && availableMoveScopes.length > 0 && (
             <div>
-              <h3 className="text-lg font-semibold text-brand-ink mb-3 flex items-center gap-2">
+              <h3 id={moveHeadingId} className="text-lg font-semibold text-brand-ink mb-3 flex items-center gap-2">
                 <ArrowRightLeft className="w-5 h-5" />
                 Move to…
               </h3>
               <div className="p-4 bg-parchment/50 border border-moss-green/20 rounded-lg space-y-4">
                 {/* Scope selector buttons */}
-                <div className="flex flex-wrap gap-2">
+                <div role="group" aria-labelledby={moveHeadingId} className="flex flex-wrap gap-2">
                   {availableMoveScopes.map((scope) => (
                     <button
                       key={scope}
+                      aria-pressed={moveScope === scope}
                       onClick={() => {
                         setMoveScope(scope);
                         setMoveCampaignId('');
@@ -330,8 +347,8 @@ export default function AssetDetailPanel({ asset, onClose, onDelete, onUpdate }:
                       }}
                       className={`flex items-center gap-2 px-3 py-2 rounded-lg border text-sm font-medium transition-colors ${
                         moveScope === scope
-                          ? 'bg-moss-green text-brand-text border-moss-green'
-                          : 'bg-paper-white text-stone-gray border-moss-green/30 hover:border-moss-green/60 hover:bg-moss-green/5'
+                          ? CHOICE_FILLED
+                          : `${CHOICE} bg-paper-white hover:bg-moss-green/5`
                       }`}
                     >
                       {scopeIcon(scope)}
@@ -343,13 +360,14 @@ export default function AssetDetailPanel({ asset, onClose, onDelete, onUpdate }:
                 {/* Campaign picker */}
                 {moveScope === AssetScope.CAMPAIGN && (
                   <div>
-                    <label className="block text-sm text-stone-gray/70 mb-1">
+                    <label htmlFor={campaignListId} className="block text-sm text-stone-gray mb-1">
                       Select campaign
                     </label>
                     <select
+                      id={campaignListId}
                       value={moveCampaignId}
                       onChange={(e) => setMoveCampaignId(e.target.value)}
-                      className="w-full px-3 py-2 bg-paper-white border border-moss-green/30 rounded-lg text-stone-gray text-sm focus:outline-hidden focus:border-moss-green"
+                      className="w-full px-3 py-2 bg-paper-white field-edge rounded-lg text-stone-gray text-sm"
                     >
                       <option value="">- choose a campaign -</option>
                       {campaignTargets.map((c) => (
@@ -361,22 +379,17 @@ export default function AssetDetailPanel({ asset, onClose, onDelete, onUpdate }:
                   </div>
                 )}
 
-                {/* Error / success */}
+                {/* Error */}
                 {moveError && (
-                  <p className="text-sm text-danger-ink">{moveError}</p>
-                )}
-                {moveSuccess && (
-                  <p className="flex items-center gap-1 text-sm text-brand-ink">
-                    <Check className="w-4 h-4" />
-                    Asset moved successfully.
-                  </p>
+                  <ErrorLine className="text-sm text-danger-ink">{moveError}</ErrorLine>
                 )}
 
                 {/* Confirm button */}
                 {moveScope && !moveSuccess && (
                   <Button
                     onClick={handleMove}
-                    disabled={moving || (moveScope === AssetScope.CAMPAIGN && !moveCampaignId)}
+                    busy={moving}
+                    disabled={moveScope === AssetScope.CAMPAIGN && !moveCampaignId}
                     className="flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     {moving ? (
@@ -391,6 +404,23 @@ export default function AssetDetailPanel({ asset, onClose, onDelete, onUpdate }:
             </div>
           )}
 
+          {canMove && campaignsFailed && currentAsset.scope !== AssetScope.CAMPAIGN && (
+            <LoadFailed onRetry={loadCampaigns}>
+              Your campaigns could not be loaded, so none is offered to move this file to.
+            </LoadFailed>
+          )}
+
+          {/* It stays in the page, so that a screen reader reads what comes into
+              it, and outside Move to, which goes when nothing is left to move to. */}
+          <p role="status" className={moveSuccess ? 'flex items-center gap-1 text-sm text-brand-ink' : 'empty:no-room'}>
+            {moveSuccess ? (
+              <>
+                <Check className="w-4 h-4" />
+                Asset moved successfully.
+              </>
+            ) : null}
+          </p>
+
           {/* Scope is fixed notice for avatars */}
           {isScopeFixed && (
             <div className="p-3 bg-warm-amber/10 border border-warm-amber/30 rounded-lg text-sm text-stone-gray">
@@ -403,33 +433,33 @@ export default function AssetDetailPanel({ asset, onClose, onDelete, onUpdate }:
             <h3 className="text-lg font-semibold text-brand-ink mb-3">Metadata</h3>
             <div className="space-y-3">
               <div className="flex items-center gap-3 p-3 bg-parchment/50 border border-moss-green/20 rounded-lg">
-                <HardDrive className="w-5 h-5 text-stone-gray/60" />
+                <HardDrive className="w-5 h-5 text-stone-gray" />
                 <div>
-                  <p className="text-sm text-stone-gray/70">File Size</p>
+                  <p className="text-sm text-stone-gray">File Size</p>
                   <p className="text-stone-gray font-medium">{formatFileSize(currentAsset.fileSize, { decimals: 2, largest: 'MB' })}</p>
                 </div>
               </div>
 
               <div className="flex items-center gap-3 p-3 bg-parchment/50 border border-moss-green/20 rounded-lg">
-                <FileType className="w-5 h-5 text-stone-gray/60" />
+                <FileType className="w-5 h-5 text-stone-gray" />
                 <div>
-                  <p className="text-sm text-stone-gray/70">MIME Type</p>
+                  <p className="text-sm text-stone-gray">MIME Type</p>
                   <p className="text-stone-gray font-medium">{currentAsset.mimeType}</p>
                 </div>
               </div>
 
               <div className="flex items-center gap-3 p-3 bg-parchment/50 border border-moss-green/20 rounded-lg">
-                <FileType className="w-5 h-5 text-stone-gray/60" />
+                <FileType className="w-5 h-5 text-stone-gray" />
                 <div>
-                  <p className="text-sm text-stone-gray/70">Original Filename</p>
+                  <p className="text-sm text-stone-gray">Original Filename</p>
                   <p className="text-stone-gray font-medium break-all">{currentAsset.originalName}</p>
                 </div>
               </div>
 
               <div className="flex items-center gap-3 p-3 bg-parchment/50 border border-moss-green/20 rounded-lg">
-                <User className="w-5 h-5 text-stone-gray/60" />
+                <User className="w-5 h-5 text-stone-gray" />
                 <div>
-                  <p className="text-sm text-stone-gray/70">Uploaded By</p>
+                  <p className="text-sm text-stone-gray">Uploaded By</p>
                   <p className="text-stone-gray font-medium">
                     {user?.id === currentAsset.uploadedById ? 'You' : 'Another user'}
                   </p>
@@ -437,9 +467,9 @@ export default function AssetDetailPanel({ asset, onClose, onDelete, onUpdate }:
               </div>
 
               <div className="flex items-center gap-3 p-3 bg-parchment/50 border border-moss-green/20 rounded-lg">
-                <Calendar className="w-5 h-5 text-stone-gray/60" />
+                <Calendar className="w-5 h-5 text-stone-gray" />
                 <div>
-                  <p className="text-sm text-stone-gray/70">Uploaded On</p>
+                  <p className="text-sm text-stone-gray">Uploaded On</p>
                   <p className="text-stone-gray font-medium">{formatDate(currentAsset.createdAt)}</p>
                 </div>
               </div>
@@ -452,16 +482,16 @@ export default function AssetDetailPanel({ asset, onClose, onDelete, onUpdate }:
             <div className="p-4 bg-parchment/50 border border-moss-green/20 rounded-lg">
               <div className="space-y-2 font-mono text-sm">
                 <div className="flex justify-between">
-                  <span className="text-stone-gray/70">Asset ID:</span>
+                  <span className="text-stone-gray">Asset ID:</span>
                   <span className="text-stone-gray">{currentAsset.id}</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-stone-gray/70">Filename:</span>
+                  <span className="text-stone-gray">Filename:</span>
                   <span className="text-stone-gray truncate ml-4">{currentAsset.filename}</span>
                 </div>
                 {currentAsset.campaignId && (
                   <div className="flex justify-between">
-                    <span className="text-stone-gray/70">Campaign ID:</span>
+                    <span className="text-stone-gray">Campaign ID:</span>
                     <span className="text-stone-gray truncate ml-4">{currentAsset.campaignId}</span>
                   </div>
                 )}

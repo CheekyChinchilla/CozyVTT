@@ -33,9 +33,9 @@ vi.mock('@/contexts/AuthContext', () => ({
   useAuth: () => ({ user: { id: 'dm', platformRole: 'USER' } }),
 }));
 vi.mock('@/contexts/ToastContext', () => ({ useToast: () => ({ showToast: vi.fn() }) }));
-const emitInitiativeReorder = vi.hoisted(() => vi.fn());
+const reorderInitiative = vi.hoisted(() => vi.fn((_order: object): Promise<{ ok: true } | { ok: false; error: string }> => Promise.resolve({ ok: true })));
 vi.mock('@/contexts/WebSocketContext', () => ({
-  useWebSocket: () => ({ socket: { emit: vi.fn(), on: vi.fn(), off: vi.fn(), emitInitiativeReorder }, isConnected: true }),
+  useWebSocket: () => ({ socket: { emit: vi.fn(), on: vi.fn(), off: vi.fn(), reorderInitiative }, isConnected: true }),
 }));
 vi.mock('@/components/campaign/NpcRollPicker', () => ({
   default: ({ token }: { token: { id: string } }) => <div data-testid="creature-rolls">{token.id}</div>,
@@ -55,7 +55,7 @@ const ogre: CombatantEntry = { ...goblin, tokenId: 'ogre', name: 'Ogre', initiat
 
 beforeEach(() => {
   seat.role = 'GM';
-  emitInitiativeReorder.mockReset();
+  reorderInitiative.mockClear();
   useGameStore.getState().setTokens([goblinToken, ogreToken]);
   useGameStore.getState().setCombatState({ active: false, round: 0, currentTokenId: null, combatants: [goblin] });
 });
@@ -280,7 +280,7 @@ describe("the GM's drag to reorder", () => {
     fireEvent.dragOver(rowOf('Goblin'));
     fireEvent.drop(rowOf('Goblin'));
 
-    expect(emitInitiativeReorder).toHaveBeenCalledWith({ orderedTokenIds: ['ogre', 'goblin'] });
+    expect(reorderInitiative).toHaveBeenCalledWith({ orderedTokenIds: ['ogre', 'goblin'] });
     expect(setDragImage).toHaveBeenCalledWith(rowOf('Ogre'), expect.any(Number), expect.any(Number));
   });
 });
@@ -299,10 +299,10 @@ describe('Up and Down on a touch screen', () => {
   it('move a combatant one place, as the grip\'s arrow keys do, and say where it went', () => {
     const { unmount } = render(<InitiativeTracker />);
     fireEvent.keyDown(gripOf('Goblin'), { key: 'ArrowDown' });
-    const byKey = emitInitiativeReorder.mock.calls.slice();
+    const byKey = reorderInitiative.mock.calls.slice();
     const saidByKey = screen.getByRole('status').textContent;
     unmount();
-    emitInitiativeReorder.mockReset();
+    reorderInitiative.mockClear();
     useGameStore.getState().setCombatState({ active: false, round: 0, currentTokenId: null, combatants: [goblin, ogre, troll] });
 
     onATouchScreen();
@@ -310,7 +310,7 @@ describe('Up and Down on a touch screen', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Move Goblin down' }));
 
     expect(byKey).toEqual([[{ orderedTokenIds: ['ogre', 'goblin', 'troll'] }]]);
-    expect(emitInitiativeReorder.mock.calls).toEqual(byKey);
+    expect(reorderInitiative.mock.calls).toEqual(byKey);
     expect(screen.getByRole('status')).toHaveTextContent(saidByKey ?? 'missing');
   });
 
@@ -320,7 +320,7 @@ describe('Up and Down on a touch screen', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Move Troll up' }));
 
-    expect(emitInitiativeReorder).toHaveBeenCalledWith({ orderedTokenIds: ['goblin', 'troll', 'ogre'] });
+    expect(reorderInitiative).toHaveBeenCalledWith({ orderedTokenIds: ['goblin', 'troll', 'ogre'] });
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Move Troll up' }));
   });
 

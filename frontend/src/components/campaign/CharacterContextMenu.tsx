@@ -13,8 +13,10 @@ import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { MENU_ROW_CLASSES, commandLook, flipOntoScreen, type FlatMenuItem, type MenuAction } from '@/components/ui/menu';
 import FloatingLayer from '@/components/ui/FloatingLayer';
 import { menuOpened, menuShown, whenMenuOpens } from '@/components/ui/openMenus';
+import { useMenuOnBody } from '@/hooks/useSmallMenu';
 import { useCompactLayout } from '@/contexts/LayoutContext';
 import ActionSheet from '@/components/campaign/compact/ActionSheet';
+import { unlessBusy } from '@/utils/unlessBusy';
 
 interface CharacterContextMenuProps {
   x: number;
@@ -58,6 +60,18 @@ export default function CharacterContextMenu({
   // is a menu on the screen, so the tap on the map that closes it is not the
   // first of a double tap to ping.
   const drawn = items.length > 0;
+  // What had the keyboard as it opened, a name in the list or its row, has it
+  // again as the menu goes, if the keyboard is in the menu.
+  const [opener] = useState(() => document.activeElement);
+  const giveBack = () => {
+    if (menuRef.current?.contains(document.activeElement) && opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true });
+  };
+  const leave = () => {
+    giveBack();
+    onClose();
+  };
+  useMenuOnBody({ open: drawn && !compact, menuRef, onLeave: leave });
+  const leaveByEscape = useEffectEvent(leave);
   useEffect(() => {
     if (!drawn) return;
     menuOpened();
@@ -98,7 +112,7 @@ export default function CharacterContextMenu({
     const handleEscape = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.preventDefault();
-        onClose();
+        leaveByEscape();
       }
     };
 
@@ -106,7 +120,7 @@ export default function CharacterContextMenu({
     return () => {
       document.removeEventListener('keydown', handleEscape);
     };
-  }, [onClose, compact]);
+  }, [compact]);
 
   if (items.length === 0) {
     return null;
@@ -125,11 +139,12 @@ export default function CharacterContextMenu({
     <FloatingLayer>
       <div
         ref={menuRef}
+        // The browser may follow the menu key that opened it with a menu of its own.
+        onContextMenu={(event) => event.preventDefault()}
         // Never taller than the screen on a touch screen: with a finger's
         // 44-pixel items a long menu scrolls inside, where it would run off the
-        // bottom. A mouse's menu fits, and keeps the sides of a keyboard's
-        // focus ring, which a scrolling box would cut off.
-        className="fixed z-50 bg-soft-cream border-2 border-moss-green/30 rounded-lg shadow-2xl py-2 min-w-[200px] pointer-coarse:max-h-[calc(100dvh-1rem)] pointer-coarse:overflow-y-auto pointer-coarse:overscroll-contain"
+        // bottom. A mouse's menu fits, and stays a box that does not scroll.
+        className="focus-inside fixed z-50 bg-soft-cream border-2 border-moss-green/30 rounded-lg shadow-2xl py-2 min-w-[200px] pointer-coarse:max-h-[calc(100dvh-1rem)] pointer-coarse:overflow-y-auto pointer-coarse:overscroll-contain"
         style={{
           left: pos ? pos.x : x,
           top: pos ? pos.y : y,
@@ -150,11 +165,12 @@ export default function CharacterContextMenu({
                 <button
                   key={item.id}
                   title={item.title}
-                  disabled={item.busy?.active}
-                  onClick={() => {
+                  aria-disabled={item.busy?.active}
+                  onClick={unlessBusy(Boolean(item.busy?.active), () => {
+                    if (!item.keepsOpen) giveBack();
                     item.run();
                     if (!item.keepsOpen) onClose();
-                  }}
+                  })}
                   className={`w-full flex items-center gap-3 px-4 py-2 pointer-coarse:min-h-11 text-sm hover:bg-moss-green/10 transition-colors ${toneClass(item)}`}
                 >
                   {Icon && <Icon className="w-4 h-4" />}

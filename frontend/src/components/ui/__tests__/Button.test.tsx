@@ -9,8 +9,8 @@
  * checked here is the class; the sizes are measured in a browser.
  */
 
-import { describe, it, expect } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { describe, it, expect, vi } from 'vitest';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { Pencil } from 'lucide-react';
 import Button from '../Button';
 
@@ -44,5 +44,20 @@ describe('Button on a touch screen', () => {
 
     expect(classesOf(screen.getByRole('button', { name: 'Save' }))).toContain('touch-target');
     expect(classesOf(screen.getByRole('button', { name: 'Start Combat' }))).not.toContain('touch-target');
+  });
+});
+
+describe('Button at work', () => {
+  it.each(['busy', 'loading'])('keeps the keyboard and does nothing more when %s', (prop) => {
+    const [onClick, onSubmit] = [vi.fn(), vi.fn()];
+    render(<form onSubmit={onSubmit}><Button type="submit" onClick={onClick} {...{ [prop]: true }}>Save</Button></form>);
+    const save = screen.getByRole('button', { name: 'Save' });
+    save.focus();
+    fireEvent.click(save);
+
+    expect(save).toHaveFocus();
+    expect(save).toHaveAttribute('aria-disabled', 'true');
+    expect(onClick).not.toHaveBeenCalled();
+    expect(onSubmit).not.toHaveBeenCalled();
   });
 });

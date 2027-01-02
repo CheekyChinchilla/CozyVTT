@@ -5,6 +5,7 @@
 // ============================================
 
 import type { WallSegment } from '@/types/walls';
+import { wallMiddle } from '@/utils/storedGeometry';
 import type { Viewport } from './types';
 
 export interface WallsDrawState {
@@ -44,6 +45,8 @@ export function drawWallSegment(
   isHovered = false,
   isPending = false
 ): void {
+  const middle = wallMiddle(seg);
+  if (!middle) return; // an end that gives no number: it is nowhere to draw
   // Thicker lines (4px base) — walls need to be clearly visible over map imagery
   ctx.lineWidth = (isHovered ? 7 : 4) / zoom;
   if (isPending) {
@@ -70,8 +73,7 @@ export function drawWallSegment(
 
   // Door center indicator (filled circle = closed, arc = open, cross = locked)
   if ((seg.type === 'door-closed' || seg.type === 'door-open' || seg.type === 'door-locked') && !isPending) {
-    const mx = (seg.x1 + seg.x2) / 2;
-    const my = (seg.y1 + seg.y2) / 2;
+    const { x: mx, y: my } = middle;
     if (seg.type === 'door-closed') {
       ctx.fillStyle = isHovered ? 'rgba(196, 181, 253, 1)' : 'rgba(167, 139, 250, 0.9)';
       ctx.beginPath();
@@ -156,7 +158,8 @@ export function drawWalls(
     // When dynamic lighting is off, all doors are always visible.
     for (const seg of state.wallSegments) {
       if (seg.type === 'door-closed' || seg.type === 'door-open' || seg.type === 'door-locked') {
-        if (state.lightingEnabled && !state.canSee((seg.x1 + seg.x2) / 2, (seg.y1 + seg.y2) / 2)) {
+        const middle = wallMiddle(seg);
+        if (!middle || (state.lightingEnabled && !state.canSee(middle.x, middle.y))) {
           continue;
         }
         drawWallSegment(ctx, seg, zoom, state.wallColor, seg.id === state.hoveredDoorId);

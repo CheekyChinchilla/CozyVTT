@@ -51,6 +51,23 @@ it.each([
   expect(container.querySelectorAll('.line-through')).toHaveLength(dropped);
 });
 
+// A die is struck through once dropped; its critical counted for nothing, and its number is still read.
+it.each([
+  ['2d20kl1', [20, 7], [7], '20', '7'],
+  ['2d20kh1', [1, 15], [15], '1', '15'],
+])('draws the die %s dropped muted and whole, with no critical colour, in the card and in the compact list', (notation, results, kept, struck, other) => {
+  const roll = rolled(notation, { type: 'dice', notation, count: 2, sides: 20, results, kept, total: kept[0] }, kept[0]);
+  for (const dense of [false, true]) {
+    const { container, unmount } = render(<DiceResult isCurrentUser={false} roll={roll} dense={dense} />);
+    const dice = [...container.querySelectorAll('[data-die]')];
+    const dropped = dice.find((die) => die.textContent === struck);
+    expect(dropped?.className.split(' ')).toEqual(expect.arrayContaining(['line-through', 'text-ink-muted']));
+    expect(dropped?.className).not.toMatch(/opacity-|success|danger|font-bold/);
+    expect(dice.find((die) => die.textContent === other)?.className).not.toContain('text-ink-muted');
+    unmount();
+  }
+});
+
 /** What the dice parser gives for `expression` with its dice showing `faces`, in the order rolled, on dice of `sides`. */
 function counted(expression: string, sides: number, faces: number[]): DiceRolledEvent {
   const random = vi.spyOn(Math, 'random');

@@ -155,6 +155,8 @@ function mapWith(extra: Partial<CampaignMap> = {}): CampaignMap {
     width: 20,
     height: 20,
     gridSize: 50,
+    distanceUnit: 'ft',
+    distancePerCell: null,
     feetPerSquare: 5,
     diagonalRule: 'flat',
     tokens: [],
@@ -2129,6 +2131,7 @@ describe('one finger', () => {
     expect(sentOf('fog:operation')).toEqual([{
       mapId: 'map-a',
       operation: { op: 'reveal', cells: expect.arrayContaining([21, 22, 23, 41, 42, 43]) },
+      width: 20, height: 20, imageCellSize: null, imageOffsetX: 0, imageOffsetY: 0,
     }]);
     expect((sentOf('fog:operation')[0] as { operation: { cells: number[] } }).operation.cells).toHaveLength(6);
   });
@@ -2146,7 +2149,7 @@ describe('one finger', () => {
 
     tap(1, px(60, 60));
 
-    expect(sentOf('fog:operation')).toEqual([{ mapId: 'map-a', operation: { op: 'reveal', cells: [21] } }]);
+    expect(sentOf('fog:operation')).toEqual([{ mapId: 'map-a', operation: { op: 'reveal', cells: [21] }, width: 20, height: 20, imageCellSize: null, imageOffsetX: 0, imageOffsetY: 0 }]);
   });
 
   it('ends a wall line with a double tap', () => {
@@ -2220,6 +2223,35 @@ describe('one finger', () => {
 
     expect(sentOf('wall:add').map((p) => (p as { segment: WallSegment }).segment)).toEqual([
       expect.objectContaining({ x1: 100, y1: 300, x2: 200, y2: 300 }),
+    ]);
+  });
+
+  // The corners of a hex are 0.577 of a cell apart: 28.9 pixels here, and 17.3 in the test after.
+  it('adds a wall for a quick tap on the next corner of a hex where its sides are a fingertip long or more', () => {
+    h.set({ currentMap: mapWith({ gridType: 'hex-rows' }) });
+    render(<MapCanvas />);
+    wallTool('Wall draw mode');
+
+    tap(1, px(125, 87));
+    tap(2, px(112, 95));
+
+    expect(sentOf('wall:add').map((p) => (p as { segment: WallSegment }).segment)).toEqual([
+      expect.objectContaining({ x1: 125, y1: 87, x2: 100, y2: 101 }),
+    ]);
+  });
+
+  it('ends a line with a double tap a fingertip apart where the sides of a hex are shorter than that', () => {
+    h.set({ currentMap: mapWith({ gridSize: 30, gridType: 'hex-rows' }) });
+    render(<MapCanvas />);
+    wallTool('Wall draw mode');
+
+    tap(1, px(105, 104));
+    tap(2, px(195, 104));
+    tap(3, px(203, 112));
+    tap(4, px(400, 400));
+
+    expect(sentOf('wall:add').map((p) => (p as { segment: WallSegment }).segment)).toEqual([
+      expect.objectContaining({ x1: 105, y1: 104, x2: 195, y2: 104 }),
     ]);
   });
 
@@ -2631,6 +2663,17 @@ describe('the AoE template by touch', () => {
     tap(1, px(110, 110));
 
     expect(circles(await drawn('arc'))).toEqual([[125, 125]]);
+  });
+
+  it('snaps a circle to the middle of the hex it is placed in on a map of hexes', async () => {
+    h.set({ currentMap: mapWith({ gridType: 'hex-rows' }) });
+    await shown();
+
+    tap(1, px(110, 110));
+
+    const [[x, y]] = circles(await drawn('arc'));
+    expect(x).toBeCloseTo(125, 5);
+    expect(y).toBeCloseTo(115.47, 2);
   });
 
   it('places it where the finger tapped with Snap to grid off, as Alt+click does with a mouse', async () => {

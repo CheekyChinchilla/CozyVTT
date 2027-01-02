@@ -1,3 +1,4 @@
+import { fieldInWords } from '../../utils/rules/fieldInWords';
 import { validateTokenShapes } from '../tokens';
 
 /**
@@ -33,12 +34,16 @@ describe('validateTokenShapes', () => {
       [[1, 2]],
       ['1,2'],
       [null],
-      // Whole squares only: the client always sends them, and other clients
-      // draw a fractional one misaligned.
-      [{ x: 5.5, y: 3 }],
-      [{ x: 1, y: 0.25 }],
-    ])('refuses %j', (position) => {
+      [{ x: NaN, y: 3 }],
+      [{ x: 1, y: Infinity }],
+      [{ x: -Infinity, y: 3 }],
+      [{ x: [5], y: 3 }],
+    ])('refuses %p', (position) => {
       expect(refused({ position })).toMatch(/position/);
+    });
+
+    it('takes a fraction, which the map it is on takes or refuses (positionOnMap)', () => {
+      expect(ok({ position: { x: 5.5, y: 0.25 } }).position).toEqual({ x: 5.5, y: 0.25 });
     });
   });
 
@@ -61,7 +66,7 @@ describe('validateTokenShapes', () => {
     // showed players a token the GM believed hidden.
     it.each([['visible', 'false'], ['visible', 1], ['showHpBar', 'no'], ['showHpBar', null]])(
       'refuses %s = %j', (field, value) => {
-        expect(refused({ [field]: value })).toMatch(new RegExp(field));
+        expect(refused({ [field]: value })).toMatch(new RegExp(`^Token ${fieldInWords(field)} `, 'i'));
       }
     );
   });
@@ -78,7 +83,7 @@ describe('validateTokenShapes', () => {
       ['creatureTemplateId', 'not-a-uuid'],
       ['controlledBy', ''],
     ])('refuses %s = %j', (field, value) => {
-      expect(refused({ [field]: value })).toMatch(new RegExp(field));
+      expect(refused({ [field]: value })).toMatch(new RegExp(`^Token ${fieldInWords(field)} `, 'i'));
     });
   });
 
@@ -107,7 +112,7 @@ describe('validateTokenShapes', () => {
       ['5001 characters', 'notes', 'x'.repeat(5001)],
       ['an object', 'imageUrl', { src: 'x' }],
     ])('refuses %s as %s', (_what, field, value) => {
-      expect(refused({ [field]: value })).toMatch(new RegExp(field));
+      expect(refused({ [field]: value })).toMatch(new RegExp(`^Token ${fieldInWords(field)} `, 'i'));
     });
   });
 

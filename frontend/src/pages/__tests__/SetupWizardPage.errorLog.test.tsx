@@ -11,6 +11,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { AxiosError, AxiosHeaders, type InternalAxiosRequestConfig } from 'axios';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
+import { aMomentLater } from '@/test/leavingAPage';
 import SetupWizardPage from '../SetupWizardPage';
 
 vi.mock('framer-motion', () => {
@@ -64,9 +65,9 @@ function fillAccount(withToken: boolean) {
 }
 
 async function reachReview() {
-  fireEvent.click(screen.getByRole('button', { name: /next/i }));
+  aMomentLater(() => fireEvent.click(screen.getByRole('button', { name: /next/i })));
   await screen.findByText('System Configuration');
-  fireEvent.click(screen.getByRole('button', { name: /next/i }));
+  aMomentLater(() => fireEvent.click(screen.getByRole('button', { name: /next/i })));
   await screen.findByText('Review & Confirm');
 }
 
@@ -99,7 +100,7 @@ describe('a setup the server refuses', () => {
     fillAccount(true);
     await reachReview();
 
-    fireEvent.click(screen.getByRole('button', { name: /complete setup/i }));
+    aMomentLater(() => fireEvent.click(screen.getByRole('button', { name: /complete setup/i })));
     await screen.findByText('System setup has already been completed');
 
     await waitFor(() => expect(consoleError).toHaveBeenCalled());

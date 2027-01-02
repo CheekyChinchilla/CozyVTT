@@ -143,7 +143,9 @@ describe('a stat block brought to a new version', () => {
     const after = version('2.0.0', (creatures) => { creatureField(creatures, 'nerve').max = 200; });
     const result = creatureForVersion(statBlock(CREATURE_VALUES()), after, BEFORE, MADE);
     const { nerve: _moved, ...kept } = CREATURE_VALUES();
-    expect(result).toEqual({ kind: 'changed', cut: false, statBlock: statBlock(kept, { notes: `Lurks under the pier.\n\n${LEAD}\nNerve: 283` }) });
+    expect(result).toEqual({
+      kind: 'changed', cut: false, statBlock: statBlock(kept, { notes: `Lurks under the pier.\n\n${LEAD}\nNerve: 283` }), bare: statBlock(kept),
+    });
   });
 
   it('keeps no values where none fits', () => {

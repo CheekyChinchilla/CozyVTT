@@ -3,8 +3,8 @@
 //
 // While `active` (work that leaving would lose, such as Paint not saved),
 // every way off the page asks `ask` first:
-// - the page's own ways out, the headers' way back to the dashboard
-//   (services/pageLeave.ts, through useLeavePage);
+// - every link and button that goes to another page, and Sign Out
+//   (services/unsavedWork.ts, which the app's router and signing out ask);
 // - the browser's Back, on both layouts: a history entry is held as a
 //   dialog holds one on a phone (compact/sheetHistory.ts), beneath every
 //   sheet and dialog, so Back closes those first, then asks, stays on a no,
@@ -16,9 +16,10 @@
 //   question (beforeunload), worded by the browser.
 // ============================================
 
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
 import { useNavigate } from 'react-router';
-import { registerLeaveGuard, leavePageWith } from '@/services/pageLeave';
+import { isLoadingAway } from '@/services/pageLoad';
+import { registerLeaveGuard, leavePageWith } from '@/services/unsavedWork';
 import { BENEATH_EVERY_SHEET, dialogOpened, onSheetEntry, type SheetEntry } from '@/components/campaign/compact/sheetHistory';
 
 export function useLeaveGuard(active: boolean, ask: () => Promise<boolean>, { holdBack }: { holdBack: boolean }): void {
@@ -65,8 +66,8 @@ export function useLeaveGuard(active: boolean, ask: () => Promise<boolean>, { ho
     return leave;
   }, []);
 
-  // The page's own ways out.
-  useEffect(() => {
+  // The page's own ways out, from the moment the work is drawn.
+  useLayoutEffect(() => {
     if (!active) return undefined;
     return registerLeaveGuard(() => decide('inPlace'));
   }, [active, decide]);
@@ -96,6 +97,7 @@ export function useLeaveGuard(active: boolean, ask: () => Promise<boolean>, { ho
   useEffect(() => {
     if (!active) return undefined;
     const warn = (event: BeforeUnloadEvent) => {
+      if (isLoadingAway()) return;
       event.preventDefault();
       event.returnValue = '';
     };
@@ -106,8 +108,9 @@ export function useLeaveGuard(active: boolean, ask: () => Promise<boolean>, { ho
 
 /**
  * The page's own way out to `to`, asking whatever holds work on it first
- * (useLeaveGuard). It takes the place of a sheet's or a dialog's history
- * entry, so Back from where it goes comes straight back here.
+ * (useLeaveGuard), as the app's router does for any other. It takes the
+ * place of a sheet's or a dialog's history entry, so Back from where it goes
+ * comes straight back here.
  */
 export function useLeavePage(): (to: string) => void {
   const navigate = useNavigate();

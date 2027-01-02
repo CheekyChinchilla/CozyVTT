@@ -51,6 +51,46 @@ beforeEach(() => {
   useGameStore.getState().clearGameState();
 });
 
+// A map's token list is stored JSON, so a size in it may be anything.
+describe('a token whose stored size is no size', () => {
+  const NO_SIZE: Array<[string, string]> = [
+    ['null', 'null'],
+    ['an empty object', '{}'],
+    ['sides of 0', '{"width":0,"height":0}'],
+    ['sides that are text', '{"width":"3","height":"3"}'],
+  ];
+  const broken = (size: string): Token => JSON.parse(JSON.stringify(makeToken('a')).replace('{"width":1,"height":1}', size));
+  const kept = () => useGameStore.getState().tokens['a'].size;
+
+  it.each(NO_SIZE)('is kept as one cell wherever it comes in, where the size is %s', (_name, size) => {
+    const store = useGameStore.getState();
+    store.setTokens([broken(size)], 'map-1');
+    expect(kept()).toEqual({ width: 1, height: 1 });
+
+    store.setTokens([], 'map-1');
+    store.addToken(broken(size), 'map-1');
+    expect(kept()).toEqual({ width: 1, height: 1 });
+
+    store.setTokens([], 'map-1');
+    store.revealToken(broken(size));
+    expect(kept()).toEqual({ width: 1, height: 1 });
+
+    store.setTokens([makeToken('a', { size: { width: 2, height: 2 } })], 'map-1');
+    store.replaceToken(broken(size), 'map-1');
+    expect(kept()).toEqual({ width: 1, height: 1 });
+
+    store.setTokens([makeToken('a', { size: { width: 2, height: 2 } })], 'map-1');
+    store.patchToken('a', { size: broken(size).size }, 'map-1');
+    expect(kept()).toEqual({ width: 1, height: 1 });
+  });
+
+  it('leaves a token with a size as it came, a part of a cell included', () => {
+    const half = makeToken('a', { size: { width: 0.5, height: 2 } });
+    useGameStore.getState().setTokens([half]);
+    expect(useGameStore.getState().tokens['a']).toBe(half);
+  });
+});
+
 describe('gameStore actions', () => {
   it('setTokens normalizes the list and preserves order', () => {
     useGameStore.getState().setTokens([makeToken('b'), makeToken('a')]);
@@ -229,6 +269,23 @@ describe('combat state', () => {
     useGameStore.getState().clearGameState();
     expect(useGameStore.getState().combat.active).toBe(false);
     expect(useGameStore.getState().combat.currentTokenId).toBeNull();
+  });
+
+  it('keeps a combatant whose data is the same as the object it was', () => {
+    const entry = (tokenId: string, current: number) => ({
+      tokenId, mapId: 'map-1', name: tokenId, imageUrl: '', initiative: 10, hp: { current, max: 10, temp: 0 },
+      type: 'npc' as const, disposition: null, characterId: null,
+    });
+    const heard = (combatants: ReturnType<typeof entry>[]) => {
+      useGameStore.getState().setCombatState(makeCombat({ combatants }));
+      return useGameStore.getState().combat.combatants;
+    };
+    const [a, b] = heard([entry('a', 9), entry('b', 9)]);
+    const next = heard([entry('b', 9), entry('a', 4)]);
+    expect(next[0]).toBe(b);
+    expect(next[1]).not.toBe(a);
+    expect(next[1].hp?.current).toBe(4);
+    expect(heard([entry('b', 9)])).toEqual([entry('b', 9)]);
   });
 
   it('useCurrentTurnTokenId reports null while combat is inactive', () => {

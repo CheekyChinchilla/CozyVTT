@@ -80,7 +80,7 @@ describe('the feat lists', () => {
 
   it.each(categories.map((key, index) => [key, index] as const))('%s turns only its own add button off', (key, index) => {
     open('Feats & Features', { feats: { ...(FANTASY_D20_BLANK_SHEET.feats as object), [key]: two(feat) } });
-    const buttons = screen.getAllByRole('button', { name: 'Add Feat' });
+    const buttons = screen.getAllByRole('button', { name: /^Add Feat: / });
 
     expect(buttons).toHaveLength(5);
     buttons.forEach((button, at) => (at === index ? expect(button).toBeDisabled() : expect(button).toBeEnabled()));

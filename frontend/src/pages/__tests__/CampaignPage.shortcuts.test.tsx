@@ -49,6 +49,7 @@ vi.mock('@/hooks/useAccessRevoked', () => ({ useAccessRevoked: () => undefined }
 const nothing = vi.hoisted(() => () => ({ default: () => null }));
 // The banner over a map being prepared: none here, no map is.
 vi.mock('@/components/campaign/PreparingBanner', nothing);
+vi.mock('@/components/campaign/MapLoadNotice', nothing);
 vi.mock('@/components/campaign/CampaignInfo', nothing);
 vi.mock('@/components/campaign/CampaignRoster', nothing);
 vi.mock('@/components/campaign/AtmospherePlayer', nothing);
@@ -76,7 +77,7 @@ describe('the keyboard shortcuts window on the campaign page', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Keyboard shortcuts' }));
 
     expect(shortcutsWindow()).not.toBeNull();
-    expect(screen.getByText('Move the selected token one square')).toBeInTheDocument();
+    expect(screen.getByText('Move the selected token one square or hex, or as far on a map with no grid')).toBeInTheDocument();
     expect(screen.queryByText('Undo the last wall change')).not.toBeInTheDocument();
   });
 

@@ -190,6 +190,16 @@ describe('notes from campaigns you have left', () => {
     );
   });
 
+  it('says it is fetching the notes in a place that is on the page already', async () => {
+    api.getLeftCampaignNotes.mockReturnValue(new Promise(() => {}));
+    const dialog = await openDialog();
+    await within(dialog).findByText('lied');
+    // On the page before it says anything, which a screen reader needs to read it.
+    const places = within(dialog).getAllByRole('status');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Download' }));
+    expect(places.filter((at) => at.textContent === 'Fetching your notes for the download')).toHaveLength(1);
+  });
+
   it("shows the server's reason when it refuses the download, and downloads when asked again", async () => {
     api.getLeftCampaignNotes.mockRejectedValueOnce(rateLimited);
     const dialog = await openDialog();
@@ -245,4 +255,15 @@ describe('the downloaded file', () => {
     const file = leftCampaignMarkdown({ campaign: detail.campaign, notes: [], macros: [macro, goblin] });
     expect(file).toContain('- Sneak attack: `3d6`\n- Goblin: `1d20+4`, as Hobgoblin, for Longsword attack\n');
   });
+});
+
+// Nothing was shown, as for someone who has left no campaign.
+it('says so when the campaigns left cannot be loaded, and asks again', async () => {
+  api.listLeftCampaigns.mockRejectedValueOnce(new Error('no answer'));
+  renderIt();
+  expect(await screen.findByRole('alert')).toHaveTextContent('Your notes from campaigns you have left could not be loaded.');
+  api.listLeftCampaigns.mockResolvedValue({ campaigns: [summary] });
+  await userEvent.click(screen.getByRole('button', { name: /^Try again/ }));
+  expect(await screen.findByText('Curse of the Left')).toBeInTheDocument();
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 });

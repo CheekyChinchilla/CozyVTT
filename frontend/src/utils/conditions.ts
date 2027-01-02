@@ -147,14 +147,9 @@ export function conditionAbbreviation(condition: string, system?: SystemEntry): 
 }
 
 /**
- * How many badges to draw before collapsing the rest into a "+N" pill.
- *
- * A badge wide enough to read is wider than a fifteenth of a grid square, so a
- * row of them does overhang the token — four plus an overflow marker spans
- * roughly two squares. The cap is there to bound that overhang rather than
- * eliminate it: without one, a creature carrying eight conditions would trail a
- * banner across half the battlefield and hide whatever stands beside it.
- * Legibility is the point of the badges, so the trade is made in its favour and
- * the full list lives in the hover panel.
+ * The most codes a token's row of badges shows before the rest are counted in
+ * a "+N" badge. A token with no room for as many shows fewer: the row is never
+ * wider than the token (fitBadges in map/layers/drawTokens.ts). The full list
+ * is in the hover panel.
  */
 export const MAX_CONDITION_BADGES = 4;

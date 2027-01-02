@@ -48,7 +48,7 @@ const rollModeShown = () => screen.queryByText('Roll mode') !== null;
 
 /** The names the open Roll mode list gives the three modes. */
 function rollModeNames(): string[] {
-  fireEvent.click(screen.getByRole('button', { name: 'Normal' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Roll mode: Normal' }));
   return screen.getAllByRole('button').map((button) => button.textContent ?? '')
     .filter((name) => ['Normal', 'Advantage', 'Disadvantage', 'Fortune', 'Misfortune'].includes(name));
 }

@@ -77,14 +77,14 @@ describe('a sign-in lock in the user list', () => {
     const row = await usersTab();
 
     expect(within(row('Sam Player')).getByText(`Locked until ${lockedTime}`)).toBeInTheDocument();
-    expect(within(row('Sam Player')).getByRole('button', { name: 'Clear lock' })).toBeInTheDocument();
+    expect(within(row('Sam Player')).getByRole('button', { name: 'Clear lock of Sam Player' })).toBeInTheDocument();
     expect(within(row('Kim Player')).queryByText(/Locked until/)).toBeNull();
-    expect(within(row('Kim Player')).queryByRole('button', { name: 'Clear lock' })).toBeNull();
+    expect(within(row('Kim Player')).queryByRole('button', { name: 'Clear lock of Kim Player' })).toBeNull();
   });
 
   it('asks first, naming the account, and Cancel clears nothing', async () => {
     const row = await usersTab();
-    await userEvent.click(within(row('Sam Player')).getByRole('button', { name: 'Clear lock' }));
+    await userEvent.click(within(row('Sam Player')).getByRole('button', { name: 'Clear lock of Sam Player' }));
 
     const dialog = await screen.findByRole('dialog');
     expect(dialog).toHaveTextContent('Sam Player');
@@ -97,19 +97,19 @@ describe('a sign-in lock in the user list', () => {
 
   it('clears the lock once confirmed, and the badge goes', async () => {
     const row = await usersTab();
-    await userEvent.click(within(row('Sam Player')).getByRole('button', { name: 'Clear lock' }));
+    await userEvent.click(within(row('Sam Player')).getByRole('button', { name: 'Clear lock of Sam Player' }));
     await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Clear lock' }));
 
     await waitFor(() => expect(adminService.clearSignInLock).toHaveBeenCalledWith('u-2'));
     await waitFor(() => expect(within(row('Sam Player')).queryByText(/Locked until/)).toBeNull());
-    expect(within(row('Sam Player')).queryByRole('button', { name: 'Clear lock' })).toBeNull();
+    expect(within(row('Sam Player')).queryByRole('button', { name: 'Clear lock of Sam Player' })).toBeNull();
     expect(showToast).toHaveBeenCalledWith('Sign-in lock cleared for Sam Player', 'success');
   });
 
   it('keeps the badge and says why when the server refuses', async () => {
     adminService.clearSignInLock.mockRejectedValueOnce({ response: { status: 404, data: { message: 'User not found' } } });
     const row = await usersTab();
-    await userEvent.click(within(row('Sam Player')).getByRole('button', { name: 'Clear lock' }));
+    await userEvent.click(within(row('Sam Player')).getByRole('button', { name: 'Clear lock of Sam Player' }));
     await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Clear lock' }));
 
     await waitFor(() => expect(showToast).toHaveBeenCalledWith('User not found', 'error'));

@@ -37,6 +37,9 @@ interface Use {
   count: number;
 }
 
+/** All that is said where nothing the caller may see uses the asset and something else does. */
+const OUT_OF_SIGHT = { kind: null, name: null, campaignId: null, campaignName: null, count: null };
+
 const userIds: string[] = [];
 const campaignIds: string[] = [];
 const assetIds: string[] = [];
@@ -252,14 +255,14 @@ describe('a picture a document shows', () => {
     expect(res.status).toBe(200);
   });
 
-  it("counts, without naming it, a player's note naming a picture they can read", async () => {
+  it("asks, without saying what it is, where a player's note names a picture they can read", async () => {
     const id = await makeAsset({ scope: 'CAMPAIGN', uploadedById: gmId, campaignId, type: 'TOKEN' });
     await documentOf(player, 'Party notes', `![x](/api/assets/tokens/${id})`);
 
     const res = await gm.delete(`/api/assets/${id}`);
 
     expect(res.status).toBe(409);
-    expect(res.body.usage).toEqual([{ kind: 'document', name: null, campaignId: null, campaignName: null, count: 1 }]);
+    expect(res.body.usage).toEqual([OUT_OF_SIGHT]);
   });
 
   it("counts a handout the GM shared, and the GM's own note", async () => {
@@ -439,14 +442,14 @@ describe('a sound a time-of-day period plays', () => {
     expect(await prisma.asset.findUnique({ where: { id } })).not.toBeNull();
   });
 
-  it("is counted, not named, for someone who does not run the campaign", async () => {
+  it('is not named or counted for someone who does not run the campaign', async () => {
     const id = await makeAsset({ scope: 'GLOBAL', uploadedById: managerId, type: 'AUDIO' });
     await prisma.campaign.update({ where: { id: campaignId }, data: { vibeSettings: periods(id) } });
 
     const res = await manager.delete(`/api/assets/${id}`);
 
     expect(res.status).toBe(409);
-    expect(res.body.usage).toEqual([{ kind: 'vibePeriod', name: null, campaignId: null, campaignName: null, count: 1 }]);
+    expect(res.body.usage).toEqual([OUT_OF_SIGHT]);
   });
 
   it('is kept when the account that uploaded it is deleted', async () => {
@@ -537,14 +540,12 @@ describe('who may ask', () => {
     const res = await manager.delete(`/api/assets/${id}`);
 
     expect(res.status).toBe(409);
-    expect(res.body.usage).toEqual([
-      { kind: 'map', name: null, campaignId: null, campaignName: null, count: 2 },
-    ]);
+    expect(res.body.usage).toEqual([OUT_OF_SIGHT]);
     expect(JSON.stringify(res.body)).not.toContain('Secret');
     expect(JSON.stringify(res.body)).not.toContain('The Hollow Crown');
   });
 
-  it('shows a GM the uses in their own campaign and only counts the rest', async () => {
+  it('shows a GM the uses in their own campaign and says nothing of the rest', async () => {
     const id = await makeAsset({ scope: 'CAMPAIGN', uploadedById: gmId, campaignId });
     await makeMap(campaignId, 'Campaign Map', { imageUrl: `/api/assets/maps/${id}` });
     await makeMap(otherCampaignId, 'Borrowed Map', { imageUrl: `/api/assets/maps/${id}` });
@@ -554,7 +555,7 @@ describe('who may ask', () => {
     expect(res.status).toBe(409);
     expect(res.body.usage).toEqual([
       { kind: 'map', name: 'Campaign Map', campaignId, campaignName: 'The Hollow Crown', count: 1 },
-      { kind: 'map', name: null, campaignId: null, campaignName: null, count: 1 },
     ]);
+    expect(res.body.omitted).toBe(0);
   });
 });

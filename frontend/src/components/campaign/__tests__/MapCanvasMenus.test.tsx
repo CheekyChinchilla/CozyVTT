@@ -15,8 +15,8 @@
  */
 
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, act } from '@testing-library/react';
-import { CampaignRole, TokenLayer, TokenType, type CampaignMap, type RosterMember, type Token } from '@/types';
+import { render, screen, fireEvent, act, waitFor } from '@testing-library/react';
+import { CampaignRole, TokenLayer, TokenType, type CampaignMap, type CombatState, type RosterMember, type Token } from '@/types';
 import type { WallSegment } from '@/types/walls';
 import { contact, mouse } from '@/test/pointer';
 import { openCharacterMenu } from '@/test/characterMenuRows';
@@ -60,6 +60,9 @@ const h = vi.hoisted(() => {
       deleteToken: vi.fn(),
       getCampaignCharacters: vi.fn(),
     } as Record<string, ReturnType<typeof vi.fn>>,
+    showToast: vi.fn(),
+    /** What the client was last asked to call for an event. */
+    heard: new Map<string, (data: unknown) => void>(),
     subscribe(l: () => void) { listeners.add(l); return () => { listeners.delete(l); }; },
     snapshot: () => version,
     set(patch: Partial<typeof state>) {
@@ -70,7 +73,7 @@ const h = vi.hoisted(() => {
   };
 });
 
-vi.mock('@/contexts/ToastContext', () => ({ useToast: () => ({ showToast: () => undefined }) }));
+vi.mock('@/contexts/ToastContext', () => ({ useToast: () => ({ showToast: h.showToast }) }));
 vi.mock('@/hooks/queries', async (original) => ({ ...(await original<typeof import('@/hooks/queries')>()), refetchGameSystems: h.refetchGameSystems }));
 vi.mock('@/contexts/CampaignContext', async () => {
   const { useSyncExternalStore } = await import('react');
@@ -117,7 +120,8 @@ vi.mock('@/contexts/WebSocketContext', async () => {
     emitTokenMove: record('token.move'),
     emitTokenMoveEnd: record('token.move.end'),
     emitInitiativeAdd: record('initiative.add'),
-    emitInitiativeRoll: record('initiative.roll'),
+    emitInitiativeRoll: (payload: unknown) => { h.sent.push(['initiative.roll', payload]); return true; },
+    on: (event: string, fn: (data: unknown) => void) => { h.heard.set(event, fn); },
     emitMapPing: record('map.ping'),
     emitCharacterTemporaryHp: record('character.hp.temporary'),
   } as Record<string, unknown>, {
@@ -154,6 +158,7 @@ vi.mock('@/services/api', () => {
 import MapCanvas from '../MapCanvas';
 import CampaignRoster from '../CampaignRoster';
 import { useGameStore } from '@/stores/gameStore';
+import { NO_PLACE_TO_COPY } from '@/utils/tokenCopy';
 import { MAP_REFRESHED } from '../npc-stat-blocks/statBlockReload';
 
 function mapNamed(id: string, extra: Partial<CampaignMap> = {}): CampaignMap {
@@ -259,9 +264,9 @@ const SEPARATOR = 'h-px bg-moss-green/20 my-1';
 const SUBMENU = 'bg-parchment/80 border-t border-moss-green/10 px-2 py-1 space-y-0.5';
 const SUBMENU_ITEM = 'w-full px-2 py-1.5 pointer-coarse:min-h-11 text-left text-xs text-charcoal hover:bg-moss-green/10 rounded-sm transition-colors';
 const SUBMENU_WAIT = 'text-xs text-stone-gray px-2 py-1';
-const DOOR_HEADING = 'px-4 py-1.5 text-xs font-semibold text-stone-gray/70 border-b border-moss-green/10 select-none';
-const DOOR_NOTE = 'px-4 py-2 text-sm text-stone-gray/70 italic select-none';
-const MENU = 'fixed z-50 glass-panel bg-parchment/95 backdrop-blur-xs border border-moss-green/20 shadow-lg py-1 flex flex-col w-max min-w-[160px] max-w-[18rem] pointer-coarse:max-h-[calc(100dvh-1rem)] pointer-coarse:overflow-y-auto pointer-coarse:overscroll-contain';
+const DOOR_HEADING = 'px-4 py-1.5 text-xs font-semibold text-stone-gray border-b border-moss-green/10 select-none';
+const DOOR_NOTE = 'px-4 py-2 text-sm text-stone-gray italic select-none';
+const MENU = 'focus-inside fixed z-50 glass-panel bg-parchment border border-moss-green/20 shadow-lg py-1 flex flex-col w-max min-w-[160px] max-w-[18rem] pointer-coarse:max-h-[calc(100dvh-1rem)] pointer-coarse:overflow-y-auto pointer-coarse:overscroll-contain';
 
 function describeButton(button: HTMLButtonElement, looks: Record<string, string>): string {
   const extra = Array.from(button.attributes).map((a) => a.name).filter((n) => !['class', 'title', 'disabled'].includes(n));
@@ -571,7 +576,7 @@ describe('Move to Map…', () => {
     show(goblin());
     rightClick(0, 19);
     const opener = screen.getByText('Move to Map…').parentElement!;
-    expect(opener.innerHTML).toBe('<span>Move to Map…</span><span class="text-xs opacity-60">▶</span>');
+    expect(opener.innerHTML).toBe('<span>Move to Map…</span><span class="text-xs">▶</span>');
 
     fireEvent.click(opener);
     expect(rows().slice(-6)).toEqual(['---', 'Move to Map…▶ (accent, opens a submenu)', '› Map B', '› Map C', '---', 'Remove from Map (danger)']);
@@ -708,10 +713,47 @@ describe('what each item does', () => {
   it('Duplicate Token places a copy a square along and closes the menu', async () => {
     const { closed } = await chooseOn(goblin({ position: { x: 2, y: 10 } }), 'Duplicate Token');
     expect(h.api.addToken).toHaveBeenCalledWith('campaign-1', 'map-a', expect.objectContaining({
-      position: { x: 3, y: 11 }, characterId: null, conditions: [],
+      name: 'Goblin', position: { x: 3, y: 11 }, keepClear: true, characterId: null, conditions: [],
     }));
     expect(useGameStore.getState().tokens['tok-copy']).toBeDefined();
     expect(closed).toBe(true);
+  });
+
+  it('Duplicate Token shows the copy where the server put it, when another took the place meanwhile', async () => {
+    h.api.addToken.mockImplementationOnce((_c: string, _m: string, body: Partial<Token>) =>
+      Promise.resolve({ token: { ...goblin(), ...body, id: 'tok-copy', position: { x: 4, y: 11 } } }));
+    await chooseOn(goblin({ position: { x: 2, y: 10 } }), 'Duplicate Token');
+    expect(useGameStore.getState().tokens['tok-copy'].position).toEqual({ x: 4, y: 11 });
+  });
+
+  it('Duplicate Token puts a copy clear of the tokens beside its original', async () => {
+    render(<MapCanvas />);
+    show(goblin({ position: { x: 2, y: 10 } }), goblin({ id: 'tok-first', position: { x: 3, y: 11 } }));
+    rightClick(2, 10);
+    await choose('Duplicate Token');
+    expect(h.api.addToken).toHaveBeenCalledWith('campaign-1', 'map-a', expect.objectContaining({ position: { x: 3, y: 10 } }));
+  });
+
+  // One a map has held since before there was a limit on a token's size, which the server takes for no new one.
+  it('Duplicate Token of a token larger than there may be makes the copy as large as may be, and says so', async () => {
+    await chooseOn(goblin({ position: { x: 0, y: 6 }, size: { width: 14, height: 14 } }), 'Duplicate Token');
+    expect(h.api.addToken).toHaveBeenCalledWith('campaign-1', 'map-a', expect.objectContaining({ size: { width: 10, height: 10 } }));
+    expect(await screen.findByText('The copy is 10×10. Each side of a token is a whole number, 10 at most.')).toBeInTheDocument();
+  });
+
+  it('Save as Template of one says the template is as large as may be', async () => {
+    await chooseOn(goblin({ position: { x: 0, y: 6 }, size: { width: 14, height: 2 } }), 'Save as Template');
+    expect(h.api.saveTokenAsTemplate).toHaveBeenCalledWith('campaign-1', expect.objectContaining({ size: { width: 10, height: 2 } }));
+    expect(await screen.findByText('The template is 10×2. Each side of a token is a whole number, 10 at most.')).toBeInTheDocument();
+  });
+
+  it('Duplicate Token of a token with no place on the map adds nothing, and says to put it down first', async () => {
+    render(<MapCanvas />);
+    show(goblin({ position: JSON.parse('{"x":null,"y":10}') }));
+    fireEvent.contextMenu(surface(), at(0, 10));
+    await choose('Duplicate Token');
+    expect(await screen.findByText(NO_PLACE_TO_COPY)).toBeInTheDocument();
+    expect(h.api.addToken).not.toHaveBeenCalled();
   });
 
   it('Duplicate Token of a package creature names the definition the page lists its package by', async () => {
@@ -737,6 +779,12 @@ describe('what each item does', () => {
     expect(h.api.saveTokenAsTemplate).toHaveBeenCalledWith('campaign-1', expect.objectContaining({ name: 'Goblin', type: 'npc' }));
     expect(closed).toBe(true);
   });
+
+  it.each<[string, number | null]>([['"12"', 12], ['"far"', 0], ['-3', 0], ['12', 12], ['null', null]])(
+    'Save as Template saves a sight radius stored as %s as the number the server reads', async (held, saved) => {
+      await chooseOn(goblin({ sightRadius: JSON.parse(held) }), 'Save as Template');
+      expect(h.api.saveTokenAsTemplate).toHaveBeenCalledWith('campaign-1', expect.objectContaining({ sightRadius: saved }));
+    });
 
   it.each([
     ['Hide from Players', {}, { visible: false }],
@@ -868,6 +916,22 @@ describe('where a roll picker from the token menu opens', () => {
     expect(onEditToken).toHaveBeenCalledWith(expect.objectContaining({ id: 'tok-wolf' }));
   });
 
+  it('closes the menu Enter opened as Tab leaves it, with the keys back on the map', async () => {
+    render(<MapCanvas />);
+    show(goblin({ position: { x: 2, y: 18 } }));
+    act(() => { useGameStore.getState().selectToken('tok-goblin'); });
+    const map = screen.getByRole('application', { name: 'Map' });
+    map.focus();
+    await act(async () => { fireEvent.keyDown(map, { key: 'Enter' }); });
+    const items = [...theMenu().querySelectorAll('button')];
+    expect(items[0]).toHaveFocus();
+
+    items[items.length - 1].focus();
+    fireEvent.keyDown(items[items.length - 1], { key: 'Tab' });
+    expect(openMenu()).toBeNull();
+    expect(map).toHaveFocus();
+  });
+
   it("closes a character's open picker as another token's menu opens", async () => {
     render(<MapCanvas onEditToken={vi.fn()} />);
     show(hero('char-alice', 'alice', { position: { x: 2, y: 18 } }), token('tok-wolf', 'Wolf', 10, 5));
@@ -920,6 +984,17 @@ describe('the door menu', () => {
     rightClickDoor();
 
     expect(rows()).toEqual(expected);
+  });
+
+  it('is entered by Tab, and gives the keys back to the map as Tab leaves it', () => {
+    renderWithDoor('door-closed');
+    rightClickDoor();
+    fireEvent.keyDown(document.body, { key: 'Tab' });
+    expect(screen.getByRole('button', { name: 'Open Door' })).toHaveFocus();
+
+    fireEvent.keyDown(document.activeElement!, { key: 'Tab', shiftKey: true });
+    expect(openMenu()).toBeNull();
+    expect(screen.getByRole('application', { name: 'Map' })).toHaveFocus();
   });
 
   it('shows a spectator no door menu', () => {
@@ -1157,6 +1232,24 @@ describe('when the map on screen changes', () => {
     act(() => { h.set({ currentMap: mapNamed('map-b') }); });
 
     expect(openMenu()).toBeNull();
+  });
+
+  it("says what Roll Initiative from the token menu got, with the initiative order out of sight", async () => {
+    h.api.getCharacter.mockReset().mockResolvedValue({ character: { id: 'char-alice', name: 'Brannoc', gameSystem: 'FIFTH_EDITION', data: {} } });
+    const order = (initiative: number | null): CombatState => ({
+      active: false, round: 0, currentTokenId: null,
+      combatants: [{ tokenId: 'tok-hero', mapId: 'map-a', name: 'Hero', imageUrl: '', initiative, hp: null, type: 'player', disposition: null, characterId: null }],
+    });
+    render(<MapCanvas />);
+    show(hero('char-alice', 'alice'));
+    act(() => { useGameStore.getState().setCombatState(order(null)); });
+    rightClick(2, 19);
+    await choose('Roll...');
+    fireEvent.click(await screen.findByRole('button', { name: /Roll Initiative/ }));
+    expect(sentOf('initiative.roll')).toHaveLength(1);
+    h.showToast.mockClear();
+    act(() => { h.heard.get('initiative.state')?.(order(14)); });
+    await waitFor(() => expect(h.showToast.mock.calls).toEqual([['Hero Initiative: 14', 'info', 4000]]));
   });
 
   // Its Roll Initiative would send the old map's token with the new map's id.

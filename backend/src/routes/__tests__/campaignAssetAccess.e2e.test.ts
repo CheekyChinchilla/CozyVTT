@@ -10,10 +10,11 @@
  * offers, since it lists assets with no campaign filter — produced a campaign
  * whose battlemap no player could load.
  *
- * The rule pinned here is that access follows **use**: if a map, a token on a
- * map, a character, or a campaign template in your campaign references an
+ * The rule pinned here is that access follows **use**: if the map your table is
+ * on, a token of it you are sent, or a character in your campaign references an
  * asset, you may read that asset. Nothing is re-scoped, because scope holds a
  * single campaignId and one asset is commonly shared by several campaigns.
+ * Which tokens count is in websocket/__tests__/tokenPictureAccess.
  *
  * This widens READ only. Deleting somebody else's asset stays refused, and a
  * stranger to the campaign is refused exactly as before.
@@ -119,6 +120,7 @@ describe('assets used in a campaign', () => {
       data: {
         campaignId,
         name: 'The Ravine',
+        fogEnabled: false,
         imageUrl: `/api/assets/maps/${mapAssetId}`,
         baseLayerUrl: `/api/assets/maps/${mapAssetId}`,
         width: 20,
@@ -298,6 +300,7 @@ describe('assets used in a campaign', () => {
         data: {
           campaignId,
           name: 'The Crypt',
+          fogEnabled: false,
           imageUrl: `/api/assets/maps/${preparedMapAssetId}`,
           baseLayerUrl: `/api/assets/maps/${preparedMapAssetId}`,
           width: 20,

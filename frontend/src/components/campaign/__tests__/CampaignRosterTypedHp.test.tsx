@@ -5,7 +5,7 @@
  */
 
 import { it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { act, render, screen, fireEvent } from '@testing-library/react';
 import { CampaignRole, type RosterMember } from '@/types';
 import { useGameStore } from '@/stores/gameStore';
 
@@ -31,6 +31,7 @@ vi.mock('@/services/api', () => {
 });
 vi.mock('../../character/CharacterSheetViewerModal', () => ({ default: () => null }));
 
+import { watchRowDraws } from '@/test/rowDraws';
 import CampaignRoster from '../CampaignRoster';
 
 const member = (userId: string, userName: string, hp: number | null = null): RosterMember => ({
@@ -51,7 +52,7 @@ it("sends a typed amount of damage for the character whose box it was typed in",
   await screen.findByText("Ash's hero");
 
   fireEvent.change(screen.getByRole('textbox', { name: "Hit points to change, Ash's hero" }), { target: { value: '23' } });
-  fireEvent.click(screen.getAllByRole('button', { name: 'Damage' })[0]);
+  fireEvent.click(screen.getByRole('button', { name: "Damage Ash's hero" }));
 
   expect(emitCharacterHpUpdate).toHaveBeenCalledWith({ characterId: 'p1-char', delta: -23 });
 });
@@ -61,7 +62,7 @@ it('sends a typed amount of healing', async () => {
   await screen.findByText("Bryn's hero");
 
   fireEvent.change(screen.getByRole('textbox', { name: "Hit points to change, Bryn's hero" }), { target: { value: '8' } });
-  fireEvent.click(screen.getAllByRole('button', { name: 'Heal' })[1]);
+  fireEvent.click(screen.getByRole('button', { name: "Heal Bryn's hero" }));
 
   expect(emitCharacterHpUpdate).toHaveBeenCalledWith({ characterId: 'p2-char', delta: 8 });
 });
@@ -73,4 +74,17 @@ it("gives a player the box for their own character alone, as the buttons are", a
   await screen.findByText("Ash's hero");
 
   expect(screen.getAllByRole('textbox').map((el) => el.getAttribute('aria-label'))).toEqual(["Hit points to change, Ash's hero"]);
+});
+
+it("draws only the character whose hit points changed again", async () => {
+  const roster = Array.from({ length: 12 }, (_, i) => member(`p${i}`, `Ash ${i}`, 30));
+  const drawn = watchRowDraws(roster.flatMap((m) => m.characters), 'tokenImageUrl');
+  getCampaignCharacters.mockResolvedValue({ roster });
+  render(<CampaignRoster />);
+  await screen.findByText("Ash 11's hero");
+  drawn();
+
+  act(() => useGameStore.getState().setCharacterHp('p3-char', { current: 12, max: 40, temp: 0 }));
+  expect(screen.getByText('12')).toBeInTheDocument();
+  expect(drawn()).toBeLessThanOrEqual(1);
 });

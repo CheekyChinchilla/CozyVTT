@@ -30,9 +30,16 @@ export interface PointerAt {
   screenY: number;
   /** Map pixels, top-left origin, not snapped. */
   mapPx: { x: number; y: number };
-  /** Grid squares, bottom-left origin, as `screenToGrid` gives them. */
+  /**
+   * Grid squares, bottom-left origin, as `screenToGrid` gives them: a whole
+   * square, or the exact point on a map with no grid or with hexes (coords.ts
+   * `positionAt`).
+   */
   gridCoords: { x: number; y: number };
 }
+
+/** The part of a pointer that says where on the map it is. */
+export type PointerOnMap = Pick<PointerAt, 'mapPx' | 'gridCoords'>;
 
 /**
  * One tool's share of the canvas's input. `down` and `move` return true when
@@ -70,9 +77,12 @@ export interface MapTool {
  * acknowledgement), with what it did.
  */
 export interface ToolSocket {
+  readonly connected?: boolean;
   emit(event: string, data: unknown, answer?: (reply: unknown) => void): unknown;
 }
 
 export interface ToolSocketSource {
   getSocket(): ToolSocket | null | undefined;
+  /** Whether what is sent now reaches the table: connected, and joined since (services/socket.ts). */
+  isAtTable?(): boolean;
 }

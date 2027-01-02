@@ -61,18 +61,18 @@ const InventoryItemRow: React.FC<{ item: InventoryItem }> = ({ item }) => {
             <div className="flex items-center flex-wrap gap-2">
               <span className="font-medium text-ink">{item.name}</span>
               {item.equipped && (
-                <span className="px-1.5 py-0.5 text-xs bg-success/15 text-success-ink rounded-sm border border-success/30">
+                <span className="px-1.5 py-0.5 text-xs bg-paper text-success-ink rounded-sm border border-success/30">
                   Equipped
                 </span>
               )}
               {item.attuned && (
-                <span className="px-1.5 py-0.5 text-xs bg-spirit/15 text-spirit-ink rounded-sm border border-spirit/30 flex items-center gap-1">
+                <span className="px-1.5 py-0.5 text-xs bg-paper text-spirit-ink rounded-sm border border-spirit/30 flex items-center gap-1">
                   <Star className="w-3 h-3" />
                   Attuned
                 </span>
               )}
               {item.requiresAttunement && !item.attuned && (
-                <span className="px-1.5 py-0.5 text-xs bg-warning/15 text-warning-ink rounded-sm border border-warning/30">
+                <span className="px-1.5 py-0.5 text-xs bg-paper text-warning-ink rounded-sm border border-warning/30">
                   Requires Attunement
                 </span>
               )}

@@ -6,6 +6,8 @@ import { Loader2 } from 'lucide-react';
 import { api } from '@/services/api';
 import { hasSignedOut } from '@/services/signedOut';
 import { queryClient } from '@/lib/queryClient';
+import { useFocusFallback } from '@/hooks/useFocusFallback';
+import { useFocusOnArrival } from '@/hooks/useFocusOnArrival';
 import { AuthProvider, useAuth } from '@/contexts/AuthContext';
 import { ToastProvider } from '@/contexts/ToastContext';
 import { ThemeProvider, useTheme } from '@/contexts/ThemeContext';
@@ -14,6 +16,7 @@ import { InstalledSystemsBridge } from '@/contexts/InstalledSystemsBridge';
 import { PlatformRole } from '@/types/user.types';
 import ProtectedRoute from '@/components/ProtectedRoute';
 import ErrorBoundary from '@/components/common/ErrorBoundary';
+import SkipToContent from '@/components/common/SkipToContent';
 import ToastContainer from '@/components/common/ToastContainer';
 import RollResetNotices from '@/components/character-sheets/package/RollResetNotices';
 import Button from '@/components/ui/Button';
@@ -47,17 +50,25 @@ function MascotImage({ className = '' }: { className?: string }) {
 /** Minimal full-screen spinner shown while a lazy page chunk loads. */
 function PageLoader() {
   return (
-    <div
+    <main
+      id="main-content"
       className="min-h-page flex items-center justify-center bg-linear-to-br/srgb from-soft-cream via-parchment to-warm-amber/20"
       aria-live="polite"
       aria-label="Loading page"
     >
       <Loader2 className="w-8 h-8 text-brand-ink animate-spin" aria-hidden="true" />
-    </div>
+    </main>
   );
 }
 
+/** Apart from App, which would be drawn again with every change of page. */
+function FocusOnArrival() {
+  useFocusOnArrival();
+  return null;
+}
+
 function App() {
+  useFocusFallback();
   return (
     <ErrorBoundary>
       {/* reducedMotion="user" makes every framer-motion animation (toasts, dice
@@ -70,17 +81,10 @@ function App() {
         <AuthProvider>
           {/* Sync per-user theme prefs with auth state */}
           <ThemeSyncBridge />
+          <FocusOnArrival />
           {/* The game systems an administrator installed, while signed in */}
           <InstalledSystemsBridge />
-          {/* Skip to main content — WCAG 2.4.1 Bypass Blocks */}
-          <a
-            href="#main-content"
-            className="sr-only focus:not-sr-only focus:fixed focus:top-4 focus:left-4 focus:z-9999
-                       focus:px-4 focus:py-2 focus:bg-moss-green focus:text-brand-text focus:rounded-lg
-                       focus:shadow-lg focus:outline-hidden focus:ring-2 focus:ring-warm-amber"
-          >
-            Skip to main content
-          </a>
+          <SkipToContent />
           {/* Global toast notifications */}
           <ToastContainer />
           {/* What a roll from the roll picker set back on the character */}
@@ -251,7 +255,7 @@ export function WelcomePage() {
 
   return (
     <div className="min-h-page flex items-center justify-center p-4">
-      <div className="glass-panel max-w-sm w-full p-8 text-center space-y-6">
+      <main id="main-content" className="glass-panel max-w-sm w-full p-8 text-center space-y-6">
         <div className="flex justify-center">
           <MascotImage className="w-16 h-16 animate-pulse-soft" />
         </div>
@@ -273,7 +277,7 @@ export function WelcomePage() {
             </Button>
           )}
         </div>
-      </div>
+      </main>
     </div>
   );
 }

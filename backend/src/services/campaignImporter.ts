@@ -37,8 +37,10 @@ import path from 'path';
 import { shortenFileName, MAX_ORIGINAL_NAME_LENGTH } from '../validators/assets';
 import { ASSET_LIMITS } from '../validators/assetLimits';
 import { cutText } from '../utils/cutText';
+import { bytesOnceRead } from '../utils/bytesOnceRead';
 import { jsonHoldsMoreValuesThan, jsonNestsDeeperThan } from '../utils/jsonDepth';
 import { removeNulCharacters } from '../validators/nulCharacter';
+import { firstIssueMessage, issueMessages } from '../validators/issueMessages';
 import fs from 'fs';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../config/database';
@@ -51,7 +53,7 @@ import {
   IMPORT_LIMITS,
   IMPORTABLE_ASSET_TYPES,
 } from '../validators/campaignImport';
-import type { AssetManifestData, AssetEntryData } from '../validators/campaignImport';
+import type { AssetEntryData, CampaignSettingsData } from '../validators/campaignImport';
 import {
   ImportReport,
   prepareMap,
@@ -59,11 +61,14 @@ import {
   prepareTokenTemplate,
   importedGameSystem,
   label,
+  type PreparedMap,
   type SkippedItem,
   type SkippedKind,
 } from './campaignImportContent';
 import { preserveAtmosphereAudio, DEFAULT_VIBE_SETTINGS } from '../utils/vibe-presets';
+import { ATMOSPHERE_EFFECTS, MAX_OTHER_VIBE_SETTINGS_BYTES, otherVibeSettingsBytes } from './vibeSettingsColumn';
 import { vibePeriodAudioAssetId } from '../utils/vibeAudio';
+import { inBatches } from '../utils/writeBatches';
 import {
   isSafeArchivePath,
   openArchiveFile,
@@ -74,10 +79,13 @@ import {
   type ArchiveEntry,
   UnpackedTotal,
 } from '../utils/archive';
-import { getFileSizeLimit, getTempDirectory, isAcceptedContent, isAllowedExtension, storedFileType, ALLOWED_EXTENSIONS, uploadsDirectorySetting } from '../utils/fileUtils';
+import { getFileSizeLimit, getTempDirectory, isAcceptedContent, isAllowedExtension, moveFile, storedFileType, ALLOWED_EXTENSIONS, uploadsDirectorySetting } from '../utils/fileUtils';
 import { errorMessage } from '../utils/errors';
+import { changeThatWaits, DatabaseReplaced } from './changeThatWaits';
+import { Refused } from '../utils/refused';
 import { namesUnknownGameSystem } from '../game-systems/unknownSystem';
-import { GameSystemChanged, holdToLoadedPackage } from './gameSystemAccess';
+import { GAME_SYSTEM_CHANGED, GameSystemChanged, holdToLoadedPackage } from './gameSystemAccess';
+import { writeSystemLog } from './systemLog';
 import { campaignPackage, namesPackage, packageEntryOf, readArchivePackage, readPackageEntry, type ArchivePackage, type CampaignPackage } from './archiveSystemPackage';
 import { PACKAGE_MAX_BYTES } from '../validators/game-systems/sheetLimits';
 import { startsWithMp3Header } from '../middleware/fileValidation';
@@ -111,33 +119,15 @@ const IMPORT_TRANSACTION_TIMEOUT_MS = 5 * 60 * 1000;
 export const IMPORT_FAILED_MESSAGE =
   'The campaign could not be saved, so nothing was imported. The server log has the details.';
 
+/** What an import answers that failed once its campaign was saved, where the campaign could not be removed again. */
+const importLeftBehind = (name: string): string =>
+  'The campaign was not imported whole, and what had been saved of it could not be removed. ' +
+  `It is among your campaigns as "${name}", with pictures or sounds missing. ` +
+  'Delete it under Danger Zone in its Campaign Settings, then import the archive again. The server log has the details.';
+
 /** What an import answers when its campaign's package was updated or disabled while it was being written. */
-export const IMPORT_SYSTEM_CHANGED_MESSAGE =
+const IMPORT_SYSTEM_CHANGED_MESSAGE =
   "The campaign's game system was updated or disabled while the campaign was being imported, so nothing was imported. Try again.";
-
-/**
- * An administrator updated or disabled the campaign's package while the
- * import was being written, and nothing of it was kept. The route answers
- * it as a save on a package replaced meanwhile is answered (409,
- * GAME_SYSTEM_CHANGED).
- */
-export class CampaignSystemChangedError extends Error {
-  constructor() {
-    super(IMPORT_SYSTEM_CHANGED_MESSAGE);
-    this.name = 'CampaignSystemChangedError';
-  }
-}
-
-/**
- * The import failed for a reason the archive did not cause, such as a
- * database or disk error, and nothing of it was kept.
- */
-export class CampaignImportFailedError extends Error {
-  constructor() {
-    super(IMPORT_FAILED_MESSAGE);
-    this.name = 'CampaignImportFailedError';
-  }
-}
 
 // ── Types ───────────────────────────────────────────────────────────────────
 
@@ -159,6 +149,8 @@ export interface CampaignImportPreview {
 export interface ImportOptions {
   importTokens?: boolean;
   campaignName?: string;
+  /** Asked before the archive is read, and again before what it became is kept: throws where whoever sent it may not send it any more. */
+  stillSentBy?: (db: Prisma.TransactionClient) => Promise<void>;
 }
 
 export interface ImportResult {
@@ -192,7 +184,10 @@ async function readEntryText(archivePath: string, entry: ArchiveEntry, total: Un
   // Checked on the text, before parsing: nothing that walks the parsed data
   // later, the validation or the database's own encoder, then meets more
   // levels than an export ever writes.
-  if (jsonNestsDeeperThan(text, IMPORT_LIMITS.MAX_JSON_DEPTH)) throw new NestedTooDeepError(entry.path);
+  if (jsonNestsDeeperThan(text, IMPORT_LIMITS.MAX_JSON_DEPTH)) throw new LeftUnreadError(entry.path, NESTS_TOO_DEEP);
+  if (bytesOnceRead(text, IMPORT_LIMITS.MAX_JSON_BYTES_ONCE_READ) > IMPORT_LIMITS.MAX_JSON_BYTES_ONCE_READ) {
+    throw new LeftUnreadError(entry.path, HOLDS_TOO_MUCH);
+  }
   return text;
 }
 
@@ -225,21 +220,21 @@ async function readJsonEntry(archivePath: string, entry: ArchiveEntry, total: Un
   return parseEntryText(await readEntryText(archivePath, entry, total), entry, report);
 }
 
-/** Why an item whose data nests too deeply is left out. */
-const NESTED_TOO_DEEP_REASON = `Its data nests more than ${IMPORT_LIMITS.MAX_JSON_DEPTH} levels deep, far deeper than CozyVTT ever writes.`;
+/** What is wrong with a data file that is not read, in words that follow its name. */
+const NESTS_TOO_DEEP = `nests more than ${IMPORT_LIMITS.MAX_JSON_DEPTH} levels deep, far deeper than CozyVTT ever writes`;
+const HOLDS_TOO_MUCH = 'holds far more than CozyVTT ever writes in one file';
 
 /**
- * A data file nests deeper than an export ever writes. Refuses the archive,
- * unless the file holds one map, or the creatures or templates, which are
- * then left out.
+ * A data file nests deeper than an export ever writes, or would come to more
+ * in memory. Refuses the archive, unless the file holds one map, or the
+ * creatures or templates, which are then left out, with `reason`.
  */
-class NestedTooDeepError extends ArchiveRefusedError {
-  constructor(file: string) {
-    super(
-      `${file} in the archive nests more than ${IMPORT_LIMITS.MAX_JSON_DEPTH} levels deep, far deeper than CozyVTT ever writes. ` +
-        'It may be damaged, or not a CozyVTT export.'
-    );
-    this.name = 'NestedTooDeepError';
+class LeftUnreadError extends ArchiveRefusedError {
+  readonly reason: string;
+  constructor(file: string, what: string) {
+    super(`${file} in the archive ${what}. It may be damaged, or not a CozyVTT export.`);
+    this.name = 'LeftUnreadError';
+    this.reason = `Its data ${what}.`;
   }
 }
 
@@ -292,7 +287,7 @@ export function jsonListCut(text: string, max: number): { items: number; cutAt: 
 
 /**
  * Read the archive's creatures or templates, or nothing, listed as left
- * out, when the file nests deeper than an export ever writes. Only the first
+ * out, when the file is left unread (LeftUnreadError). Only the first
  * `max` items are parsed; the rest are listed as left out.
  */
 async function readListEntry(
@@ -308,8 +303,8 @@ async function readListEntry(
   try {
     text = await readEntryText(archivePath, entry, total);
   } catch (error) {
-    if (!(error instanceof NestedTooDeepError)) throw error;
-    report.skip(kind, `${what} in the archive`, NESTED_TOO_DEEP_REASON);
+    if (!(error instanceof LeftUnreadError)) throw error;
+    report.skip(kind, `${what} in the archive`, error.reason);
     return [];
   }
   const cut = jsonListCut(text, limit.max);
@@ -320,7 +315,9 @@ async function readListEntry(
     `${over.toLocaleString('en-US')} ${over === 1 ? limit.one : limit.many}`,
     `An archive can carry ${limit.max.toLocaleString('en-US')} ${limit.many}. These were the last in its list.`
   );
-  return parseEntryText(`${text.slice(0, cut.cutAt)}]`, entry, report);
+  // In place of the whole text, which is let go of before this is parsed.
+  text = `${text.slice(0, cut.cutAt)}]`;
+  return parseEntryText(text, entry, report);
 }
 
 /** Say in words which limit an archive passed, or pass any other error on. */
@@ -342,9 +339,7 @@ function describeLimit(error: unknown, entry: ArchiveEntry, total: UnpackedTotal
 function parseArchiveFile<T>(schema: z.ZodType<T>, value: unknown, file: string): T {
   const parsed = schema.safeParse(value);
   if (parsed.success) return parsed.data;
-  const issue = parsed.error.issues[0];
-  const where = issue?.path.length ? ` (${issue.path.join('.')})` : '';
-  throw new ArchiveRefusedError(`${file} in the archive is not one CozyVTT can read${where}: ${issue?.message ?? 'invalid'}`);
+  throw new ArchiveRefusedError(`${file} in the archive is not one CozyVTT can read. ${firstIssueMessage(parsed.error, 'It is not valid')}`);
 }
 
 /** The archive's size on disk, refused when it is over the limit. */
@@ -389,38 +384,6 @@ function displayName(originalName: string, type: ImportableAssetType, ext: strin
   if (isAllowedExtension(type, path.extname(originalName))) return shortenFileName(originalName, MAX_ORIGINAL_NAME_LENGTH);
   const base = originalName.replace(/\.[^.]*$/, '') || 'asset';
   return shortenFileName(`${base}.${ext}`, MAX_ORIGINAL_NAME_LENGTH);
-}
-
-/** Rows written to the database in one statement, so a long list is never held as one. */
-const WRITE_BATCH = 500;
-
-/**
- * Prepare each item and write the rows in batches, returning how many were
- * written. Written whole, a list as long as its 10 MB file allows (some
- * 65,000 creatures) took the heap to about a gigabyte in one createMany and
- * stopped the server.
- */
-export async function inBatches<Row>(
-  items: unknown[],
-  prepare: (item: unknown) => Row | null,
-  write: (rows: Row[]) => Promise<unknown>
-): Promise<number> {
-  let written = 0;
-  let batch: Row[] = [];
-  for (const item of items) {
-    const row = prepare(item);
-    if (row) batch.push(row);
-    if (batch.length === WRITE_BATCH) {
-      await write(batch);
-      written += batch.length;
-      batch = [];
-    }
-  }
-  if (batch.length > 0) {
-    await write(batch);
-    written += batch.length;
-  }
-  return written;
 }
 
 // ── Preview ───────────────────────────────────────────────────────
@@ -477,6 +440,32 @@ export function remapAtmosphereAudio(
 }
 
 /**
+ * An archive's vibe settings, or, where they hold more beside their periods
+ * than a campaign may keep, what the server writes there itself: the periods,
+ * whether the vibe is on and the weather. A weather that is none is left out.
+ */
+function vibeWithinLimit(vibeSettings: unknown, report: ImportReport): Record<string, unknown> | undefined {
+  if (!vibeSettings || typeof vibeSettings !== 'object' || Array.isArray(vibeSettings)) return undefined;
+  const { atmosphereEffect, ...settings } = vibeSettings as Record<string, unknown>;
+  const weather = (atmosphereEffect === null || ATMOSPHERE_EFFECTS.includes(atmosphereEffect)) && { atmosphereEffect };
+  if (otherVibeSettingsBytes(settings) <= MAX_OTHER_VIBE_SETTINGS_BYTES) return { ...settings, ...weather };
+  report.warn('The atmosphere settings held more than a campaign may keep, so only their periods, weather and sound were brought in.');
+  return { periods: settings.periods, ...(typeof settings.enabled === 'boolean' && { enabled: settings.enabled }), ...weather };
+}
+
+/** An archive's vibe settings within that limit, with the ambient track they name as remapAtmosphereAudio reads it and nothing else of it. */
+function vibeToKeep(vibeSettings: CampaignSettingsData['vibeSettings'], report: ImportReport): unknown {
+  const kept = vibeWithinLimit(preserveAtmosphereAudio(vibeSettings), report);
+  const ambient = vibeSettings?.atmosphereAudio;
+  if (!kept || !ambient || typeof ambient !== 'object' || Array.isArray(ambient)) return kept;
+  const { assetId, volume, loop } = ambient as Record<string, unknown>;
+  return {
+    ...kept,
+    atmosphereAudio: { assetId: vibePeriodAudioAssetId(assetId), ...(typeof volume === 'number' && { volume }), loop: loop !== false },
+  };
+}
+
+/**
  * Say which atmosphere tracks the archive names but does not hold: an
  * export made without "Include audio assets", or by a version whose export
  * never included sound.
@@ -522,7 +511,7 @@ export async function previewCampaignImport(
   const manifestRaw = await readJsonEntry(archivePath, manifestEntry, new UnpackedTotal(maxSize));
   const parsed = ManifestSchema.safeParse(manifestRaw);
   if (!parsed.success) {
-    throw new ArchiveRefusedError(`Invalid manifest: ${parsed.error.issues.map((i) => i.message).join('; ')}`);
+    throw new ArchiveRefusedError(`manifest.json in the archive is not one CozyVTT can read. ${issueMessages(parsed.error)}`);
   }
 
   return parsed.data;
@@ -571,13 +560,15 @@ function folderFor(type: ImportableAssetType): StagedAsset['typeDir'] {
 async function stageAssets(
   archivePath: string,
   files: ArchiveEntry[],
-  assetManifest: AssetManifestData,
   total: UnpackedTotal,
   staging: string,
   campaignId: string,
   report: ImportReport
 ): Promise<StagedAsset[]> {
   const staged: StagedAsset[] = [];
+  const manifestEntry = files.find((f) => f.path === 'assets/asset-manifest.json');
+  if (!manifestEntry) return staged;
+  const assetManifest = parseArchiveFile(AssetManifestSchema, await readJsonEntry(archivePath, manifestEntry, total, report), 'assets/asset-manifest.json');
   for (const [oldId, rawInfo] of Object.entries(assetManifest)) {
     const fields = rawInfo !== null && typeof rawInfo === 'object' ? (rawInfo as Record<string, unknown>) : {};
     const parsedInfo = AssetEntrySchema.safeParse(rawInfo);
@@ -631,6 +622,7 @@ async function stageAssets(
         label(assetInfo.originalName, oldId),
         `Its content is not a format ${ASSET_KIND_WORDS[assetInfo.type]} can be (${ALLOWED_EXTENSIONS[assetInfo.type].join(', ')}).`
       );
+      // No noteDone: the files of a campaign that could not be made are removed.
       await fs.promises.rm(unpackedPath, { force: true });
       continue;
     }
@@ -672,17 +664,6 @@ async function stageAssets(
   return staged;
 }
 
-/** Move a file, copying it when it has to cross from one disk to another. */
-async function moveFile(from: string, to: string): Promise<void> {
-  try {
-    await fs.promises.rename(from, to);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'EXDEV') throw error;
-    await fs.promises.copyFile(from, to);
-    await fs.promises.rm(from, { force: true });
-  }
-}
-
 /** Move every staged file to where its asset row says it is. */
 async function moveIntoPlace(assets: StagedAsset[]): Promise<void> {
   for (const asset of assets) {
@@ -694,22 +675,28 @@ async function moveIntoPlace(assets: StagedAsset[]): Promise<void> {
 /**
  * Take back a campaign whose rows were saved but whose files could not be
  * put in place: its asset rows (which outlive a deleted campaign), the
- * campaign with everything that cascades from it, and its folders.
+ * campaign with everything that cascades from it, and its folders. False where
+ * the rows could not be removed: the campaign stays then, and so do the files
+ * it has. Throws DatabaseReplaced where a restore has replaced the database that
+ * has the campaign.
  */
-async function undoImport(campaignId: string): Promise<void> {
+async function undoImport(campaignId: string, importingUserId: string): Promise<boolean> {
   try {
-    await prisma.$transaction([
-      prisma.asset.deleteMany({ where: { campaignId } }),
-      prisma.campaign.deleteMany({ where: { id: campaignId } }),
-    ]);
+    await changeThatWaits(importingUserId, async (tx) => {
+      await tx.asset.deleteMany({ where: { campaignId } });
+      await tx.campaign.deleteMany({ where: { id: campaignId } });
+    }, { neverRefused: true });
   } catch (error) {
     logger.error('Could not remove a campaign whose import failed after it was saved', { campaignId, error: errorMessage(error) });
+    if (error instanceof DatabaseReplaced) throw error;
+    return false;
   }
   for (const typeDir of ['maps', 'tokens', 'audio'] as const) {
     await fs.promises
       .rm(path.resolve(UPLOADS_BASE, typeDir, 'campaigns', campaignId), { recursive: true, force: true })
       .catch(() => undefined);
   }
+  return true;
 }
 
 /** The game system a campaign from an archive is imported on, and its package where it is on one. */
@@ -742,6 +729,20 @@ async function campaignSystem(
     throw entry === undefined ? error : describeLimit(error, entry, total);
   }
   return { gameSystem: value, package: campaignPackage(value, found, report) };
+}
+
+/**
+ * The campaign as its own file has it, without what it does not keep of that
+ * file, and the game system it is on.
+ */
+async function readCampaignSettings(archivePath: string, files: ArchiveEntry[], total: UnpackedTotal, report: ImportReport) {
+  const entry = files.find((f) => f.path === 'campaign.json');
+  if (!entry) throw new ArchiveRefusedError('Invalid archive: missing campaign.json');
+  const { gameSystem, vibeSettings, ...settings } = parseArchiveFile(CampaignSettingsSchema, await readJsonEntry(archivePath, entry, total, report), 'campaign.json');
+  // Decided before anything is written: a package this server does not have
+  // installed and enabled refuses the archive.
+  const system = await campaignSystem(archivePath, files, gameSystem, total, report);
+  return { ...settings, vibeSettings: vibeToKeep(vibeSettings, report), system };
 }
 
 /** What the Admin Panel's Game Systems tab is told of an archive that carries no package. */
@@ -779,7 +780,8 @@ export async function importCampaign(
   importingUserId: string,
   options: ImportOptions = {}
 ): Promise<ImportResult> {
-  const { importTokens = true, campaignName } = options;
+  const { importTokens = true, campaignName, stillSentBy } = options;
+  await stillSentBy?.(prisma);
   const maxSize = await getCampaignArchiveSizeLimit();
   await checkArchiveSize(archivePath, maxSize);
 
@@ -808,26 +810,14 @@ export async function importCampaign(
 
   const manifestData = parseArchiveFile(ManifestSchema, await readJsonEntry(archivePath, manifestEntry, total, report), 'manifest.json');
 
+  // Each data file is read by a function of its own, which gives back what is
+  // kept of it. This one waits many times, and holds whatever it has had in
+  // hand while it does: one file beside the next is more than an import is
+  // counted for (memoryLimits.test.ts).
+
   // 3. Extract campaign settings
-  const campaignEntry = directory.files.find((f) => f.path === 'campaign.json');
-  if (!campaignEntry) throw new ArchiveRefusedError('Invalid archive: missing campaign.json');
-
-  const campaignSettings = parseArchiveFile(CampaignSettingsSchema, await readJsonEntry(archivePath, campaignEntry, total, report), 'campaign.json');
-
-  // 4. Extract asset manifest
-  const assetManifestEntry = directory.files.find((f) => f.path === 'assets/asset-manifest.json');
-  let assetManifest: AssetManifestData = {};
-  if (assetManifestEntry) {
-    assetManifest = parseArchiveFile(
-      AssetManifestSchema,
-      await readJsonEntry(archivePath, assetManifestEntry, total, report),
-      'assets/asset-manifest.json'
-    );
-  }
-
-  // The campaign's game system, decided before anything is written: a
-  // package this server does not have installed and enabled refuses it.
-  const system = await campaignSystem(archivePath, directory.files, campaignSettings.gameSystem, total, report);
+  const campaignSettings = await readCampaignSettings(archivePath, directory.files, total, report);
+  const { system } = campaignSettings;
   const gameSystem = system.gameSystem;
   const carriedPackage = system.package?.labels ?? null;
 
@@ -836,8 +826,8 @@ export async function importCampaign(
   await fs.promises.mkdir(path.resolve(staging), { recursive: true });
 
   try {
-    // 5. Unpack the pictures and tracks, so their new ids are known.
-    const assets = await stageAssets(archivePath, directory.files, assetManifest, total, path.resolve(staging), newCampaignId, report);
+    // 4. Unpack the pictures and tracks, so their new ids are known.
+    const assets = await stageAssets(archivePath, directory.files, total, path.resolve(staging), newCampaignId, report);
     const assetRefMap = new Map(assets.map((a) => [a.oldId, `/api/assets/${a.typeDir}/${a.newId}`])); // old id → new address
     // Old id → new id, for the sound files this import brought in: the only
     // assets the atmosphere may name.
@@ -869,7 +859,78 @@ export async function importCampaign(
       keptVibe && typeof keptVibe === 'object' && ambient ? { ...(keptVibe as Record<string, unknown>), atmosphereAudio: ambient } : keptVibe;
     const name = campaignName || campaignSettings.name;
 
-    // 6. Every row in one transaction: a failure anywhere leaves none of them.
+    /** The map at `index` of the archive as it is to be written, with nothing kept of what it was read from; null where it is left out. */
+    const readMap = async (index: number): Promise<PreparedMap | null> => {
+      const mapEntry = directory.files.find((f) => f.path === `maps/map-${index}.json`);
+      if (!mapEntry) {
+        report.skip('map', `Map ${index + 1}`, 'Its file is missing from the archive.');
+        return null;
+      }
+      let mapRaw: unknown;
+      try {
+        // Counted on the text first: 10 MB of tiny walls costs several
+        // times what the largest real map does to parse.
+        const mapText = await readEntryText(archivePath, mapEntry, total);
+        if (jsonHoldsMoreValuesThan(mapText, IMPORT_LIMITS.MAX_MAP_VALUES)) {
+          report.skip('map', `Map ${index + 1}`, TOO_MANY_VALUES_REASON);
+          return null;
+        }
+        mapRaw = parseEntryText(mapText, mapEntry, report);
+      } catch (error) {
+        if (!(error instanceof LeftUnreadError)) throw error;
+        report.skip('map', `Map ${index + 1}`, error.reason);
+        return null;
+      }
+      return prepareMap(mapRaw, { index, importTokens, remapAsset, isMapPicture, isTokenPicture, report, carriedPackage, campaignSystem: gameSystem });
+    };
+
+    /** The map at `index` of the archive, and its drawings; null where it is left out. */
+    const importMap = async (tx: Prisma.TransactionClient, index: number): Promise<{ id: string; tokenCount: number } | null> => {
+      const prepared = await readMap(index);
+      if (!prepared) return null;
+
+      const mapId = randomUUID();
+      await tx.map.create({
+        data: { ...prepared.data, id: mapId, campaignId: newCampaignId, createdAt: new Date(importedAt + assets.length + index) },
+        // Given back whole otherwise, as large as it was sent.
+        select: { id: true },
+      });
+      // After their map, with no author and each a millisecond after the
+      // last, so drawings with the same sortKey keep the archive's order.
+      await inBatches(prepared.drawings, ({ share, ...drawing }, n) => ({
+        // The GM's share goes back to the importing GM, the players' with no author.
+        ...drawing, mapId, authorId: share === 'GM' ? importingUserId : null, createdAt: new Date(importedAt + n),
+      }), (data: Prisma.MapDrawingCreateManyInput[]) => tx.mapDrawing.createMany({ data }));
+      return { id: mapId, tokenCount: prepared.tokenCount };
+    };
+
+    /** The archive's creatures, and how many there were. */
+    const importCreatures = async (tx: Prisma.TransactionClient): Promise<number> => {
+      const creaturesEntry = directory.files.find((f) => f.path === 'creatures/creatures.json');
+      if (!creaturesEntry) return 0;
+      const creaturesRaw = await readListEntry(archivePath, creaturesEntry, total, 'creature', 'Creatures', report,
+        { max: IMPORT_LIMITS.MAX_CREATURES, one: 'creature', many: 'creatures' });
+      if (!Array.isArray(creaturesRaw)) return 0;
+      return inBatches(creaturesRaw, (raw) => {
+        const row = prepareCreature(raw, { campaignSystem: gameSystem, remapAsset, isTokenPicture, report, carriedPackage });
+        return row ? { ...row, id: randomUUID(), createdById: importingUserId, campaignId: newCampaignId } : null;
+      }, (data: Prisma.CreatureTemplateCreateManyInput[]) => tx.creatureTemplate.createMany({ data }));
+    };
+
+    /** The archive's token templates, and how many there were. */
+    const importTokenTemplates = async (tx: Prisma.TransactionClient): Promise<number> => {
+      const templatesEntry = directory.files.find((f) => f.path === 'token-templates/templates.json');
+      if (!templatesEntry) return 0;
+      const templatesRaw = await readListEntry(archivePath, templatesEntry, total, 'tokenTemplate', 'Token templates', report,
+        { max: IMPORT_LIMITS.MAX_TOKEN_TEMPLATES, one: 'token template', many: 'token templates' });
+      if (!Array.isArray(templatesRaw)) return 0;
+      return inBatches(templatesRaw, (raw) => {
+        const row = prepareTokenTemplate(raw, { campaignSystem: gameSystem, remapAsset, isTokenPicture, report, carriedPackage });
+        return row ? { ...row, id: randomUUID(), createdById: importingUserId, campaignId: newCampaignId } : null;
+      }, (data: Prisma.TokenTemplateCreateManyInput[]) => tx.tokenTemplate.createMany({ data }));
+    };
+
+    // 5. Every row in one transaction: a failure anywhere leaves none of them.
     // A row's creation time is the transaction's own start unless it is
     // given one, and the Map Library and the asset library list by it, so
     // each asset and map is given its own, a millisecond apart, in the
@@ -877,8 +938,9 @@ export async function importCampaign(
     const importedAt = Date.now();
     let counts: Pick<ImportResult, 'mapCount' | 'tokenCount' | 'creatureCount' | 'tokenTemplateCount'>;
     try {
-      counts = await prisma.$transaction(
-        async (tx) => {
+      counts = await changeThatWaits(
+        importingUserId,
+        async (tx, waitForTheRest) => {
           await tx.campaign.create({
             data: {
               id: newCampaignId,
@@ -899,28 +961,28 @@ export async function importCampaign(
           await tx.campaignMembership.create({
             data: { id: randomUUID(), userId: importingUserId, campaignId: newCampaignId, role: 'GM' },
           });
-          if (assets.length > 0) {
-            await tx.asset.createMany({
-              data: assets.map((a, i) => ({
-                id: a.newId,
-                type: a.type,
-                scope: 'CAMPAIGN' as const,
-                uploadedById: importingUserId,
-                campaignId: newCampaignId,
-                filename: a.filename,
-                originalName: a.originalName,
-                mimeType: a.mimeType,
-                fileSize: a.fileSize,
-                filePath: a.finalPath.replace(/\\/g, '/'),
-                // An archive made before names were carried has none: the
-                // asset is named after its file.
-                name: a.name ?? cutText(a.originalName.replace(/\.[^.]+$/, ''), ASSET_LIMITS.maxNameLength),
-                description: a.description ?? null,
-                tags: a.tags,
-                createdAt: new Date(importedAt + i),
-              })),
-            });
-          }
+          // It has the rows others can keep for long, its account's and its
+          // game system's, so what follows is not begun again: it reads the
+          // archive, and says in the report what it leaves out.
+          await waitForTheRest();
+          await inBatches([...assets], (a, i) => ({
+            id: a.newId,
+            type: a.type,
+            scope: 'CAMPAIGN' as const,
+            uploadedById: importingUserId,
+            campaignId: newCampaignId,
+            filename: a.filename,
+            originalName: a.originalName,
+            mimeType: a.mimeType,
+            fileSize: a.fileSize,
+            filePath: a.finalPath.replace(/\\/g, '/'),
+            // An archive made before names were carried has none: the
+            // asset is named after its file.
+            name: a.name ?? cutText(a.originalName.replace(/\.[^.]+$/, ''), ASSET_LIMITS.maxNameLength),
+            description: a.description ?? null,
+            tags: a.tags,
+            createdAt: new Date(importedAt + i),
+          }), (data: Prisma.AssetCreateManyInput[]) => tx.asset.createMany({ data }));
 
           // Maps are read from the archive one at a time as they are written,
           // so no more than one is in memory.
@@ -928,105 +990,48 @@ export async function importCampaign(
           let tokenCount = 0;
           let firstMapId: string | null = null;
           for (let i = 0; i < manifestData.mapCount; i++) {
-            const mapEntry = directory.files.find((f) => f.path === `maps/map-${i}.json`);
-            if (!mapEntry) {
-              report.skip('map', `Map ${i + 1}`, 'Its file is missing from the archive.');
-              continue;
-            }
-            let mapRaw: unknown;
-            try {
-              // Counted on the text first: 10 MB of tiny walls costs several
-              // times what the largest real map does to parse.
-              const mapText = await readEntryText(archivePath, mapEntry, total);
-              if (jsonHoldsMoreValuesThan(mapText, IMPORT_LIMITS.MAX_MAP_VALUES)) {
-                report.skip('map', `Map ${i + 1}`, TOO_MANY_VALUES_REASON);
-                continue;
-              }
-              mapRaw = parseEntryText(mapText, mapEntry, report);
-            } catch (error) {
-              if (!(error instanceof NestedTooDeepError)) throw error;
-              report.skip('map', `Map ${i + 1}`, NESTED_TOO_DEEP_REASON);
-              continue;
-            }
-            const prepared = prepareMap(mapRaw, { index: i, importTokens, remapAsset, isMapPicture, isTokenPicture, report, carriedPackage, campaignSystem: gameSystem });
-            if (!prepared) continue;
-
-            const mapId = randomUUID();
-            await tx.map.create({
-              data: { ...prepared.data, id: mapId, campaignId: newCampaignId, createdAt: new Date(importedAt + assets.length + i) },
-            });
-            // In one statement, after their map, with no author and each a
-            // millisecond after the last, so drawings with the same sortKey
-            // keep the archive's order.
-            if (prepared.drawings.length > 0) {
-              await tx.mapDrawing.createMany({
-                // The GM's share goes back to the importing GM, the players' with no author.
-                data: prepared.drawings.map(({ share, ...drawing }, n) => ({
-                  ...drawing, mapId, authorId: share === 'GM' ? importingUserId : null, createdAt: new Date(importedAt + n),
-                })),
-              });
-            }
-            firstMapId ??= mapId;
+            const imported = await importMap(tx, i);
+            if (!imported) continue;
+            firstMapId ??= imported.id;
             mapCount++;
-            tokenCount += prepared.tokenCount;
+            tokenCount += imported.tokenCount;
           }
           // The first map imported is the one the campaign opens on.
           if (firstMapId) {
             await tx.campaign.update({ where: { id: newCampaignId }, data: { currentMapId: firstMapId } });
           }
 
-          // Creatures
-          let creatureCount = 0;
-          const creaturesEntry = directory.files.find((f) => f.path === 'creatures/creatures.json');
-          if (creaturesEntry) {
-            const creaturesRaw = await readListEntry(archivePath, creaturesEntry, total, 'creature', 'Creatures', report,
-              { max: IMPORT_LIMITS.MAX_CREATURES, one: 'creature', many: 'creatures' });
-            if (Array.isArray(creaturesRaw)) {
-              creatureCount = await inBatches(creaturesRaw, (raw) => {
-                const row = prepareCreature(raw, { campaignSystem: gameSystem, remapAsset, isTokenPicture, report, carriedPackage });
-                return row ? { ...row, id: randomUUID(), createdById: importingUserId, campaignId: newCampaignId } : null;
-              }, (data: Prisma.CreatureTemplateCreateManyInput[]) => tx.creatureTemplate.createMany({ data }));
-            }
-          }
+          const creatureCount = await importCreatures(tx);
+          const tokenTemplateCount = await importTokenTemplates(tx);
 
-          // Token templates
-          let tokenTemplateCount = 0;
-          const templatesEntry = directory.files.find((f) => f.path === 'token-templates/templates.json');
-          if (templatesEntry) {
-            const templatesRaw = await readListEntry(archivePath, templatesEntry, total, 'tokenTemplate', 'Token templates', report,
-              { max: IMPORT_LIMITS.MAX_TOKEN_TEMPLATES, one: 'token template', many: 'token templates' });
-            if (Array.isArray(templatesRaw)) {
-              tokenTemplateCount = await inBatches(templatesRaw, (raw) => {
-                const row = prepareTokenTemplate(raw, { campaignSystem: gameSystem, remapAsset, isTokenPicture, report, carriedPackage });
-                return row ? { ...row, id: randomUUID(), createdById: importingUserId, campaignId: newCampaignId } : null;
-              }, (data: Prisma.TokenTemplateCreateManyInput[]) => tx.tokenTemplate.createMany({ data }));
-            }
-          }
-
+          await stillSentBy?.(tx);
           return { mapCount, tokenCount, creatureCount, tokenTemplateCount };
         },
-        { maxWait: 10_000, timeout: IMPORT_TRANSACTION_TIMEOUT_MS }
+        { maxWait: 10_000, workMs: IMPORT_TRANSACTION_TIMEOUT_MS }
       );
     } catch (error) {
-      // Nothing was written. A problem with the archive is said in words;
-      // anything else is the server's, and its detail is for the log.
-      if (error instanceof ArchiveRefusedError) throw error;
-      if (error instanceof GameSystemChanged) throw new CampaignSystemChangedError();
+      // Nothing was written.
+      if (error instanceof GameSystemChanged) throw new Refused({ ...GAME_SYSTEM_CHANGED, message: IMPORT_SYSTEM_CHANGED_MESSAGE });
       // A system of the archive's whose row went between the check and the write.
       if (namesUnknownGameSystem(error)) {
         throw new ArchiveRefusedError('The archive names a game system that is not installed on this server, so nothing was imported.');
       }
-      logger.error('Campaign import could not be saved', { error: errorMessage(error), importingUserId });
-      throw new CampaignImportFailedError();
+      throw error;
     }
 
-    // 7. The rows are saved: put the files where they say they are.
+    // 6. The rows are saved: put the files where they say they are.
     try {
       await moveIntoPlace(assets);
     } catch (error) {
       logger.error('Campaign import could not move its files into place', { campaignId: newCampaignId, error: errorMessage(error) });
-      await undoImport(newCampaignId);
-      throw new CampaignImportFailedError();
+      if (await undoImport(newCampaignId, importingUserId)) throw error;
+      await writeSystemLog({
+        level: 'WARNING',
+        message: `The import of "${name}" failed and could not be taken back, so the campaign is still there, with pictures or sounds missing`,
+        userId: importingUserId,
+        context: { campaignId: newCampaignId },
+      });
+      throw new Refused({ status: 500, error: 'Import Failed', message: importLeftBehind(name) });
     }
 
     const { warnings, skipped } = report.result();

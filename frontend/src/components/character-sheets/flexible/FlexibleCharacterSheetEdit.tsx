@@ -2,12 +2,12 @@
  * Flexible Character Sheet Edit
  */
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Save, X, Plus, User, Upload } from 'lucide-react';
 import { Reorder } from 'framer-motion';
 import type { Character } from '../../../types';
 import type { FlexibleSection, SectionTemplate } from '../../../types/flexible-character-sheet';
-import { initializeFlexibleData } from './utils/section-helpers';
+import { initializeFlexibleData, sectionCalled } from './utils/section-helpers';
 import { SectionEditor } from './components/SectionEditor';
 import { DragEntry, type DragGrip } from './components/DragEntry';
 import { AddSectionMenu } from './components/AddSectionMenu';
@@ -23,6 +23,8 @@ import Button from '@/components/ui/Button';
 import { FLEXIBLE_MAX_SECTIONS } from '@/constants/sheetLimits';
 import ListLimitNote, { ADD_BUTTON_OFF, listIsFull } from '../ListLimitNote';
 import PortraitNotes from '../PortraitNotes';
+import PortraitPicker from '../PortraitPicker';
+import { namesApart } from '@/utils/namesApart';
 
 interface FlexibleCharacterSheetEditProps {
   character: Character;
@@ -67,6 +69,8 @@ export const FlexibleCharacterSheetEdit: React.FC<FlexibleCharacterSheetEditProp
   latestSectionsRef.current = sections;
   const [isSaving, setIsSaving] = useState(false);
   const [showAddMenu, setShowAddMenu] = useState(false);
+  const addMenuId = useId();
+  const addButtonRef = useRef<HTMLButtonElement>(null);
   const [tokenImageFile, setTokenImageFile] = useState<File | null>(null);
   const [tokenImagePreview, setTokenImagePreview] = useState<string | null>(
     character.tokenImageUrl
@@ -81,7 +85,8 @@ export const FlexibleCharacterSheetEdit: React.FC<FlexibleCharacterSheetEditProp
   const dirtyRef = useRef(false);
   const onDirtyChangeRef = useRef(onDirtyChange);
   onDirtyChangeRef.current = onDirtyChange;
-  useEffect(() => {
+  // As the change is drawn, as in useSheetChanges.
+  useLayoutEffect(() => {
     const dirty = tokenImageFile !== null || JSON.stringify(sections) !== cleanSections;
     if (dirty !== dirtyRef.current) {
       dirtyRef.current = dirty;
@@ -117,6 +122,7 @@ export const FlexibleCharacterSheetEdit: React.FC<FlexibleCharacterSheetEditProp
     const savedSections = sections;
     const uploadedPicture = tokenImageFile;
     setIsSaving(true);
+    setTokenError('');
     try {
       // Upload token image if a new one was selected
       let newTokenImageUrl: string | undefined = undefined;
@@ -125,7 +131,7 @@ export const FlexibleCharacterSheetEdit: React.FC<FlexibleCharacterSheetEditProp
           newTokenImageUrl = await uploadTokenPicture(tokenImageFile, character.name, character.campaignId);
         } catch (uploadError: unknown) {
           console.error('Error uploading token image:', errorSummary(uploadError));
-          setTokenError(apiErrorMessage(uploadError) || 'Failed to upload token image');
+          setTokenError(apiErrorMessage(uploadError) || 'Failed to upload token image. Try again.');
           setIsSaving(false);
           return;
         }
@@ -172,21 +178,22 @@ export const FlexibleCharacterSheetEdit: React.FC<FlexibleCharacterSheetEditProp
     );
   };
 
-  const renderSectionEditor = (section: FlexibleSection, grip: DragGrip) => {
+  const sectionNames = namesApart(sections.map(sectionCalled));
+  const renderSectionEditor = (section: FlexibleSection, place: number, grip: DragGrip) => {
     let editor: React.ReactNode;
 
     switch (section.type) {
       case 'stats':
-        editor = <StatsEditor section={section} onUpdate={(updates) => updateSection(section.id, updates)} />;
+        editor = <StatsEditor section={section} called={sectionNames[place - 1]} onUpdate={(updates) => updateSection(section.id, updates)} />;
         break;
       case 'list':
-        editor = <ListEditor section={section} onUpdate={(updates) => updateSection(section.id, updates)} />;
+        editor = <ListEditor section={section} called={sectionNames[place - 1]} onUpdate={(updates) => updateSection(section.id, updates)} />;
         break;
       case 'text':
-        editor = <TextEditor section={section} onUpdate={(updates) => updateSection(section.id, updates)} />;
+        editor = <TextEditor section={section} called={sectionNames[place - 1]} onUpdate={(updates) => updateSection(section.id, updates)} />;
         break;
       case 'table':
-        editor = <TableEditor section={section} onUpdate={(updates) => updateSection(section.id, updates)} />;
+        editor = <TableEditor section={section} called={sectionNames[place - 1]} onUpdate={(updates) => updateSection(section.id, updates)} />;
         break;
     }
 
@@ -194,6 +201,8 @@ export const FlexibleCharacterSheetEdit: React.FC<FlexibleCharacterSheetEditProp
       <SectionEditor
         key={section.id}
         section={section}
+        called={sectionNames[place - 1]}
+        place={place}
         onUpdate={(updates) => updateSection(section.id, updates)}
         onRemove={() => removeSection(section.id)}
         grip={grip}
@@ -213,17 +222,7 @@ export const FlexibleCharacterSheetEdit: React.FC<FlexibleCharacterSheetEditProp
               under it */}
           {allowTokenPicture && (
           <div className="relative group w-16 shrink-0">
-            <input
-              type="file"
-              id="token-upload-flexible"
-              accept="image/*"
-              onChange={handleTokenImageChange}
-              className="hidden"
-            />
-            <label
-              htmlFor="token-upload-flexible"
-              className="cursor-pointer block relative"
-            >
+            <PortraitPicker inputId="token-upload-flexible" onChange={handleTokenImageChange} disabled={isSaving} labelClassName="cursor-pointer block relative">
               {tokenImagePreview ? (
                 <img
                   src={tokenImagePreview}
@@ -238,7 +237,7 @@ export const FlexibleCharacterSheetEdit: React.FC<FlexibleCharacterSheetEditProp
               <div className="absolute inset-0 rounded-full bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
                 <Upload className="w-6 h-6 text-white" />
               </div>
-            </label>
+            </PortraitPicker>
             <PortraitNotes error={tokenError} personal={!character.campaignId} errorClassName="text-danger-ink" noteClassName="text-warning-ink" />
           </div>
           )}
@@ -253,12 +252,12 @@ export const FlexibleCharacterSheetEdit: React.FC<FlexibleCharacterSheetEditProp
           </div>
         </div>
         <div className="flex gap-2">
-          <Button onClick={handleSave} disabled={isSaving} icon={Save}>
+          <Button onClick={handleSave} busy={isSaving} icon={Save}>
             {isSaving ? 'Saving...' : 'Save'}
           </Button>
           <button
             onClick={onCancel}
-            className="flex items-center gap-2 px-4 py-2 bg-stone-gray/10 text-stone-gray rounded-lg hover:bg-stone-gray/20 transition-colors"
+            className="flex items-center gap-2 px-4 py-2 bg-stone-gray/10 text-stone-gray rounded-lg hover:bg-stone-gray/20 hover:text-ink transition-colors"
           >
             <X className="w-4 h-4" />
             Cancel
@@ -269,9 +268,9 @@ export const FlexibleCharacterSheetEdit: React.FC<FlexibleCharacterSheetEditProp
       {/* Reorderable Sections */}
       {sections.length > 0 ? (
         <Reorder.Group axis="y" values={sections} onReorder={setSections} className="space-y-4 mb-4">
-          {sections.map((section) => (
+          {sections.map((section, index) => (
             <DragEntry key={section.id} value={section}>
-              {(grip) => renderSectionEditor(section, grip)}
+              {(grip) => renderSectionEditor(section, index + 1, grip)}
             </DragEntry>
           ))}
         </Reorder.Group>
@@ -285,14 +284,17 @@ export const FlexibleCharacterSheetEdit: React.FC<FlexibleCharacterSheetEditProp
       {/* Add Section Button */}
       <div className="relative">
         <button
+          ref={addButtonRef}
           onClick={() => setShowAddMenu(!showAddMenu)}
           disabled={sectionsFull}
+          aria-expanded={showAddMenu && !sectionsFull}
+          aria-controls={addMenuId}
           className={`flex items-center gap-2 px-4 py-2 bg-moss-green/10 text-brand-ink rounded-lg hover:bg-moss-green/15 transition-colors w-full justify-center ${ADD_BUTTON_OFF}`}
         >
           <Plus className="w-4 h-4" />
           Add Section
         </button>
-        {showAddMenu && !sectionsFull && <AddSectionMenu onSelect={addSection} onClose={() => setShowAddMenu(false)} />}
+        {showAddMenu && !sectionsFull && <AddSectionMenu id={addMenuId} toggleRef={addButtonRef} onSelect={addSection} onClose={() => setShowAddMenu(false)} />}
         <ListLimitNote full={sectionsFull} max={FLEXIBLE_MAX_SECTIONS} />
       </div>
     </div>

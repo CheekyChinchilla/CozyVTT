@@ -42,7 +42,7 @@ vi.mock('@/contexts/WebSocketContext', () => ({ useWebSocket: () => ({ socket: n
 // A package's stat block offers its rolls, which read who is signed in.
 vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ user: { id: 'gm' } }) }));
 vi.mock('@/contexts/CampaignContext', () => ({
-  useCampaign: () => ({ campaign: { id: 'campaign-1', memberships: [], gameSystem: campaign.gameSystem }, currentMap: { id: 'map-1', feetPerSquare: 5 }, viewedMap: { id: 'map-1', feetPerSquare: 5 } }),
+  useCampaign: () => ({ campaign: { id: 'campaign-1', memberships: [], gameSystem: campaign.gameSystem }, currentMap: { id: 'map-1', distanceUnit: 'ft', distancePerCell: null, feetPerSquare: 5 }, viewedMap: { id: 'map-1', distanceUnit: 'ft', distancePerCell: null, feetPerSquare: 5 } }),
 }));
 vi.mock('@/services/api', () => {
   const client = { updateToken: (...args: unknown[]) => updateToken(...args), listAssets: vi.fn().mockResolvedValue({ assets: [], pagination: {} }) };

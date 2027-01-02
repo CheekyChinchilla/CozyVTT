@@ -91,14 +91,14 @@ describe('a request giving something the retired value', () => {
   it('creates no creature, and changes none to it', async () => {
     const created = await gm.post(`/api/campaigns/${campaignId}/creatures`).send({ name: 'Pond Newt', statBlock, gameSystem: retired });
     expect(created.status).toBe(400);
-    expect(created.body).toEqual({ error: 'Validation Error', message: `gameSystem: ${REFUSED}` });
+    expect(created.body).toEqual({ error: 'Validation Error', message: `Game system: ${REFUSED}` });
     namesNoIdentifier(created.body.message);
 
     const kept = await gm.post(`/api/campaigns/${campaignId}/creatures`).send({ name: 'Wolf', statBlock, gameSystem: 'FIFTH_EDITION' });
     expect(kept.status).toBe(201);
     const changed = await gm.put(`/api/campaigns/${campaignId}/creatures/${kept.body.id}`).send({ gameSystem: retired });
     expect(changed.status).toBe(400);
-    expect(changed.body).toEqual({ error: 'Validation Error', message: `gameSystem: ${REFUSED}` });
+    expect(changed.body).toEqual({ error: 'Validation Error', message: `Game system: ${REFUSED}` });
     namesNoIdentifier(changed.body.message);
     expect((await prisma.creatureTemplate.findUniqueOrThrow({ where: { id: kept.body.id } })).gameSystem).toBe('FIFTH_EDITION');
   });
@@ -132,7 +132,7 @@ describe('a request giving a value that is no game system', () => {
     ['a campaign', () => gm.post('/api/campaigns').send({ name: 'Odd Valley', gameSystem: odd }), REFUSED],
     ['a campaign change', () => gm.put(`/api/campaigns/${campaignId}`).send({ gameSystem: odd }), REFUSED],
     ['a character template', () => gm.post('/api/character-templates').send({ name: 'Odd Template', gameSystem: odd, data: {} }), REFUSED],
-    ['a creature', () => gm.post(`/api/campaigns/${campaignId}/creatures`).send({ name: 'Odd Newt', statBlock, gameSystem: odd }), `gameSystem: ${REFUSED}`],
+    ['a creature', () => gm.post(`/api/campaigns/${campaignId}/creatures`).send({ name: 'Odd Newt', statBlock, gameSystem: odd }), `Game system: ${REFUSED}`],
     ['a built-in sheet', () => gm.get(`/api/characters/templates/${odd}/blank`), REFUSED],
     ['the template list', () => gm.get('/api/character-templates').query({ gameSystem: odd }), REFUSED],
     ['the creature list', () => gm.get(`/api/campaigns/${campaignId}/creatures`).query({ gameSystem: odd }), REFUSED],

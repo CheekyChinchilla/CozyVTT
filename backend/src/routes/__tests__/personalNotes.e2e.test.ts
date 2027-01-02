@@ -29,11 +29,8 @@ import {
   cleanupCampaigns,
   TEST_PASSWORD,
 } from '../../__tests__/helpers/db';
-import {
-  MAX_NOTE_CONTENT_LENGTH,
-  MAX_NOTE_TITLE_LENGTH,
-  MAX_NOTES_PER_CAMPAIGN,
-} from '../../validators/personalNotes';
+import { MAX_NOTE_CONTENT_LENGTH, MAX_NOTE_TITLE_LENGTH } from '../../validators/noteLimits';
+import { MAX_NOTES_PER_CAMPAIGN } from '../../validators/personalNotes';
 
 const app = createTestApp();
 

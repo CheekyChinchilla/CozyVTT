@@ -107,8 +107,10 @@ function releaseWhenDone(slot: ArchiveSlot): void {
  * The slot is given back once the response has been sent or the caller has
  * gone, and any work started with `whileHoldingArchiveSlot` has finished, so a
  * caller who hangs up cannot start another while the first is still running.
+ * One who has gone already takes none: no event would come to give it back.
  */
 export function oneCampaignArchiveAtATime(req: Request, res: Response, next: NextFunction): void {
+  if (res.destroyed) return;
   const key = callerKey(req);
   if (running.has(key)) {
     res.status(429).json({

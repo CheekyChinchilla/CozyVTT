@@ -41,11 +41,8 @@ export interface CharacterSheetProps {
    */
   onSave?: SheetSave;
 
-  /** Callback when edit mode is cancelled */
-  onCancel?: () => void;
-
   /**
-   * Fired the first time the user changes anything, and again after each save,
+   * Fired whenever the sheet gains or loses unsaved changes, and after each save,
    * so a host can tell whether leaving would lose work.
    *
    * The sheets own their form state and used to report nothing, which left the
@@ -62,6 +59,9 @@ export interface CharacterSheetProps {
    * version the edit started from.
    */
   onEditStart?: () => void;
+
+  /** Called each time the editor closes, back to the sheet as it is read. */
+  onEditEnd?: () => void;
 
   /**
    * Whether the editor offers a token picture to upload; true unless said

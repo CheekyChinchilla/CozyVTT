@@ -61,6 +61,13 @@ export function contrastRatioChannels(a: string, b: string): number {
   return contrastRatio(parseRgb(a), parseRgb(b));
 }
 
+/** `fill` laid over `background` at `alpha`, as `bg-danger/15` draws it. */
+export function over(fill: string, background: string, alpha: number): string {
+  const under = parseRgb(background);
+  const [r, g, b] = parseRgb(fill).map((channel, i) => channel * alpha + under[i] * (1 - alpha));
+  return toChannels([r, g, b]);
+}
+
 /**
  * Adjust `foreground` until it reaches `target` contrast against `background`,
  * keeping its hue.
@@ -147,6 +154,19 @@ export function ensureReadableOnAll(
     (current, background) => ensureReadableChannels(current, background, target),
     foreground
   );
+}
+
+/**
+ * `fill` laid over `background` in the least share, a hundredth at a time,
+ * that stands out by `target` from every one of `grounds`: the softest line
+ * that can be seen on all of them. The whole of `fill` where none does.
+ */
+export function faintestOver(fill: string, background: string, grounds: string[], target: number = AA_LARGE): string {
+  for (let share = 20; share < 100; share += 1) {
+    const line = over(fill, background, share / 100);
+    if (grounds.every((ground) => contrastRatioChannels(line, ground) >= target)) return line;
+  }
+  return fill;
 }
 
 // ── HSL conversion (internal) ───────────────────────────────────────────────

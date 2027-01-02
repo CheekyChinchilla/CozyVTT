@@ -7,7 +7,9 @@
  * as it is now. No database: the recipient's token list is an input.
  */
 
-import { projectCombatState, sortCombatants, removeCombatants, getState, setState, type CombatState, type CombatantEntry } from '../initiativeState';
+import { restored } from '../../__tests__/helpers/restored';
+import { asWorkOf } from '../../utils/whoseWork';
+import { clearAllState, markPlayerRolled, playerHasRolled, projectCombatState, sortCombatants, removeCombatants, getState, setState, clearState, noteRoundTold, roundKnownTo, type CombatState, type CombatantEntry } from '../initiativeState';
 
 const hp = (current: number) => ({ current, max: 10, temp: 0 });
 const entry = (tokenId: string, extra: Partial<CombatantEntry> = {}): CombatantEntry => ({
@@ -57,6 +59,45 @@ describe('projectCombatState', () => {
     expect(seen.round).toBe(2);
     expect(seen.combatants.map((c) => c.tokenId)).toEqual(['hero', 'goblin']);
     expect(JSON.stringify(state)).toBe(before);
+  });
+});
+
+describe('the round a player knows of', () => {
+  const CAMPAIGN = 'rounds';
+  const ORDER = [entry('hidden'), entry('hero'), entry('last')];
+  const theirs = new Map([['hero', token('hero')]]);
+  /** The turn passes to `tokenId` in `round`. */
+  const turn = (round: number, tokenId: string) => setState(CAMPAIGN, { active: true, round, currentTokenId: tokenId, combatants: ORDER });
+  const shown = () => projectCombatState(getState(CAMPAIGN), theirs, false, roundKnownTo(CAMPAIGN, 'player', theirs)).round;
+  afterEach(() => { clearState(CAMPAIGN); });
+
+  it('is that of a turn of a combatant they are given which passed while they were away', () => {
+    turn(1, 'hero');
+    noteRoundTold(CAMPAIGN, 'player', 1);
+    turn(1, 'last');
+    turn(2, 'hidden');
+    expect(shown()).toBe(1);
+    turn(2, 'hero');
+    turn(2, 'last');
+    expect(shown()).toBe(2);
+  });
+
+  it('is one before the fight’s where the last they were sent is long past', () => {
+    turn(1, 'last');
+    noteRoundTold(CAMPAIGN, 'player', 1);
+    turn(4, 'hidden');
+    expect(shown()).toBe(3);
+  });
+
+  it('is forgotten when the fight ends, and when it is started again', () => {
+    turn(5, 'hero');
+    noteRoundTold(CAMPAIGN, 'player', 5);
+    turn(1, 'hidden');
+    expect(roundKnownTo(CAMPAIGN, 'player', theirs)).toBe(0);
+    turn(1, 'hero');
+    clearState(CAMPAIGN);
+    turn(1, 'hidden');
+    expect(roundKnownTo(CAMPAIGN, 'player', theirs)).toBe(0);
   });
 });
 
@@ -123,5 +164,47 @@ describe('removeCombatants', () => {
     setState('c-remove-5', { active: true, round: 1, currentTokenId: 'b', combatants: [combatant('a'), combatant('b'), combatant('c'), combatant('d')] });
     removeCombatants('c-remove-5', (e) => e.tokenId === 'b' || e.tokenId === 'c');
     expect(getState('c-remove-5')).toMatchObject({ round: 1, currentTokenId: 'd' });
+  });
+});
+
+describe('a fight changed by an event that a restore overtook', () => {
+  const campaignId = 'restored-campaign';
+  const change = () => {
+    setState(campaignId, { active: true, round: 2, currentTokenId: 'hero', combatants: [entry('hero')] });
+    markPlayerRolled(campaignId, 'hero');
+  };
+  afterEach(() => { clearState(campaignId); });
+
+  it('is not one of the restored database', async () => {
+    await asWorkOf(undefined, async () => {
+      await restored();
+      clearAllState();
+      change();
+    });
+    expect(getState(campaignId)).toEqual({ active: false, round: 0, currentTokenId: null, combatants: [] });
+    expect(playerHasRolled(campaignId, 'hero')).toBe(false);
+  });
+
+  it('is not ended, where it is one of the restored database', async () => {
+    await asWorkOf(undefined, async () => {
+      await restored();
+      clearAllState();
+      await asWorkOf(undefined, async () => { change(); });
+      clearState(campaignId);
+    });
+    expect(getState(campaignId).active).toBe(true);
+    expect(playerHasRolled(campaignId, 'hero')).toBe(true);
+  });
+
+  it('is ended where the restore failed', async () => {
+    change();
+    await asWorkOf(undefined, () => restored(() => { clearState(campaignId); }, true));
+    expect(getState(campaignId).active).toBe(false);
+  });
+
+  it('is changed where the restore failed', async () => {
+    await asWorkOf(undefined, () => restored(change, true));
+    expect(getState(campaignId).combatants.map(({ tokenId }) => tokenId)).toEqual(['hero']);
+    expect(playerHasRolled(campaignId, 'hero')).toBe(true);
   });
 });

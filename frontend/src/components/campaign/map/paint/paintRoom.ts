@@ -7,6 +7,7 @@
 // ============================================
 
 import type { WallSegment } from '@/types/walls';
+import { gridLineWithin } from '../coords';
 import type { PaintPoint } from './paintStroke';
 
 /** A wall's ends, in map pixels from the top left, as a map wall has them. */
@@ -20,12 +21,9 @@ export interface RoomBox {
   y1: number;
 }
 
-const toCorner = (value: number, gridSize: number, limit: number) =>
-  Math.min(Math.max(Math.round(value / gridSize) * gridSize, 0), limit);
-
 /** The corner of the grid nearest `point` (map pixels), on a map `mapWidth` by `mapHeight` map pixels. */
 export function gridCorner(point: PaintPoint, gridSize: number, mapWidth: number, mapHeight: number): [number, number] {
-  return [toCorner(point[0], gridSize, mapWidth), toCorner(point[1], gridSize, mapHeight)];
+  return [gridLineWithin(point[0], gridSize, mapWidth), gridLineWithin(point[1], gridSize, mapHeight)];
 }
 
 /**

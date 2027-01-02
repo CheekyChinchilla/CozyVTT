@@ -16,7 +16,12 @@
  *   and never runs;
  * - a piece whose caller's signal aborts while it waits is dropped with
  *   QueueCallerLeft and never runs. A piece already running is let finish.
+ *
+ * A piece runs as part of the request that asked for it, and not of the one
+ * whose piece ended before it: its work is its own sender's (utils/whoseWork.ts).
  */
+
+import { AsyncResource } from 'node:async_hooks';
 
 export interface QueueLimits {
   /** Longest one piece may run before the queue moves on to the next. */
@@ -78,7 +83,7 @@ export function serialQueue(
       let waitTimer: NodeJS.Timeout | undefined;
 
       const leave = (reason: Error) => {
-        const at = waiting.indexOf(start);
+        const at = waiting.indexOf(startAsked);
         if (at < 0) return;
         waiting.splice(at, 1);
         clearTimeout(waitTimer);
@@ -86,6 +91,7 @@ export function serialQueue(
         reject(reason);
       };
       const onCallerLeft = () => leave(new QueueCallerLeft());
+      const startAsked = AsyncResource.bind(start);
 
       function start(): void {
         clearTimeout(waitTimer);
@@ -121,7 +127,7 @@ export function serialQueue(
         start();
         return;
       }
-      waiting.push(start);
+      waiting.push(startAsked);
       if (limits) waitTimer = setTimeout(() => leave(new QueueWaitExpired()), limits.maxWaitMs);
       caller?.addEventListener('abort', onCallerLeft, { once: true });
     });

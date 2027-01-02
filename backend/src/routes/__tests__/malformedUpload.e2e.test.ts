@@ -30,6 +30,7 @@ import {
   cleanupCampaigns,
   TEST_PASSWORD,
 } from '../../__tests__/helpers/db';
+import { MULTIPART_FIELD_LIMITS } from '../../utils/multipartLimits';
 
 const SCRATCH = fs.mkdtempSync(path.join(os.tmpdir(), 'cozyvtt-malformed-upload-'));
 const UPLOAD_DIR = path.join(SCRATCH, 'uploads');
@@ -249,6 +250,17 @@ const MALFORMED_BODIES: MalformedBody[] = [
     body: multipart(Array.from({ length: 5000 }, (_, i) => field(`f${i}`))),
   },
   {
+    name: 'twenty-one text fields',
+    contentType: MULTIPART,
+    body: multipart(Array.from({ length: 21 }, (_, i) => field(`f${i}`))),
+  },
+  {
+    // A few bytes of a name make lists of a thousand places, one in another.
+    name: 'a field name with a bracket',
+    contentType: MULTIPART,
+    body: multipart([field('a[1000]')]),
+  },
+  {
     name: 'a content type with no boundary',
     contentType: 'multipart/form-data',
     body: multipart([field('type', 'MAP')]),
@@ -348,6 +360,13 @@ describe('malformed multipart upload bodies', () => {
 
       // Still running, and still serving.
       expect(await isAlive(live)).toBe(true);
+    }, 90_000);
+
+    it('reads a form of all the text fields there may be, each as long as it may be, and asks for what it lacks', async () => {
+      const { fields, fieldSize } = MULTIPART_FIELD_LIMITS;
+      const body = multipart(Array.from({ length: fields }, (_, i) => field(`f${i}`, 'x'.repeat(fieldSize))));
+      const res = await sendRaw(server as RunningServer, route.replace(':campaignId', campaignId), who, MULTIPART, body);
+      expect(res.body).toMatch(/No (backup |UVTT )?file|Asset type is required/);
     }, 90_000);
   });
 });

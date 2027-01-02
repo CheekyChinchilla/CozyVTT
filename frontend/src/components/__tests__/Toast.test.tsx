@@ -34,7 +34,7 @@ describe('Toast', () => {
   it('draws each kind of message on a solid colour, so it reads over a map or a sheet', () => {
     for (const [type, tone] of [['success', 'toast-success'], ['error', 'toast-danger'], ['warning', 'toast-warning'], ['info', 'toast-info']] as const) {
       const { unmount } = render(<Toast show type={type} message="Saved" onClose={noop} />);
-      const card = screen.getByRole('alert');
+      const card = screen.getByRole('alert').parentElement!;
       expect(card.className).toContain(tone);
       expect(card.className).not.toMatch(/glass-panel|bg-[a-z]+\/\d+/);
       unmount();
@@ -51,7 +51,7 @@ describe('Toast', () => {
   // caller that wraps this in a positioned div silently moves it elsewhere.
   it('positions itself against the viewport, needing no wrapper', () => {
     render(<Toast show message="Placed" onClose={noop} />);
-    const positioned = screen.getByRole('alert').parentElement!;
+    const positioned = screen.getByRole('alert').parentElement!.parentElement!;
     expect(positioned.className).toContain('fixed');
     expect(positioned.className).toContain('top-4');
     expect(positioned.className).toContain('right-[calc(1rem_+_var(--scroll-lock-gap,0px))]');
@@ -74,7 +74,7 @@ describe('Toast', () => {
     const user = userEvent.setup();
     render(<Toast show message="Dismiss me" onClose={onClose} />);
 
-    await user.click(screen.getByRole('button', { name: 'Close notification' }));
+    await user.click(screen.getByRole('button', { name: /^Close notification: / }));
     expect(onClose).toHaveBeenCalled();
   });
 
@@ -109,8 +109,7 @@ describe('Toast on a touch screen', () => {
   it('has a close button big enough for a finger, with its cross in the middle', () => {
     render(<Toast show message="Saved" onClose={noop} />);
 
-    expect(screen.getByRole('button', { name: 'Close notification' }).className.split(/\s+/))
-      .toEqual(expect.arrayContaining(['touch-target', 'inline-flex', 'items-center', 'justify-center']));
+    expect(screen.getByRole('button', { name: /^Close notification: / })).toHaveClass('notice-target');
   });
 });
 
@@ -120,7 +119,7 @@ describe('Toast on a touch screen', () => {
 describe('Toast on a phone', () => {
   it('keeps 16 px from both edges of a narrow screen', () => {
     render(<Toast show message="Placed" onClose={noop} />);
-    const classes = screen.getByRole('alert').parentElement?.className.split(/\s+/) ?? [];
+    const classes = screen.getByRole('alert').parentElement?.parentElement?.className.split(/\s+/) ?? [];
     expect(classes).toContain('max-w-[min(28rem,calc(100vw-2rem))]');
     expect(classes).not.toContain('max-w-md');
   });

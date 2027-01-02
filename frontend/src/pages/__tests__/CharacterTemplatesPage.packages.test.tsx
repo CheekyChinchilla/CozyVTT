@@ -83,7 +83,7 @@ it('filters by an installed package, listed after the built-in systems', async (
 it('makes a character on the package from a template of it', async () => {
   listCharacterTemplates.mockResolvedValue({ templates: [harbourHand] });
   renderPage();
-  await userEvent.click(await screen.findByRole('button', { name: /^Use$/ }));
+  await userEvent.click(await screen.findByRole('button', { name: /^Use / }));
   await screen.findByText('Editor');
   expect(getCharacterTemplate).toHaveBeenCalledWith('t-pkg');
   expect(createCharacter).toHaveBeenCalledWith(expect.objectContaining({ name: 'Harbour hand', gameSystem: EXAMPLE_ID, data: { name: 'Harbour hand', grit: 40 } }));

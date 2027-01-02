@@ -174,10 +174,21 @@ export function campaignCharacterSystem(campaignSystem: SystemId | null | undefi
 
 /**
  * The line under a diagonal rule in a map's settings: the systems whose
- * default the rule is, by their short labels. Null for a rule that is no
- * system's default.
+ * default the rule is, by their names without the document each is built
+ * on: "Fantasy d20 default". Null for a rule that is no system's default.
  */
 export function diagonalRuleNote(rule: CampaignMap['diagonalRule']): string | null {
-  const systems = builtInEntries().filter((entry) => entry.diagonalRule === rule).map((entry) => entry.shortLabel);
+  const systems = builtInEntries().filter((entry) => entry.diagonalRule === rule)
+    .map((entry) => entry.label.replace(/ \([^()]*\)$/, ''));
   return systems.length > 0 ? `${systems.join(', ')} default` : null;
+}
+
+/**
+ * What a new map starts with in a campaign of this game system: squares
+ * under every system, on the diagonal rule its entry names, and on Flat
+ * where it names none. Create Map asks here for every setting a system
+ * decides.
+ */
+export function newMapSettings(system: string | null): Pick<CampaignMap, 'gridType' | 'diagonalRule'> {
+  return { gridType: 'square', diagonalRule: systemEntry(system).diagonalRule ?? 'flat' };
 }

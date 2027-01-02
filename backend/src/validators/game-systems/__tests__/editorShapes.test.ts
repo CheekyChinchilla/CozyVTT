@@ -173,6 +173,13 @@ describe('what the Fantasy d20 editor writes', () => {
       treasure: '',
     });
   });
+
+  // The editor makes a feat's two texts one description; a sheet stored without it keeps both.
+  it('keeps a feat\'s notes and its description, either or both', () => {
+    const texts = [{ name: 'Both', description: 'One', notes: 'Two' }, { name: 'Notes', notes: 'Two' }, { name: 'Made one', description: 'One\n\nTwo' }, { name: 'Neither' }];
+    const feats = { ancestryAndHeritage: texts, class: texts, skill: texts, general: texts, bonus: texts };
+    expectKeptWhole(GameSystem.FANTASY_D20, { ...blank(GameSystem.FANTASY_D20), feats });
+  });
 });
 
 // Every field of the Horror d100 sheet, as the editor writes each: the rows

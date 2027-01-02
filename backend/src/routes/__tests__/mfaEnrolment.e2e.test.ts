@@ -24,6 +24,7 @@ jest.mock('express-rate-limit', () => ({
 
 jest.mock('../../services/sessionStore', () => ({
   destroyUserLoginSessions: jest.fn(async () => 1),
+  endSignInsMadeMeanwhile: jest.fn(async () => undefined),
   // Sign-in bookkeeping, not under test here; the real one is tested in
   // services/__tests__/sessionStoreCap.test.ts.
   capLoginSessions: jest.fn(async () => 0),
@@ -129,7 +130,7 @@ describe('POST /api/auth/mfa/verify', () => {
     const res = await agent.post('/api/auth/mfa/verify').send({ token });
     expect(res.status).toBe(200);
 
-    expect(destroyed).toHaveBeenCalledWith(user.id, expect.any(String));
+    expect(destroyed).toHaveBeenCalledWith(user.id, expect.any(String), expect.anything());
     // The device that turned it on is still signed in.
     expect((await agent.get('/api/auth/me')).status).toBe(200);
   });

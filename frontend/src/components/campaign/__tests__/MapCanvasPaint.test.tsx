@@ -25,15 +25,16 @@ import { render, screen, fireEvent, act, waitFor, within } from '@testing-librar
 import { TokenLayer, TokenType, type CampaignMap, type Token } from '@/types';
 import type { WallSegment } from '@/types/walls';
 import { recordDrawing, nextFrame, pictures, type Call } from '@/test/recordingCanvas';
+import { expectOnlyTheNotice, wordsOnScreen } from '@/test/onlyTheNotice';
 import { contact, mouse } from '@/test/pointer';
 import { usePaintStore } from '@/stores/paintStore';
 import { memoryDraftStore, type MemoryDraftStore } from '@/test/memoryDraftStore';
 import { draftKey, draftTime, DRAFT_INTERVAL_MS, DRAFT_LOOKUP_MS, DRAFTS_FULL, DRAFTS_UNAVAILABLE } from '../map/paint/paintDrafts';
 import { qoiDecodeInto, qoiEncode } from '../map/paint/qoi';
 import { viewedMapGuards } from '@/test/viewedMapContext';
-import { leavePageWith } from '@/services/pageLeave';
 import { onSheetEntry } from '@/components/campaign/compact/sheetHistory';
-import { hasUnsavedWork, reportSignedIn, reportSignedOut } from '@/services/unsavedWork';
+import { reportSignedIn, reportSignedOut } from '@/services/signInEnded';
+import { hasUnsavedWork, leavePageWith } from '@/services/unsavedWork';
 import type { ViewedMapChange } from '@/contexts/CampaignContext';
 import { LayoutProvider } from '@/contexts/LayoutContext';
 
@@ -765,6 +766,15 @@ describe('lines, rectangles and ellipses', () => {
     expect(last(callsOfPicture('rect'))?.args).toEqual([50, 50, 100, 50]);
     expect(callsOfPicture('stroke')).toHaveLength(1);
     expect(callsOfPicture('fill')).toHaveLength(0);
+  });
+
+  it('put them on the same squares with Snap to grid on a map of hexes', async () => {
+    await showMap(mapWith({ gridType: 'hex-rows' }));
+    await paintOn();
+    choose('Rectangle');
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Snap to grid' }));
+    drag({ clientX: 52, clientY: 47 }, { clientX: 148, clientY: 104 });
+    expect(last(callsOfPicture('rect'))?.args).toEqual([50, 50, 100, 50]);
   });
 
   it('fill an ellipse with the second colour inside an outline of the colour', async () => {
@@ -1750,7 +1760,7 @@ describe('a picture changed elsewhere', () => {
     changePictureTo('/api/assets/maps/uploaded-2');
     await act(async () => { await Promise.resolve(); });
     await act(async () => { fireEvent.click(within(question()!).getByRole('button', { name: 'Save my painting over it' })); });
-    await waitFor(() => expect(h.updateMap).toHaveBeenCalledWith('campaign-1', 'map-a', { imageUrl: 'saved-1' }));
+    await waitFor(() => expect(h.updateMap).toHaveBeenCalledWith('campaign-1', 'map-a', { imageUrl: 'saved-1', imageCellSize: null }));
     expect(h.deleteAsset).not.toHaveBeenCalled();
     expect(usePaintStore.getState().unsaved).toBe(false);
   });
@@ -2158,7 +2168,7 @@ describe('a new picture for the map on screen', () => {
     // Save asks nothing: the picture Paint holds is the map's.
     drag({ clientX: 100, clientY: 100 }, { clientX: 300, clientY: 200 });
     await pressSave();
-    await waitFor(() => expect(h.updateMap).toHaveBeenCalledWith('campaign-1', 'map-a', { imageUrl: `/api/assets/maps/from-the-tablet-${mapCount}?v=1` }));
+    await waitFor(() => expect(h.updateMap).toHaveBeenCalledWith('campaign-1', 'map-a', { imageUrl: `/api/assets/maps/from-the-tablet-${mapCount}?v=1`, imageCellSize: null }));
     expect(screen.queryByRole('dialog', { name: 'This map\'s picture changed' })).toBeNull();
   });
 
@@ -2816,7 +2826,7 @@ describe('drafts', () => {
     act(() => { window.dispatchEvent(new Event('pagehide')); });
     await settle();
     expect(screen.getByText(DRAFTS_UNAVAILABLE)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Close notification' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Close notification: / }));
     await waitFor(() => expect(screen.queryByText(DRAFTS_UNAVAILABLE)).toBeNull());
     drag({ clientX: 400, clientY: 400 }, { clientX: 500, clientY: 500 });
     act(() => { window.dispatchEvent(new Event('pagehide')); });
@@ -2959,7 +2969,7 @@ describe('paint not saved, asked about before it is left', () => {
     await waitFor(() => expect(answer.value).toBe(true));
     expect(screen.queryByRole('dialog', { name: "Overwrite the map's picture?" })).toBeNull();
     expect(h.replaceDrawnPicture).toHaveBeenCalledWith(`drawn-${mapCount}`, expect.any(FormData));
-    expect(h.updateMap).toHaveBeenCalledWith('campaign-1', 'map-a', { imageUrl: `/api/assets/maps/drawn-${mapCount}?v=1` });
+    expect(h.updateMap).toHaveBeenCalledWith('campaign-1', 'map-a', { imageUrl: `/api/assets/maps/drawn-${mapCount}?v=1`, imageCellSize: null });
     expect(usePaintStore.getState().unsaved).toBe(false);
     await waitFor(() => expect(question()).toBeNull());
   });
@@ -3114,7 +3124,7 @@ describe('the question before Save', () => {
     await act(async () => { fireEvent.click(within(asked()!).getByRole('button', { name: 'Save over it' })); });
     await waitFor(() => expect(usePaintStore.getState().unsaved).toBe(false));
     expect(h.replaceDrawnPicture).toHaveBeenCalledWith(`drawn-${mapCount}`, expect.any(FormData));
-    expect(h.updateMap).toHaveBeenCalledWith('campaign-1', 'map-a', { imageUrl: `/api/assets/maps/drawn-${mapCount}?v=1` });
+    expect(h.updateMap).toHaveBeenCalledWith('campaign-1', 'map-a', { imageUrl: `/api/assets/maps/drawn-${mapCount}?v=1`, imageCellSize: null });
     expect(h.uploadAsset).not.toHaveBeenCalled();
     expect(h.deleteAsset).not.toHaveBeenCalled();
     await waitFor(() => expect(asked()).toBeNull());
@@ -3156,7 +3166,7 @@ describe('the question before Save', () => {
     await act(async () => { fireEvent.click(within(asked()!).getByRole('button', { name: 'Save over it' })); });
     await waitFor(() => expect(usePaintStore.getState().unsaved).toBe(false));
     const address = `/api/assets/maps/drawn-${mapCount}?v=1`;
-    expect(h.updateMap.mock.calls.map(([, mapId, data]) => [mapId, data])).toEqual([['map-a', { imageUrl: address }], ['map-b', { imageUrl: address }]]);
+    expect(h.updateMap.mock.calls.map(([, mapId, data]) => [mapId, data])).toEqual([['map-a', { imageUrl: address, imageCellSize: null }], ['map-b', { imageUrl: address }]]);
   });
 
   it('is not asked on a map with no picture, which is given a new one', async () => {
@@ -3165,7 +3175,7 @@ describe('the question before Save', () => {
     await waitFor(() => expect(usePaintStore.getState().unsaved).toBe(false));
     expect(h.uploadAsset).toHaveBeenCalled();
     expect(h.replaceDrawnPicture).not.toHaveBeenCalled();
-    expect(h.updateMap).toHaveBeenCalledWith('campaign-1', 'map-a', { imageUrl: 'saved-1' });
+    expect(h.updateMap).toHaveBeenCalledWith('campaign-1', 'map-a', { imageUrl: 'saved-1', imageCellSize: null });
   });
 });
 
@@ -3204,6 +3214,29 @@ describe('paint not saved through a lost sign-in', () => {
     } finally {
       act(() => { reportSignedIn(); });
     }
+  });
+
+  it('keeps the page for words still in their box, on a map nothing is painted on yet', async () => {
+    await showMap();
+    await paintOn();
+    press('t');
+    mouse.down(input(), { clientX: 200, clientY: 300 });
+    mouse.up(input(), { clientX: 200, clientY: 300 });
+    expect(hasUnsavedWork()).toBe(false);
+    const box = screen.getByRole('textbox', { name: 'Text to paint' });
+    fireEvent.change(box, { target: { value: 'Crypt' } });
+    const before = wordsOnScreen();
+    act(() => { reportSignedOut(); });
+    try {
+      const panel = screen.getByRole('region', { name: 'Mapmaker' });
+      await expectOnlyTheNotice(before);
+      expect(within(panel).getByText('You\'ve been signed out.')).toBeInTheDocument();
+      expect(box).toHaveValue('Crypt');
+    } finally {
+      act(() => { reportSignedIn(); });
+    }
+    fireEvent.keyDown(box, { key: 'Escape' });
+    expect(hasUnsavedWork()).toBe(false);
   });
 });
 

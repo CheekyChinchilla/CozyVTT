@@ -9,7 +9,9 @@
 
 import { WallGrid } from '../spatialIndex';
 import type { WallSegment } from '../../types/walls';
+import { cpuMs } from '../../__tests__/helpers/cpuTime';
 import { timeBudget } from '../../__tests__/helpers/timeBudget';
+import { WallsByCell } from '../../__tests__/helpers/wallsByCell';
 
 /** A small deterministic generator, so a failure can be replayed. */
 function random(seed: number): () => number {
@@ -68,6 +70,31 @@ describe('WallGrid', () => {
     }
   });
 
+  it.each([['of a map that divides into whole cells', 2560, 1536], ['of a map that does not', 3000, 2000], ['of one so wide that its cells are wider', 41_000, 7000]])('returns the walls it returned when they were filed by cell, %s', (_what, width, height) => {
+    const rand = random(width);
+    /** A side of a point: anywhere on the map or a third off it, on a cell's edge, or a hair from one. */
+    const coord = (span: number) => {
+      const at = (rand() * 1.6 - 0.3) * span;
+      const kind = rand();
+      return kind < 0.6 ? at : Math.round(at / 256) * 256 + (kind < 0.8 ? 0 : (rand() - 0.5) * 1e-3);
+    };
+    const walls = Array.from({ length: 500 }, (_, i): WallSegment => {
+      const [x1, y1, kind] = [coord(width), coord(height), rand()];
+      const x2 = kind < 0.2 ? x1 : kind < 0.3 ? coord(width) * 50 : coord(width);
+      const y2 = kind < 0.05 || (kind > 0.3 && kind < 0.5) ? y1 : coord(height);
+      return { id: `w${i}`, x1, y1, x2, y2, type: 'wall' };
+    });
+    // Laid over each other, and one in the list twice.
+    walls.push(...walls.slice(0, 20).map((w) => ({ ...w })), walls[0]);
+    const [grid, byCell] = [new WallGrid(walls, 256, width, height), new WallsByCell(walls, 256, width, height)];
+    for (let q = 0; q < 300; q++) {
+      const [x, y, r] = [coord(width), coord(height), rand() * (q % 10 === 0 ? width : 700)];
+      const found = grid.query(x, y, r);
+      expect(new Set(found)).toEqual(new Set(byCell.query(x, y, r)));
+      expect(new Set(found).size).toBe(found.length);
+    }
+  });
+
   it('returns two walls that share an id, each as itself', () => {
     // Sight takes its candidates from here; dropping the second wall with a
     // repeated id let players see through it on a map of more than 200 walls.
@@ -93,11 +120,7 @@ describe('WallGrid', () => {
     const across = (reach: number): WallSegment[] => Array.from({ length: 1000 }, (_, i) => ({
       id: `w${i}`, x1: -reach, y1: (i * 7) % 2500 - reach, x2: 2500 + reach, y2: 2500 - ((i * 7) % 2500) + reach, type: 'wall',
     }));
-    const cost = (walls: WallSegment[]) => {
-      const started = performance.now();
-      new WallGrid(walls, 256, 2500, 2500).query(1250, 1250, 4000);
-      return performance.now() - started;
-    };
+    const cost = (walls: WallSegment[]) => cpuMs(() => { new WallGrid(walls, 256, 2500, 2500).query(1250, 1250, 4000); });
     cost(across(0)); // warm up
     expect(cost(across(1e7))).toBeLessThan(cost(across(0)) * 3 + 20);
   });

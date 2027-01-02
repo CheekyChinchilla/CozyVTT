@@ -20,8 +20,6 @@ import { toJson } from '../../utils/prisma-json';
 import { createWsTestServer, waitForEvent, type WsTestServer } from '../../__tests__/helpers/websocket-test-server';
 import { MAX_LIGHT_SOURCES, MAX_WALL_SEGMENTS, TOO_MANY_LIGHTS_MESSAGE, TOO_MANY_WALLS_MESSAGE } from '../../validators/walls';
 
-jest.setTimeout(30000);
-
 const app = createTestApp();
 let gmId: string;
 let campaignId: string;

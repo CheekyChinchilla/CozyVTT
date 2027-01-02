@@ -20,7 +20,21 @@ import logger from '../utils/logger';
 import type { VibeSettingsInput } from '../validators/campaigns';
 import { lastAmbientVolume, setCampaignAmbientAudio } from './atmosphereAudio';
 import { canReadAsset } from './permissions';
-import { replaceVibeSettingsKeepingLive } from './vibeSettingsColumn';
+import { MAX_OTHER_VIBE_SETTINGS_BYTES, otherVibeSettingsBytes, replaceVibeSettingsKeepingLive } from './vibeSettingsColumn';
+
+const VIBE_SETTINGS_TOO_LARGE = `The vibe settings may hold at most ${MAX_OTHER_VIBE_SETTINGS_BYTES / 1024} KB beside their periods`;
+
+/**
+ * Why a campaign's vibe settings are too large to save, or null when they are
+ * not. Settings from before there was a limit may hold more, and are saved as
+ * long as they do not grow.
+ */
+export async function vibeSizeRefusal(campaignId: string, settings: VibeSettingsInput): Promise<string | null> {
+  const size = otherVibeSettingsBytes(settings);
+  if (size <= MAX_OTHER_VIBE_SETTINGS_BYTES) return null;
+  const stored = await prisma.campaign.findUnique({ where: { id: campaignId }, select: { vibeSettings: true } });
+  return size <= otherVibeSettingsBytes(readJsonObject(stored?.vibeSettings) ?? {}) ? null : VIBE_SETTINGS_TOO_LARGE;
+}
 
 /**
  * Why a period's track cannot be saved, or null when each can be. A period's
@@ -56,48 +70,37 @@ export async function vibeAudioRefusal(
   return null;
 }
 
-/**
- * Save a campaign's vibe settings, for both routes that take them. The
- * stored track and weather are kept (replaceVibeSettingsKeepingLive); the period in
- * force stays the vibe under its saved spelling, written only while it is
- * still the one read, so a switch made meanwhile stands, and the vibe ends
- * once that period is renamed or deleted. The table is then told
- * (announceVibeSave). The periods' tracks must have passed vibeAudioRefusal.
- */
-export async function saveVibeSettings(
-  campaignId: string,
-  actingUserId: string,
-  settings: VibeSettingsInput,
-): Promise<{ vibeSettings: Prisma.JsonValue; currentVibe: string | null }> {
-  const before = await prisma.campaign.findUnique({
-    where: { id: campaignId },
-    select: { currentVibe: true, vibeSettings: true },
-  });
-  await replaceVibeSettingsKeepingLive(campaignId, settings);
-  const vibeBefore = before?.currentVibe ?? null;
-  const vibeAfter = vibeAfterSave(settings, vibeBefore);
-  if (vibeAfter !== vibeBefore) {
-    await prisma.campaign.updateMany({
-      where: { id: campaignId, currentVibe: vibeBefore },
-      data: { currentVibe: vibeAfter },
-    });
-  }
-  const saved = await prisma.campaign.findUniqueOrThrow({
-    where: { id: campaignId },
-    select: { vibeSettings: true, currentVibe: true },
-  });
+/** A campaign's vibe and its settings, before a save and as it left them. */
+interface VibeSave {
+  before: { vibeSettings: Prisma.JsonValue; currentVibe: string | null };
+  saved: { vibeSettings: Prisma.JsonValue; currentVibe: string | null };
+}
 
-  // The save is stored; a failure to tell the table is logged, and the
-  // pages catch up when they next load the campaign.
+/**
+ * Store a campaign's vibe settings, for both routes that take them, in a
+ * transaction that holds the campaign's row, so no switch of the vibe lands
+ * between its read and its write. The stored track and weather are kept
+ * (replaceVibeSettingsKeepingLive); the period in force stays the vibe under
+ * its saved spelling, and the vibe ends once that period is renamed or
+ * deleted. The periods' tracks must have passed vibeAudioRefusal. The caller
+ * tells the table once it is saved (tellOfVibeSave).
+ */
+export async function storeVibeSettings(tx: Prisma.TransactionClient, campaignId: string, settings: VibeSettingsInput): Promise<VibeSave> {
+  const stored = { where: { id: campaignId }, select: { vibeSettings: true, currentVibe: true } } as const;
+  const before = await tx.campaign.findUniqueOrThrow(stored);
+  await replaceVibeSettingsKeepingLive(tx, campaignId, settings);
+  const vibeAfter = vibeAfterSave(settings, before.currentVibe);
+  if (vibeAfter !== before.currentVibe) await tx.campaign.update({ where: { id: campaignId }, data: { currentVibe: vibeAfter } });
+  return { before, saved: await tx.campaign.findUniqueOrThrow(stored) };
+}
+
+/** Tell the table of a save (announceVibeSave). A failure is logged: the save is stored, and the pages catch up when they next load the campaign. */
+export async function tellOfVibeSave(campaignId: string, actingUserId: string, { before, saved }: VibeSave): Promise<void> {
   try {
-    await announceVibeSave(getSocketInstance(), campaignId, actingUserId, {
-      currentVibe: vibeBefore,
-      vibeSettings: before?.vibeSettings ?? null,
-    }, saved);
+    await announceVibeSave(getSocketInstance(), campaignId, actingUserId, before, saved);
   } catch (err) {
     logger.warn('Vibe save not broadcast', { err, campaignId });
   }
-  return saved;
 }
 
 /**

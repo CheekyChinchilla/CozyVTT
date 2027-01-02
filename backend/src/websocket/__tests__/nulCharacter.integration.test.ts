@@ -15,6 +15,7 @@ import { randomUUID } from 'crypto';
 import { prisma } from '../../config/database';
 import { createWsTestServer, waitForEvent, expectNoEvent, WsTestServer } from '../../__tests__/helpers/websocket-test-server';
 import { captureLogs } from '../../__tests__/helpers/logCapture';
+import { ON_ITS_WAY_MS } from '../../__tests__/helpers/soon';
 
 jest.setTimeout(20000);
 
@@ -57,7 +58,7 @@ describe('an event holding U+0000', () => {
     const noError = expectNoEvent(client, 'error');
     const logs = captureLogs();
 
-    const answer: unknown = await client.timeout(3000).emitWithAck('chat.message', { content: 'Hello\u0000there' });
+    const answer: unknown = await client.timeout(ON_ITS_WAY_MS).emitWithAck('chat.message', { content: 'Hello\u0000there' });
 
     expect(answer).toEqual({ ok: false, error: REFUSAL });
     await noError;
@@ -85,7 +86,7 @@ describe('an event holding U+0000', () => {
 
     for (let i = 0; i < 5; i++) client.emit('dice.roll', { expression: '1d20', purpose: `Stealth\u0000${i}` });
     const answers = await Promise.all(
-      [1, 2, 3].map((): Promise<unknown> => client.timeout(3000).emitWithAck('chat.message', { content: 'Hello\u0000' }))
+      [1, 2, 3].map((): Promise<unknown> => client.timeout(ON_ITS_WAY_MS).emitWithAck('chat.message', { content: 'Hello\u0000' }))
     );
     const pong = waitForEvent(client, 'pong');
     client.emit('ping');
@@ -99,7 +100,7 @@ describe('an event holding U+0000', () => {
   it('leaves an event without one alone', async () => {
     const client = await server.connectAndAuth(gmCookie, campaignId);
 
-    const answer: unknown = await client.timeout(3000).emitWithAck('chat.message', { content: 'Written as \\u0000' });
+    const answer: unknown = await client.timeout(ON_ITS_WAY_MS).emitWithAck('chat.message', { content: 'Written as \\u0000' });
 
     expect(answer).toMatchObject({ ok: true });
     expect((await stored()).map((m) => m.content)).toEqual(['Written as \\u0000']);

@@ -228,13 +228,13 @@ describe('a player who uploaded token art', () => {
     expect(await stillThere(art.id)).toEqual({ scope: 'CAMPAIGN', campaignId });
   });
 
-  it('is told others in the campaign use it when a template and another member\'s character both do', async () => {
+  it('is told a template uses it when a template and another member\'s character both do', async () => {
     const art = await makeAsset(playerId, 'TOKEN');
     await prisma.characterTemplate.create({ data: { name: 'Pip again', tokenImageUrl: art.address, data: {}, createdById: playerId } });
     await prisma.character.create({ data: { userId: formerGmId, campaignId, name: 'Borrowed too', tokenImageUrl: art.address, data: {} } });
 
     const deleted = await player.delete(`/api/assets/${art.id}?force=true`);
     expect(deleted.status).toBe(403);
-    expect(deleted.body.message).toBe("Others in the campaign use this asset, so only the campaign's GM can delete it");
+    expect(deleted.body.message).toBe("A character template uses this asset, so only the campaign's GM can delete it");
   });
 });

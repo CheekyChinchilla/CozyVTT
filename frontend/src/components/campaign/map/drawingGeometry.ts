@@ -10,6 +10,7 @@
 // ============================================
 
 import type { Drawing } from '@/types/drawings';
+import { snapPx, snapToSquaresPx, wholePx, type SnapGrid } from './coords';
 
 /** The fields of a drawing its shape is made from: a stored drawing or one being drawn. */
 export interface DrawingShape {
@@ -34,17 +35,18 @@ export function drawingOrder(a: Drawing, b: Drawing): number {
 }
 
 /**
- * Snap to grid, as Draw and Paint have it: the nearer of the nearest corner
- * of the grid and the middle of the square the point is in, on a grid of
- * `gridSize` map pixels, in whole pixels.
+ * Draw's Snap to grid: the nearer of the nearest corner of the map's grid and
+ * the middle of the square or the hex the point is in, in whole pixels.
  */
-export function snapToGrid(p: readonly [number, number], gridSize: number): [number, number] {
-  const g = gridSize;
-  const corner = [Math.round(p[0] / g) * g, Math.round(p[1] / g) * g];
-  const middle = [Math.floor(p[0] / g) * g + g / 2, Math.floor(p[1] / g) * g + g / 2];
-  const nearer = Math.hypot(p[0] - corner[0], p[1] - corner[1]) <= Math.hypot(p[0] - middle[0], p[1] - middle[1]) ? corner : middle;
-  // A corner at 0 from the left of it is 0, not -0.
-  return [Math.round(nearer[0]) || 0, Math.round(nearer[1]) || 0];
+export function snapToGrid(p: readonly [number, number], grid: SnapGrid): [number, number] {
+  const { x, y } = wholePx(snapPx(grid, { x: p[0], y: p[1] }, 'nearer'));
+  return [x, y];
+}
+
+/** Mapmaker's: the same on squares of `gridSize` map pixels, which it paints by on every kind of map. */
+export function snapToSquares(p: readonly [number, number], gridSize: number): [number, number] {
+  const { x, y } = wholePx(snapToSquaresPx(gridSize, { x: p[0], y: p[1] }, 'nearer'));
+  return [x, y];
 }
 
 /** A label's letters are four times its width tall, in map pixels. */

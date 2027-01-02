@@ -81,6 +81,43 @@ it("takes the removed member's characters out of the campaign", async () => {
   expect((await gm.put(`/api/characters/${character.id}`).send({ name: 'Renamed' })).status).toBe(404);
 });
 
+describe.each([
+  ['removed', () => gm.delete(`/api/campaigns/${campaignId}/members/${leaverId}`)],
+  ['leaving', () => leaver.post(`/api/campaigns/${campaignId}/leave`)],
+] as const)('a player %s with the sheet open', (_how, goes) => {
+  /** The leaver back at the table, and their sheet there as their editor opened it. */
+  async function opened() {
+    await prisma.campaignMembership.upsert({
+      where: { userId_campaignId: { userId: leaverId, campaignId } },
+      create: { userId: leaverId, campaignId, role: 'PLAYER', characterIds: [] },
+      update: {},
+    });
+    const { id } = await sheet(leaverId, 'Open Sheet');
+    const { updatedAt } = (await leaver.get(`/api/characters/${id}`)).body.character as { updatedAt: string };
+    return { id, updatedAt };
+  }
+
+  it('saves it as opened, since going changed nothing on it', async () => {
+    const { id, updatedAt } = await opened();
+    expect((await goes()).status).toBe(200);
+
+    const saved = await leaver.put(`/api/characters/${id}`).send({ name: 'Saved After', updatedAt });
+    expect(saved.status).toBe(200);
+    expect(saved.body.character).toMatchObject({ name: 'Saved After', campaignId: null });
+  });
+
+  it('is still refused a save over what the GM changed before', async () => {
+    const { id, updatedAt } = await opened();
+    expect((await gm.put(`/api/characters/${id}`).send({ name: 'As The GM Left It' })).status).toBe(200);
+    expect((await goes()).status).toBe(200);
+
+    const saved = await leaver.put(`/api/characters/${id}`).send({ name: 'Saved After', updatedAt });
+    expect(saved.status).toBe(409);
+    expect(saved.body.code).toBe('CHARACTER_CHANGED');
+    expect((await prisma.character.findUniqueOrThrow({ where: { id } })).name).toBe('As The GM Left It');
+  });
+});
+
 // Characters left behind by removals before this was fixed still name the
 // campaign; they are the owner's alone once the owner is not a member.
 it("keeps a character that still names the campaign from its owner's former table", async () => {

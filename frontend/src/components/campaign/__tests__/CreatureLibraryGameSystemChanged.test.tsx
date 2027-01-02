@@ -7,7 +7,8 @@
  * One placed from a list read before an update is refused the same way, and
  * the list is read again so it can be placed as the update left it. A new
  * creature's form drawn before an update is redrawn on the new version,
- * keeping what was typed where it has a place.
+ * keeping what was typed where it has a place. One stored larger than a token
+ * may be now is placed as large as one may.
  */
 
 import { it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -111,9 +112,12 @@ it('reads the creature again when an update replaced that definition, and lists 
   refetchGameSystems.mockImplementation(async () => { updatedVersionListed(); });
   await openForEditing(creature(eelBlock, EXAMPLE_ID));
   fireEvent.change(screen.getByRole('spinbutton', { name: 'Grit' }), { target: { value: '70' } });
+  // On the page before it says anything, which a screen reader needs to read it.
+  const places = screen.getAllByRole('status');
   await userEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
 
   expect(await screen.findByText(STAT_BLOCK_RELOADED)).toBeTruthy();
+  expect(places.filter((at) => at.textContent?.startsWith(STAT_BLOCK_RELOADED))).toHaveLength(1);
   expect(screen.getByRole('list', { name: 'Your unsaved changes' }).textContent).toBe('Grit: 70');
   expect(api.getCreature).toHaveBeenCalledWith('campaign-1', 'c1');
   expect(refetchGameSystems).toHaveBeenCalledWith(expect.anything(), EXAMPLE_ID);
@@ -150,22 +154,33 @@ it('places a package creature naming the definition the list was read with, unti
     .mockImplementationOnce(() => new Promise((resolve) => { readAgain = resolve; }));
   render(<CreatureLibrary isOpen onClose={() => {}} />);
   await userEvent.click(await screen.findByText('Harbour Eel'));
-  await userEvent.click(screen.getByRole('button', { name: 'Place on Map' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Place on Map: Harbour Eel' }));
   await waitFor(() => expect(api.addToken).toHaveBeenCalledTimes(1));
   expect(api.addToken.mock.calls[0][2]).toMatchObject({ statBlock: eelBlock, systemChecksum: EXAMPLE_CHECKSUM });
 
   // The page is told of an update: the list is read again, and what it shows meanwhile is still the old version's.
   act(() => updatedVersionListed());
   await waitFor(() => expect(api.listCreatures).toHaveBeenCalledTimes(2));
-  await userEvent.click(screen.getByRole('button', { name: 'Place on Map' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Place on Map: Harbour Eel' }));
   await waitFor(() => expect(api.addToken).toHaveBeenCalledTimes(2));
   expect(api.addToken.mock.calls[1][2]).toMatchObject({ systemChecksum: EXAMPLE_CHECKSUM });
 
   const asUpdated: NpcStatBlock = { ...eelBlock, values: { grit: 60, knack: 40 }, notes: 'Nerve: 50' };
   await act(async () => readAgain({ creatures: [creature(asUpdated, EXAMPLE_ID)], total: 1 }));
-  await userEvent.click(screen.getByRole('button', { name: 'Place on Map' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Place on Map: Harbour Eel' }));
   await waitFor(() => expect(api.addToken).toHaveBeenCalledTimes(3));
   expect(api.addToken.mock.calls[2][2]).toMatchObject({ statBlock: asUpdated, systemChecksum: UPDATED_CHECKSUM });
+});
+
+// Held since before there was a limit on a size, which the server takes for no new token.
+it('places a creature larger than a token may be as large as one may, and says so', async () => {
+  api.addToken.mockResolvedValue({ message: 'ok', token: { id: 'token-1' } });
+  api.listCreatures.mockResolvedValue({ creatures: [{ ...creature(eelBlock, EXAMPLE_ID), size: { width: 14, height: 3 } }], total: 1 });
+  render(<CreatureLibrary isOpen onClose={() => {}} />);
+  await userEvent.click(await screen.findByText('Harbour Eel'));
+  await userEvent.click(screen.getByRole('button', { name: 'Place on Map: Harbour Eel' }));
+  expect(await screen.findByText('The token is 10×3. Each side of a token is a whole number, 10 at most.')).toBeInTheDocument();
+  expect(api.addToken.mock.calls[0][2]).toMatchObject({ size: { width: 10, height: 3 } });
 });
 
 it('places a favourite naming the definition the favourites were read with', async () => {
@@ -174,7 +189,7 @@ it('places a favourite naming the definition the favourites were read with', asy
   api.listCreatureFavorites.mockResolvedValue({ favoriteIds: ['c1'], creatures: [creature(eelBlock, EXAMPLE_ID)] });
   render(<CreatureLibrary isOpen onClose={() => {}} />);
   await userEvent.click(await screen.findByText('Harbour Eel'));
-  await userEvent.click(screen.getByRole('button', { name: 'Place on Map' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Place on Map: Harbour Eel' }));
 
   await waitFor(() => expect(api.addToken).toHaveBeenCalledTimes(1));
   expect(api.addToken.mock.calls[0][2]).toMatchObject({ systemChecksum: EXAMPLE_CHECKSUM });
@@ -190,7 +205,7 @@ it('places a creature of a system CozyVTT ships naming no definition', async () 
   api.listCreatures.mockResolvedValue({ creatures: [{ ...creature(wolf, 'FIFTH_EDITION'), name: 'Grey Wolf' }], total: 1 });
   render(<CreatureLibrary isOpen onClose={() => {}} />);
   await userEvent.click(await screen.findByText('Grey Wolf'));
-  await userEvent.click(screen.getByRole('button', { name: 'Place on Map' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Place on Map: Grey Wolf' }));
 
   await waitFor(() => expect(api.addToken).toHaveBeenCalledTimes(1));
   expect(api.addToken.mock.calls[0][2]).not.toHaveProperty('systemChecksum');
@@ -204,15 +219,18 @@ it('placed from a list read before an update, reads the list and the game system
     .mockResolvedValue({ creatures: [creature(asUpdated, EXAMPLE_ID)], total: 1 });
   render(<CreatureLibrary isOpen onClose={() => {}} />);
   await userEvent.click(await screen.findByText('Harbour Eel'));
-  await userEvent.click(screen.getByRole('button', { name: 'Place on Map' }));
+  // On the page before it says anything, which a screen reader needs to read it.
+  const places = screen.getAllByRole('status');
+  await userEvent.click(screen.getByRole('button', { name: 'Place on Map: Harbour Eel' }));
 
   expect(await screen.findByText(LIST_REFRESHED)).toBeTruthy();
+  expect(places.filter((at) => at.textContent === LIST_REFRESHED)).toHaveLength(1);
   expect(api.addToken.mock.calls[0][2]).toMatchObject({ systemChecksum: EXAMPLE_CHECKSUM });
   expect(api.listCreatures).toHaveBeenCalledTimes(2);
   expect(refetchGameSystems).toHaveBeenCalledWith(expect.anything(), EXAMPLE_ID);
   expect(screen.queryByText('The game system was updated.')).toBeNull();
 
-  await userEvent.click(screen.getByRole('button', { name: 'Place on Map' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Place on Map: Harbour Eel' }));
   await waitFor(() => expect(api.addToken).toHaveBeenCalledTimes(2));
   expect((api.addToken.mock.calls[1][2] as { statBlock: NpcStatBlock }).statBlock).toEqual(asUpdated);
 });

@@ -22,24 +22,23 @@
  * **continuous** function of the anchor and the aim — see its comment for why
  * anything that classifies the angle into sectors is wrong.
  *
+ * On a map of hexes a shape is centred on the middle of a hex and none is
+ * fitted to the grid: a cube keeps its true size and cuts through hexes, as a
+ * circle does. A cone and a line leave the hex by its own outline (`exitPoint`).
+ *
  * All coordinates here are **map pixels with a top-left origin**, matching
  * coords.ts — grid lines fall on exact multiples of `gridSize`, so no
  * bottom-left flip is involved.
  */
 
+import { gridSquaresToPx, isHex, snapToGridLine, snapToSquareCentre, type SnapGrid } from './coords';
+import { hexExitPoint } from './hexGrid';
+
+export { snapToGridLine, snapToSquareCentre };
+
 export interface Pt {
   x: number;
   y: number;
-}
-
-/** Snap a coordinate to the nearest grid line. */
-export function snapToGridLine(value: number, gridSize: number): number {
-  return Math.round(value / gridSize) * gridSize;
-}
-
-/** Snap a coordinate to the nearest square centre. */
-export function snapToSquareCentre(value: number, gridSize: number): number {
-  return (Math.floor(value / gridSize) + 0.5) * gridSize;
 }
 
 /**
@@ -57,10 +56,14 @@ export function snapSpanCentre(value: number, gridSize: number, squares: number)
     : snapToSquareCentre(value, gridSize);
 }
 
-/** How many grid squares a distance in feet covers. */
-export function squaresFor(feet: number, feetPerSquare: number): number {
-  if (!Number.isFinite(feetPerSquare) || feetPerSquare <= 0) return 0;
-  return feet / feetPerSquare;
+/**
+ * How many grid squares a distance covers, where a square is `perCell` of
+ * the same unit. A whole count comes out whole, though 0.3 / 0.1 is held as
+ * 2.9999999999999996: what a shape snaps to goes by whether it is.
+ */
+export function squaresFor(distance: number, perCell: number): number {
+  if (!Number.isFinite(perCell) || perCell <= 0) return 0;
+  return Math.round((distance / perCell) * 1e6) / 1e6;
 }
 
 /**
@@ -77,7 +80,7 @@ export function cubeRect(
   gridSize: number,
   sideSquares: number
 ): { x: number; y: number; size: number } {
-  const size = sideSquares * gridSize;
+  const size = gridSquaresToPx(sideSquares, gridSize);
   const cx = snapSpanCentre(cursor.x, gridSize, sideSquares);
   const cy = snapSpanCentre(cursor.y, gridSize, sideSquares);
   return { x: cx - size / 2, y: cy - size / 2, size };
@@ -103,7 +106,7 @@ export function cubeRect(
  * snaps to; any point works, but the result is only "on the edge" for a centre.
  */
 export function squareExitPoint(centre: Pt, gridSize: number, angleRad: number): Pt {
-  const h = gridSize / 2;
+  const h = gridSquaresToPx(0.5, gridSize);
   const cos = Math.cos(angleRad);
   const sin = Math.sin(angleRad);
 
@@ -117,6 +120,14 @@ export function squareExitPoint(centre: Pt, gridSize: number, angleRad: number):
   if (!Number.isFinite(t)) return { x: centre.x, y: centre.y };
 
   return { x: centre.x + cos * t, y: centre.y + sin * t };
+}
+
+/**
+ * Where an aim from the middle of a cell of the map's grid leaves the cell: a
+ * hex on a map of hexes (hexExitPoint, hexGrid.ts), and a square on any other.
+ */
+export function exitPoint({ type, cellPx }: SnapGrid, centre: Pt, angleRad: number): Pt {
+  return isHex(type) ? hexExitPoint({ type, cellPx }, centre, angleRad) : squareExitPoint(centre, cellPx, angleRad);
 }
 
 // Sphere and cylinder have no entry here on purpose. They sit on their anchor

@@ -13,26 +13,37 @@
  * Requires PostgreSQL at DATABASE_URL.
  */
 
+jest.mock('../../config/prismaClient', () => jest.requireActual<{ notedClients: () => object }>('../../__tests__/helpers/rowsWritten').notedClients());
+
 import fs from 'fs';
 import fsPromises from 'fs/promises';
 import os from 'os';
 import path from 'path';
 import { randomUUID } from 'crypto';
 import { Client } from 'pg';
+import type { Prisma } from '@prisma/client';
 import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampaigns } from '../../__tests__/helpers/db';
 import { prisma as appPrisma } from '../../config/database';
+import { asWorkOf } from '../../utils/whoseWork';
 import logger from '../../utils/logger';
+import { DatabaseReplaced } from '../changeThatWaits';
+import { WRITE_BATCH } from '../../utils/writeBatches';
 import {
   assetIdsNamedIn,
   assetIdsNamedInBytes,
   picturesInSharedDocuments,
   readSomeUnreadDocuments,
-  recordDocumentPictures,
+  readUnreadDocumentsBy,
+  savingText,
   MAX_SCANNED_BYTES,
   MAX_IDS_PER_DOCUMENT,
   DOCUMENTS_READ_PER_REQUEST,
   DOCUMENT_READ_RETRY_MS,
+  ROWS_ASKED_FOR,
 } from '../sharedDocumentPictures';
+import { takeFiles, takeUnreadDocuments, type RowsTaken } from '../../__tests__/helpers/lockWaits';
+import { restored } from '../../__tests__/helpers/restored';
+import { noteAfresh, rowsWrittenTo } from '../../__tests__/helpers/rowsWritten';
 import { timeBudget } from '../../__tests__/helpers/timeBudget';
 
 jest.setTimeout(60000);
@@ -110,12 +121,29 @@ const readAt = async (documentId: string) =>
 const named = async (documentId: string) =>
   new Set((await prisma.documentPicture.findMany({ where: { documentId }, select: { pictureId: true } })).map((row) => row.pictureId));
 
+const withRowOf = <T>(documentId: string, change: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> => appPrisma.$transaction(async (tx) => {
+  await tx.$queryRaw`SELECT id FROM "Asset" WHERE id = ${documentId} FOR UPDATE`;
+  return change(tx);
+});
+
+/** Keep that a document names `ids`, as a save of its text does, again where another test file's request read it in the middle. */
+async function keep(documentId: string, ids: string[]): Promise<void> {
+  const save = () => savingText(documentId, new Set(ids), async (names) => {
+    await withRowOf(documentId, names.leaveUnread);
+    return withRowOf(documentId, names.keep);
+  });
+  while (!(await save()));
+}
+
 /** Read every document of the campaign not read yet, as the requests would. */
 async function readAll(): Promise<void> {
   const unread = () => prisma.asset.count({ where: { campaignId, type: 'DOCUMENT', picturesReadAt: null } });
-  // Until none is left, or the rest wait to be read again after a failed read.
-  for (let left = await unread(), before = Infinity; left > 0 && left < before; before = left, left = await unread()) {
+  // Until none is left, or the rest wait to be read again after a failed read. Another test file's request may be reading one.
+  for (let left = await unread(), idle = 0; left > 0 && idle < 3;) {
     await readSomeUnreadDocuments({ campaignIds: [campaignId] });
+    const now = await unread();
+    idle = now < left ? 0 : idle + 1;
+    left = now;
   }
 }
 
@@ -157,39 +185,82 @@ describe('what a document names, kept', () => {
   it('holds only assets that exist, and never the document itself', async () => {
     const [real] = await pictures(1);
     const docId = await campaignDocument('');
-    expect(await recordDocumentPictures(docId, new Set([real, randomUUID(), docId]))).toBe(true);
+    await keep(docId, [real, randomUUID(), docId]);
     expect(await named(docId)).toEqual(new Set([real]));
-    const row = await prisma.asset.findUniqueOrThrow({ where: { id: docId }, select: { picturesReadAt: true } });
-    expect(row.picturesReadAt).not.toBeNull();
+    expect(await readAt(docId)).not.toBeNull();
   });
 
-  it('is replaced whole by the next record of the document', async () => {
+  it('is replaced whole by the next save of the document', async () => {
     const [first, second] = await pictures(2);
     const docId = await campaignDocument('');
-    await recordDocumentPictures(docId, new Set([first]));
-    await recordDocumentPictures(docId, new Set([second]));
+    await keep(docId, [first]);
+    await keep(docId, [second]);
     expect(await named(docId)).toEqual(new Set([second]));
+  });
+
+  it('is written some at a time', async () => {
+    const [ids, documentId] = [await pictures(MAX_IDS_PER_DOCUMENT), await campaignDocument('')];
+    noteAfresh();
+    await keep(documentId, ids);
+    expect(await named(documentId)).toEqual(new Set(ids));
+    const written = rowsWrittenTo('DocumentPicture');
+    expect(written.reduce((sum, rows) => sum + rows, 0)).toBe(ids.length);
+    expect(Math.max(...written)).toBe(WRITE_BATCH.rows);
   });
 
   it('goes with the document, and with each asset it names', async () => {
     const [kept, deleted] = await pictures(2);
     const docId = await campaignDocument('');
-    await recordDocumentPictures(docId, new Set([kept, deleted]));
+    await keep(docId, [kept, deleted]);
     await prisma.asset.delete({ where: { id: deleted } });
     expect(await named(docId)).toEqual(new Set([kept]));
     await prisma.asset.delete({ where: { id: docId } });
     expect(await prisma.documentPicture.count({ where: { documentId: docId } })).toBe(0);
   });
 
-  it('leaves the document to be read again when it cannot be kept', async () => {
-    const [picture] = await pictures(1);
-    const docId = await campaignDocument('');
-    await recordDocumentPictures(docId, new Set([picture]));
-    jest.spyOn(appPrisma, '$transaction').mockRejectedValueOnce(new Error('the database went away'));
-    jest.spyOn(logger, 'warn').mockImplementation(() => logger);
-    expect(await recordDocumentPictures(docId, new Set())).toBe(false);
-    const row = await prisma.asset.findUniqueOrThrow({ where: { id: docId }, select: { picturesReadAt: true } });
-    expect(row.picturesReadAt).toBeNull();
+  // A delete goes by what is kept, and a player is shown what the text there names of that, whichever text it is.
+  it('is what the text before named until the new one is kept, and shows players nothing the text there does not name', async () => {
+    const [goes, stays, comes] = await pictures(3);
+    const words = [stays, comes].map(address).join('\n');
+    const docId = await campaignDocument([goes, stays].map(address).join('\n'));
+    const { filePath } = await prisma.asset.findUniqueOrThrow({ where: { id: docId }, select: { filePath: true } });
+    await keep(docId, [goes, stays]);
+    const shown = async () => (await picturesInSharedDocuments([campaignId], new Set([goes, stays, comes]))).get(campaignId);
+    await savingText(docId, new Set([stays, comes]), async (names) => {
+      let hold: RowsTaken | undefined;
+      try {
+        await appPrisma.$transaction(async (tx) => {
+          await names.leaveUnread(tx);
+          // In line behind it, so no other test file's request reads the document in between.
+          hold = takeFiles(prisma, [docId]);
+          await hold.asked();
+        });
+        expect([await readAt(docId), await named(docId), await shown()]).toEqual([null, new Set([goes, stays]), new Set([goes, stays])]);
+        fs.writeFileSync(filePath, words);
+        expect([await readAt(docId), await named(docId), await shown()]).toEqual([null, new Set([goes, stays]), new Set([stays])]);
+      } finally {
+        await hold?.letGo();
+      }
+      await appPrisma.$transaction(async (tx) => {
+        await tx.asset.updateMany({ where: { id: docId }, data: { picturesReadAt: null } });
+        await names.keep(tx);
+      });
+    });
+    expect([await named(docId), await shown()]).toEqual([new Set([stays, comes]), new Set([stays, comes])]);
+  });
+
+  it('is asked for again where another server read the text before in between', async () => {
+    const [before, after] = await pictures(2);
+    const docId = await campaignDocument(address(before));
+    const answers = await savingText(docId, new Set([after]), async (names) => {
+      await appPrisma.$transaction(async (tx) => {
+        await names.leaveUnread(tx);
+        await tx.asset.update({ where: { id: docId }, data: { picturesReadAt: new Date() } });
+      });
+      return appPrisma.$transaction((tx) => names.keep(tx));
+    });
+    expect(answers).toBe(false);
+    expect(await named(docId)).toEqual(new Set());
   });
 });
 
@@ -275,12 +346,352 @@ describe('a document stored before what it names was kept', () => {
     expect(await named(unreadDoc)).toEqual(new Set([picture]));
   });
 
-  it('is left alone once recorded meanwhile, as a save since holds the newer text', async () => {
+  it('is read again when what it names could not be kept', async () => {
+    await readAll();
+    const [picture] = await pictures(1);
+    const docId = await campaignDocument(address(picture));
+    jest.spyOn(appPrisma, '$transaction').mockRejectedValue(new Error('the database went away'));
+    jest.spyOn(logger, 'warn').mockImplementation(() => logger);
+    await readSomeUnreadDocuments({ campaignIds: [campaignId] });
+    jest.restoreAllMocks();
+    await readAll();
+    expect([await named(docId), await readAt(docId)]).toEqual([new Set([picture]), expect.any(Date)]);
+  });
+
+  // The backup's files come after its database, so the text that was read may not be the one there then.
+  it('is not marked read in a database that a restore brought back meanwhile, and is read again', async () => {
+    await readAll();
+    const [picture] = await pictures(1);
+    const docId = await campaignDocument(address(picture));
+    const real = appPrisma.$transaction.bind(appPrisma) as (work: (tx: Prisma.TransactionClient) => Promise<unknown>) => Promise<unknown>;
+    const kept: unknown[] = [];
+    jest.spyOn(appPrisma, '$transaction').mockImplementationOnce((async (work: (tx: Prisma.TransactionClient) => Promise<unknown>) => {
+      const keeping = real(async (tx) => { await restored(); return work(tx); });
+      kept.push(await keeping.catch((error: unknown) => error));
+      return keeping;
+    }) as never);
+    jest.spyOn(logger, 'warn').mockImplementation(() => logger);
+    await asWorkOf(undefined, () => readSomeUnreadDocuments({ campaignIds: [campaignId] }));
+    expect(kept).toEqual([expect.any(DatabaseReplaced)]);
+
+    await readAll();
+    expect([await named(docId), await readAt(docId)]).toEqual([new Set([picture]), expect.any(Date)]);
+  });
+
+  /** Start to read a document, and stop once its file has been: `goOn` keeps what was read. */
+  async function readUpToKeeping(docId: string): Promise<{ goOn: () => Promise<unknown> }> {
+    const { filePath } = await prisma.asset.findUniqueOrThrow({ where: { id: docId }, select: { filePath: true } });
+    const realOpen = fsPromises.open.bind(fsPromises);
+    let free!: () => void;
+    const freed = new Promise<void>((resolve) => { free = resolve; });
+    let reached!: () => void;
+    const stopped = new Promise<void>((resolve) => { reached = resolve; });
+    jest.spyOn(fsPromises, 'open').mockImplementation(async (file, ...rest) => {
+      const handle = await realOpen(file, ...rest);
+      if (String(file) !== filePath) return handle;
+      const close = handle.close.bind(handle);
+      handle.close = async () => { reached(); await freed; return close(); };
+      return handle;
+    });
+    const reading = readSomeUnreadDocuments({ campaignIds: [campaignId] });
+    await Promise.race([stopped, reading]);
+    return { goOn: () => { free(); return reading; } };
+  }
+
+  it('is left alone once saved meanwhile, as the save has the newer text', async () => {
+    await readAll();
     const [older, newer] = await pictures(2);
     const docId = await campaignDocument(address(older));
-    await recordDocumentPictures(docId, new Set([newer]));
-    expect(await recordDocumentPictures(docId, new Set([older]), { onlyIfUnread: true })).toBe(false);
+    const { goOn } = await readUpToKeeping(docId);
+    await keep(docId, [newer]);
+    await goOn();
     expect(await named(docId)).toEqual(new Set([newer]));
+  });
+
+  it('is left alone once saved meanwhile, even where what the newer text names is not kept yet', async () => {
+    await readAll();
+    const [older, newer] = await pictures(2);
+    const docId = await campaignDocument(address(older));
+    const { filePath } = await prisma.asset.findUniqueOrThrow({ where: { id: docId }, select: { filePath: true } });
+    const { goOn } = await readUpToKeeping(docId);
+    await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "Asset" WHERE id = ${newer} FOR UPDATE`;
+      // As the change that put it there was lost.
+      await savingText(docId, new Set([newer]), async (names) => {
+        await withRowOf(docId, names.leaveUnread);
+        fs.writeFileSync(filePath, address(newer));
+        await withRowOf(docId, names.textIsThere);
+      });
+      expect([await named(docId), await readAt(docId)]).toEqual([new Set(), null]);
+      await goOn();
+      expect([await named(docId), await readAt(docId)]).toEqual([new Set(), null]);
+    });
+    await readAll();
+    expect(await named(docId)).toEqual(new Set([newer]));
+  });
+});
+
+describe('a document whose names cannot be kept now, as someone has a row they need', () => {
+  /** Hold what `lock` takes while `during` runs, which must not wait for it: a transaction here fails after five seconds. */
+  const held = (lock: (tx: Prisma.TransactionClient) => Promise<unknown>, during: () => Promise<void>) =>
+    prisma.$transaction(async (tx) => { await lock(tx); await during(); });
+
+  it('is left unread while the row is its own, and read once it is free', async () => {
+    const [picture] = await pictures(1);
+    const docId = await campaignDocument(address(picture));
+    await held((tx) => tx.asset.updateMany({ where: { id: docId }, data: { description: 'Held', picturesReadAt: null } }), async () => {
+      await readSomeUnreadDocuments({ campaignIds: [campaignId] });
+      expect(await readUnreadDocumentsBy([gmId])).toBe('some-unread');
+    });
+    await readAll();
+    expect(await named(docId)).toEqual(new Set([picture]));
+  });
+
+  it('is read all the same where the row is only being changed', async () => {
+    await readAll();
+    const [picture] = await pictures(1);
+    const docId = await campaignDocument(address(picture));
+    await prisma.asset.update({ where: { id: docId }, data: { picturesReadAt: new Date() } });
+    let hold: RowsTaken | undefined;
+    await prisma.$transaction(async (tx) => {
+      await tx.asset.update({ where: { id: docId }, data: { picturesReadAt: null } });
+      hold = takeFiles(prisma, [docId]);
+      await hold.asked();
+    });
+    await hold?.taken();
+    const reading = readSomeUnreadDocuments({ campaignIds: [campaignId] });
+    await new Promise((resolve) => { setTimeout(resolve, ROWS_ASKED_FOR.everyMs); });
+    await hold?.letGo();
+    await reading;
+    expect(await named(docId)).toEqual(new Set([picture]));
+  });
+
+  it('is left unread while the row is of a picture it names, and what else it names is kept', async () => {
+    const [free, taken] = await pictures(2);
+    await held((tx) => tx.$queryRaw`SELECT id FROM "Asset" WHERE id = ${taken} FOR UPDATE`, async () => {
+      const docId = await campaignDocument([free, taken].map(address).join('\n'));
+      await readSomeUnreadDocuments({ campaignIds: [campaignId] });
+      expect(await readUnreadDocumentsBy([gmId])).toBe('some-unread');
+      expect([await named(docId), await readAt(docId)]).toEqual([new Set([free]), null]);
+    });
+    await readAll();
+    expect((await picturesInSharedDocuments([campaignId], new Set([free, taken]))).get(campaignId)).toEqual(new Set([free, taken]));
+  });
+
+  // Such as one left so by an earlier version, with what its text named before.
+  it('is left unread while a picture it is kept as naming is deleted, and names it no more where the delete fails', async () => {
+    const [before, now] = await pictures(2);
+    const docId = await campaignDocument(address(before));
+    await keep(docId, [before]);
+    const { filePath } = await prisma.asset.findUniqueOrThrow({ where: { id: docId }, select: { filePath: true } });
+    fs.writeFileSync(filePath, address(now));
+    const undone = new Error('The delete is undone');
+    await expect(held((tx) => tx.asset.delete({ where: { id: before } }), async () => {
+      await prisma.asset.update({ where: { id: docId }, data: { picturesReadAt: null } });
+      await readSomeUnreadDocuments({ campaignIds: [campaignId] });
+      expect([await named(docId), await readAt(docId)]).toEqual([new Set([before, now]), null]);
+      throw undone;
+    })).rejects.toBe(undone);
+    await readAll();
+    expect(await named(docId)).toEqual(new Set([now]));
+  });
+});
+
+describe('several documents read by one request', () => {
+  it('are kept one after another, each on the one connection', async () => {
+    await readAll();
+    for (let i = 0; i < DOCUMENTS_READ_PER_REQUEST; i += 1) await campaignDocument('');
+    const real = appPrisma.$transaction.bind(appPrisma) as (...args: unknown[]) => Promise<unknown>;
+    let now = 0;
+    const atOnce: number[] = [];
+    jest.spyOn(appPrisma, '$transaction').mockImplementation((async (...args: unknown[]) => {
+      now += 1;
+      atOnce.push(now);
+      try {
+        return await real(...args);
+      } finally {
+        now -= 1;
+      }
+    }) as never);
+    await readSomeUnreadDocuments({ campaignIds: [campaignId] });
+    // Another test file's request may have read some of them.
+    expect(atOnce.length).toBeGreaterThan(0);
+    expect(Math.max(...atOnce)).toBe(1);
+  });
+});
+
+describe('a document whose new text is being saved', () => {
+  // By the campaign's other member, whose documents all have their files.
+  it('is not read by a request, and counts as read for a delete where its text before was', async () => {
+    const [before, after] = await pictures(2);
+    const docId = await campaignDocument(address(before), { uploadedById: otherId });
+    const { filePath } = await prisma.asset.findUniqueOrThrow({ where: { id: docId }, select: { filePath: true } });
+    const askedDuringASave = (picturesReadAt: Date | null) => savingText(docId, new Set([after]), async (names) => {
+      let hold: RowsTaken | undefined;
+      try {
+        await appPrisma.$transaction(async (tx) => {
+          await tx.asset.update({ where: { id: docId }, data: { picturesReadAt } });
+          await names.leaveUnread(tx);
+          // In line behind it, so no other test file's request reads the document in between.
+          hold = takeFiles(prisma, [docId]);
+          await hold.asked();
+        });
+        const opened = jest.spyOn(fsPromises, 'open');
+        const answer = await readUnreadDocumentsBy([otherId]);
+        await readSomeUnreadDocuments({ campaignIds: [campaignId] });
+        expect(opened.mock.calls.filter(([file]) => String(file) === filePath)).toEqual([]);
+        opened.mockRestore();
+        return answer;
+      } finally {
+        await hold?.letGo();
+      }
+    });
+    expect(await askedDuringASave(null)).toBe('some-unread');
+    expect(await askedDuringASave(new Date())).toBe('all-read');
+  });
+
+  it('is not read by a request that picked it before the save began either', async () => {
+    await readAll();
+    const [before, after] = await pictures(2);
+    const docId = await campaignDocument(address(before));
+    const { filePath } = await prisma.asset.findUniqueOrThrow({ where: { id: docId }, select: { filePath: true } });
+    await savingText(docId, new Set([after]), async (names) => {
+      const real = appPrisma.$queryRaw.bind(appPrisma) as (...args: unknown[]) => Promise<unknown>;
+      jest.spyOn(appPrisma, '$queryRaw').mockImplementationOnce((async (...args: unknown[]) => {
+        await appPrisma.$transaction((tx) => names.leaveUnread(tx));
+        return real(...args);
+      }) as never);
+      const opened = jest.spyOn(fsPromises, 'open');
+      await readSomeUnreadDocuments({ campaignIds: [campaignId] });
+      expect(opened.mock.calls.filter(([file]) => String(file) === filePath)).toEqual([]);
+    });
+  });
+});
+
+describe('what documents that stay unread name, for the answer to a delete', () => {
+  /** What a look for a delete answers, with `at` run as it asks for the rows of the documents it picked, by the number of the time. */
+  async function looked(at: (nth: number) => Promise<void> = () => Promise.resolve()) {
+    const real = appPrisma.$queryRaw.bind(appPrisma) as (...args: unknown[]) => Promise<unknown>;
+    let nth = 0;
+    const asked = jest.spyOn(appPrisma, '$queryRaw').mockImplementation((async (...args: unknown[]) => {
+      nth += 1;
+      await at(nth);
+      return real(...args);
+    }) as never);
+    const answer = await readSomeUnreadDocuments({ ownerId: gmId, campaignIds: [], othersToo: true });
+    asked.mockRestore();
+    return answer;
+  }
+
+  it('counts one whose save began after it was picked', async () => {
+    await readAll();
+    const [before, after] = await pictures(2);
+    const docId = await campaignDocument(address(before));
+    let hold = await takeUnreadDocuments(prisma, [docId]);
+    try {
+      await savingText(docId, new Set([after]), async (names) => {
+        const answer = await looked(async (nth) => {
+          // Refused the first time, as someone has the document.
+          if (nth !== 2) return;
+          let next: RowsTaken | undefined;
+          const leaving = appPrisma.$transaction(async (tx) => {
+            await names.leaveUnread(tx);
+            next = takeFiles(prisma, [docId]);
+            await next.asked();
+          });
+          await hold.letGo();
+          await leaving;
+          if (next) hold = next;
+        });
+        expect(answer.get(docId)).toEqual(new Set([before]));
+      });
+    } finally {
+      await hold.letGo();
+    }
+  });
+
+  it('counts one whose save gave up while it looked', async () => {
+    await readAll();
+    const [before, after] = await pictures(2);
+    const [docId, another] = [await campaignDocument(address(before)), await campaignDocument('')];
+    const holds: RowsTaken[] = [];
+    let giveUp!: () => void;
+    const givenUp = new Promise<void>((resolve) => { giveUp = resolve; });
+    let left!: () => void;
+    const isLeft = new Promise<void>((resolve) => { left = resolve; });
+    const saving = savingText(docId, new Set([after]), async (names) => {
+      await appPrisma.$transaction(async (tx) => {
+        await tx.asset.update({ where: { id: docId }, data: { picturesReadAt: null } });
+        await names.leaveUnread(tx);
+        holds.push(takeFiles(prisma, [docId]));
+        await holds[0].asked();
+      });
+      left();
+      await givenUp;
+    });
+    try {
+      await isLeft;
+      // So the look has one of its own to read, and is still at it when the save ends.
+      holds.push(await takeUnreadDocuments(prisma, [another]));
+      const answer = await looked(async () => { giveUp(); await saving; });
+      expect(answer.get(docId)).toEqual(new Set([before]));
+    } finally {
+      giveUp();
+      await saving;
+      await Promise.all(holds.map((hold) => hold.letGo()));
+    }
+  });
+
+  it('counts every one that other requests are reading', async () => {
+    await readAll();
+    const [shown] = await pictures(1);
+    const ids: string[] = [];
+    for (let i = 0; i <= DOCUMENTS_READ_PER_REQUEST; i += 1) ids.push(await campaignDocument(address(shown)));
+    const hold = await takeUnreadDocuments(prisma, ids);
+    try {
+      const real = appPrisma.$queryRaw.bind(appPrisma) as (...args: unknown[]) => Promise<unknown>;
+      let goOn!: () => void;
+      const on = new Promise<void>((resolve) => { goOn = resolve; });
+      const others: Promise<unknown>[] = [];
+      for (let i = 0; i < 2; i += 1) {
+        await new Promise<void>((picked) => {
+          jest.spyOn(appPrisma, '$queryRaw').mockImplementationOnce((async (...args: unknown[]) => { picked(); await on; return real(...args); }) as never);
+          others.push(readSomeUnreadDocuments({ campaignIds: [campaignId] }));
+        });
+      }
+      const answer = await readSomeUnreadDocuments({ ownerId: gmId, campaignIds: [], othersToo: true });
+      goOn();
+      await Promise.all(others);
+      expect(ids.map((id) => answer.get(id))).toEqual(ids.map(() => new Set([shown])));
+    } finally {
+      await hold.letGo();
+    }
+  });
+});
+
+describe('a document whose save never ends, as where its disk does not answer', () => {
+  it('is read again by the requests after a while', async () => {
+    const [before, after] = await pictures(2);
+    const docId = await campaignDocument(address(before));
+    let end!: () => void;
+    const ended = new Promise<void>((resolve) => { end = resolve; });
+    let left!: () => void;
+    const isLeft = new Promise<void>((resolve) => { left = resolve; });
+    const saving = savingText(docId, new Set([after]), async (names) => {
+      await appPrisma.$transaction((tx) => names.leaveUnread(tx));
+      left();
+      await ended;
+    });
+    await isLeft;
+    try {
+      jest.spyOn(Date, 'now').mockReturnValue(Date.now() + DOCUMENT_READ_RETRY_MS + 1_000);
+      for (let tries = 0; tries < 20 && (await readAt(docId)) === null; tries += 1) await readSomeUnreadDocuments({ campaignIds: [campaignId] });
+      jest.restoreAllMocks();
+      expect([await named(docId), await readAt(docId)]).toEqual([new Set([before]), expect.any(Date)]);
+    } finally {
+      end();
+      await saving;
+    }
   });
 });
 
@@ -289,7 +700,7 @@ describe('a campaign with many handouts', () => {
   // list read every file again, about 7.5 seconds a request.
   it('is answered from what was kept, with no file read, however many there are', async () => {
     const candidates = await pictures(200);
-    // Written as recordDocumentPictures keeps them, in bulk: each read, each
+    // Written as a save keeps them, in bulk: each read, each
     // naming every one of the pictures.
     const handouts = Array.from({ length: 300 }, (_, i) => ({ id: randomUUID(), filePath: path.join(DIR, `many-${i}-${randomUUID()}.md`) }));
     await prisma.asset.createMany({
@@ -381,7 +792,7 @@ describe('a document of another campaign the GM runs', () => {
       const [picture] = await pictures(1);
       const docId = await campaignDocument(address(picture), { inCampaign: otherCampaign });
       await prisma.campaignDocument.create({ data: { campaignId, assetId: docId, linkedById: gmId } });
-      await recordDocumentPictures(docId, new Set([picture]));
+      await keep(docId, [picture]);
       const found = await picturesInSharedDocuments([campaignId], new Set([picture]));
       expect(found.get(campaignId)?.has(picture) ?? false).toBe(false);
     } finally {
@@ -404,7 +815,7 @@ describe('a document of another campaign the GM runs', () => {
     });
     docIds.push(doc.id);
     await prisma.campaignDocument.create({ data: { campaignId, assetId: doc.id, linkedById: gmId } });
-    await recordDocumentPictures(doc.id, new Set([picture]));
+    await keep(doc.id, [picture]);
     const found = await picturesInSharedDocuments([campaignId], new Set([picture]));
     expect(found.get(campaignId)?.has(picture)).toBe(true);
   });
@@ -448,7 +859,7 @@ describe('a global document someone else uploaded', () => {
     });
     docIds.push(doc.id);
     await prisma.campaignDocument.create({ data: { campaignId, assetId: doc.id, linkedById: gmId } });
-    await recordDocumentPictures(doc.id, new Set([picture]));
+    await keep(doc.id, [picture]);
     const found = await picturesInSharedDocuments([campaignId], new Set([picture]));
     expect(found.get(campaignId)?.has(picture) ?? false).toBe(false);
   });

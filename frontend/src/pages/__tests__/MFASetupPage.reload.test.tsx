@@ -10,9 +10,10 @@
  * the check, and asks before the page is left while the codes are unsaved.
  */
 
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { act, cleanup, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router';
+import { goBack, historySettles, onAPageWithOneBefore, reloadAsks } from '@/test/leavingAPage';
 
 const auth = vi.fn();
 vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => auth() }));
@@ -33,15 +34,13 @@ function renderPage() {
   );
 }
 
-/** Whether leaving the page now would be stopped to ask. */
-function leavingIsQuestioned(): boolean {
-  const event = new Event('beforeunload', { cancelable: true });
-  window.dispatchEvent(event);
-  return event.defaultPrevented;
-}
-
 beforeEach(() => {
   auth.mockReset();
+});
+
+afterEach(async () => {
+  cleanup();
+  await act(historySettles);
 });
 
 describe('opening the setup page', () => {
@@ -61,10 +60,10 @@ describe('opening the setup page', () => {
 });
 
 describe('leaving with the backup codes on screen', () => {
-  it('asks first until the codes are marked saved', async () => {
+  async function toTheCodes() {
     auth.mockReturnValue({ authenticated: true, loading: false, setupMFA, completeMFASetup });
     renderPage();
-    expect(leavingIsQuestioned()).toBe(false);
+    expect(reloadAsks()).toBe(false);
 
     fireEvent.change(screen.getByLabelText('Current password'), { target: { value: 'MyPassword123!' } });
     fireEvent.click(screen.getByRole('button', { name: /continue/i }));
@@ -72,12 +71,24 @@ describe('leaving with the backup codes on screen', () => {
     fireEvent.change(screen.getByPlaceholderText('000000'), { target: { value: '123456' } });
     fireEvent.click(screen.getByRole('button', { name: /verify & enable/i }));
     await screen.findByText('ABCD-EFGH');
-
     // The listener is added by an effect that can run after the codes show.
-    await waitFor(() => expect(leavingIsQuestioned()).toBe(true));
+    await waitFor(() => expect(reloadAsks()).toBe(true));
+  }
 
+  it('asks first until the codes are marked saved', async () => {
+    await toTheCodes();
     fireEvent.click(screen.getByRole('checkbox'));
-    expect(leavingIsQuestioned()).toBe(false);
+    expect(reloadAsks()).toBe(false);
+  });
+
+  it('asks on the browser\'s Back too, and Stay keeps the codes', async () => {
+    onAPageWithOneBefore('/auth/mfa-setup');
+    await toTheCodes();
+    await act(goBack);
+    expect(await screen.findByRole('dialog', { name: 'Leave without your backup codes?' })).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Stay' }));
+    expect(screen.getByText('ABCD-EFGH')).toBeVisible();
+    expect(window.location.pathname).toBe('/auth/mfa-setup');
   });
 });
 

@@ -71,7 +71,7 @@ it('labels and opens a PDF stored from a file named .txt as a PDF', async () => 
   expect(screen.getByText(/^PDF · 4 KB/)).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: /^edit/i })).not.toBeInTheDocument();
 
-  await userEvent.click(screen.getByRole('button', { name: 'Read' }));
+  await userEvent.click(screen.getByRole('button', { name: /^Read / }));
 
   expect((await screen.findByTitle('Handout')).tagName).toBe('IFRAME');
   expect(globalThis.fetch).not.toHaveBeenCalled();

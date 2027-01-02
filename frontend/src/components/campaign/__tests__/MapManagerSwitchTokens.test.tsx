@@ -76,6 +76,6 @@ it('stops the switch and says why when the current map\'s tokens cannot be read'
   // Cave is on screen, so only Forest offers the switch.
   fireEvent.click(await screen.findByTitle('Set as active map'));
 
-  expect(await screen.findByText('Too many requests, please slow down')).toBeInTheDocument();
+  expect(await screen.findByRole('alert')).toHaveTextContent('Too many requests, please slow down');
   expect(requests.filter((r) => r.startsWith('put'))).toEqual([]);
 });

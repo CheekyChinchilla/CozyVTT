@@ -28,6 +28,7 @@ const api = vi.hoisted(() => ({
 vi.mock('@/services/api', () => ({ api, default: api }));
 
 import TokenTemplateLibrary from '../TokenTemplateLibrary';
+import { expectFolds } from '@/test/foldingHeading';
 
 const goblin: TokenTemplate = {
   id: 'template-1', name: 'Goblin', imageUrl: null, type: TokenType.NPC, disposition: TokenDisposition.HOSTILE,
@@ -51,8 +52,12 @@ async function openCopyMenu() {
 }
 
 it('names the campaign the template was copied to', async () => {
-  await userEvent.click(await openCopyMenu());
+  const target = await openCopyMenu();
+  // On the page before it says anything, which a screen reader needs to read it.
+  const places = screen.getAllByRole('status');
+  await userEvent.click(target);
   expect(await screen.findByText('Copied "Goblin" to Curse of the Crow.')).toBeInTheDocument();
+  expect(places.filter((at) => at.textContent === 'Copied "Goblin" to Curse of the Crow.')).toHaveLength(1);
   expect(api.copyTokenTemplateToCampaign).toHaveBeenCalledWith('campaign-1', 'template-1', 'campaign-2');
   expect(screen.queryByRole('button', { name: 'Curse of the Crow' })).not.toBeInTheDocument();
 });
@@ -81,10 +86,31 @@ it('sends one copy at a time', async () => {
   api.copyTokenTemplateToCampaign.mockReturnValue(new Promise<TokenTemplate>((resolve) => { finish = resolve; }));
   const target = await openCopyMenu();
   await userEvent.click(target);
-  expect(target).toBeDisabled();
+  expect(target).toHaveAttribute('aria-disabled', 'true');
   await userEvent.click(target);
   expect(api.copyTokenTemplateToCampaign).toHaveBeenCalledTimes(1);
 
   finish({ ...goblin, id: 'copy-1', campaignId: 'campaign-2' });
   await waitFor(() => expect(screen.getByText('Copied "Goblin" to Curse of the Crow.')).toBeInTheDocument());
+});
+
+it('tells a screen reader whether Copy\'s list is open, and calls it no menu', async () => {
+  render(<TokenTemplateLibrary isOpen onClose={() => {}} />);
+  await userEvent.click(await screen.findByText('Goblin'));
+  await waitFor(() => expect(api.listCampaigns).toHaveBeenCalled());
+  // A menu would promise items of a menu, and these are plain buttons.
+  expect(screen.getByRole('button', { name: 'Copy Goblin to another campaign' })).not.toHaveAttribute('aria-haspopup');
+  await expectFolds('Copy Goblin to another campaign', () => screen.getByRole('button', { name: 'Curse of the Crow' }), false);
+});
+
+// It said there was no other campaign, which was not known.
+it('says so when the campaigns to copy to cannot be loaded, and asks again', async () => {
+  api.listCampaigns.mockRejectedValueOnce(new Error('no answer'));
+  render(<TokenTemplateLibrary isOpen onClose={() => {}} />);
+  await userEvent.click(await screen.findByText('Goblin'));
+  await userEvent.click(screen.getByTitle('Copy to another campaign'));
+  expect(await screen.findByRole('alert')).toHaveTextContent('Your campaigns could not be loaded.');
+  expect(screen.queryByText(/No other campaigns/)).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button', { name: /^Try again/ }));
+  expect(await screen.findByRole('button', { name: 'Curse of the Crow' })).toBeInTheDocument();
 });

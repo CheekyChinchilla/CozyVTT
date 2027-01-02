@@ -20,9 +20,13 @@ const UPLOAD_DIR = path.join(SCRATCH, 'uploads');
 process.env.UPLOAD_DIR = UPLOAD_DIR;
 
 import { importCampaign } from '../campaignImporter';
+import { DatabaseReplaced, WaitedTooLong, WAITING_TRANSACTION } from '../changeThatWaits';
 import * as importContent from '../campaignImportContent';
 import { prisma, createTestUser, cleanupUsers } from '../../__tests__/helpers/db';
+import { takeRows, waitingFor, type RowsTaken } from '../../__tests__/helpers/lockWaits';
+import { restored } from '../../__tests__/helpers/restored';
 import { writeZip, type FixtureEntry } from '../../__tests__/helpers/zipFixtures';
+import { asWorkOf } from '../../utils/whoseWork';
 
 const PNG = Buffer.from(
   '89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000a49444154789c63000100000500010d0a2db40000000049454e44ae426082',
@@ -115,12 +119,6 @@ describe('a campaign import that fails after its second map', () => {
 
     expect(filesUnder(UPLOAD_DIR)).toEqual([]);
   });
-
-  it('says that nothing was imported, without the database error', async () => {
-    await expect(importCampaign(await failing(), userId)).rejects.toThrow(
-      'The campaign could not be saved, so nothing was imported. The server log has the details.'
-    );
-  });
 });
 
 describe('a campaign import whose pictures cannot be moved into place', () => {
@@ -156,12 +154,25 @@ describe('a campaign import whose pictures cannot be moved into place', () => {
       { name: 'maps/map-0.json', data: JSON.stringify(map('Cellar')) },
     ]);
 
-    await expect(importCampaign(file, userId)).rejects.toThrow(/nothing was imported/);
+    await expect(importCampaign(file, userId)).rejects.toThrow('ENOSPC');
 
     expect(await prisma.campaign.count({ where: { ownerId: userId } })).toBe(0);
     expect(await prisma.asset.count({ where: { uploadedById: userId } })).toBe(0);
     expect(filesUnder(UPLOAD_DIR)).toEqual([]);
   });
+});
+
+it('a campaign import that cannot take back what it saved in a database replaced since is refused as a restore refuses it, and names no campaign', async () => {
+  const realRename = fs.promises.rename;
+  jest.spyOn(fs.promises, 'rename').mockImplementation(async (from, to) => {
+    if (!String(to).includes(`${path.sep}campaigns${path.sep}`)) return realRename(from, to);
+    await restored();
+    throw new Error('ENOENT: no such file or directory');
+  });
+  const file = await archive([map('Cellar')]);
+  await expect(asWorkOf(undefined, () => importCampaign(file, userId))).rejects.toBeInstanceOf(DatabaseReplaced);
+  const { id } = await prisma.campaign.findFirstOrThrow({ where: { ownerId: userId } });
+  expect(await prisma.systemLog.count({ where: { context: { path: ['campaignId'], equals: id } } })).toBe(0);
 });
 
 describe('a campaign import that succeeds', () => {
@@ -181,5 +192,50 @@ describe('a campaign import that succeeds', () => {
     expect(maps.map((m) => m.name)).toEqual(['Cellar', 'Hall']);
     const campaign = await prisma.campaign.findUniqueOrThrow({ where: { id: result.campaignId } });
     expect(campaign.currentMapId).toBe(maps[0].id);
+  });
+});
+
+describe('a campaign import that needs what something else has', () => {
+  /** What the import comes to while `hold` has the rows, or that it still waits, and what waits for them by then. */
+  async function cameTo(asked: Promise<unknown>, hold: () => RowsTaken): Promise<{ answer: unknown; waiting: string[] }> {
+    const answer = await Promise.race([
+      asked.then(() => 'imported', (error: unknown) => error),
+      new Promise((resolve) => { setTimeout(() => resolve('still waiting'), 4_000); }),
+    ]);
+    const waiting = await waitingFor(prisma, await hold().taken());
+    await hold().letGo();
+    await asked.catch(() => undefined);
+    return { answer, waiting };
+  }
+
+  beforeEach(() => { jest.replaceProperty(WAITING_TRANSACTION, 'timeout', 400); });
+
+  it('gives up on the row of its account, and leaves nothing', async () => {
+    const hold = takeRows(prisma, (tx) => tx.$queryRaw`SELECT id FROM "User" WHERE id = ${userId} FOR UPDATE`);
+    await hold.taken();
+    const { answer, waiting } = await cameTo(importCampaign(await archive([map('Cellar')]), userId), () => hold);
+    expect(answer).toBeInstanceOf(WaitedTooLong);
+    expect(waiting).toEqual([]);
+    expect(await prisma.campaign.count({ where: { ownerId: userId } })).toBe(0);
+    expect(filesUnder(UPLOAD_DIR)).toEqual([]);
+  });
+
+  it('says what is left and where to remove it where what it saved cannot be taken back, and holds no connection', async () => {
+    let hold: RowsTaken | undefined;
+    const realRename = fs.promises.rename;
+    jest.spyOn(fs.promises, 'rename').mockImplementation(async (from, to) => {
+      if (!String(to).includes(`${path.sep}campaigns${path.sep}`)) return realRename(from, to);
+      hold ??= takeRows(prisma, (tx) => tx.$queryRaw`SELECT id FROM "Campaign" WHERE "ownerId" = ${userId} FOR UPDATE`);
+      await hold.taken();
+      throw new Error('ENOSPC: no space left on device');
+    });
+    const { answer, waiting } = await cameTo(importCampaign(await archive([map('Cellar')]), userId), () => hold!);
+    expect(waiting).toEqual([]);
+    const left = await prisma.campaign.findFirstOrThrow({ where: { ownerId: userId }, select: { id: true, name: true, maps: { select: { name: true } } } });
+    expect(left).toMatchObject({ name: 'Atomic', maps: [{ name: 'Cellar' }] });
+    expect(String(answer)).toContain('It is among your campaigns as "Atomic", with pictures or sounds missing. Delete it under Danger Zone in its Campaign Settings, then import the archive again.');
+    const logged = await prisma.systemLog.findMany({ where: { context: { path: ['campaignId'], equals: left.id } }, select: { level: true, message: true, userId: true } });
+    await prisma.systemLog.deleteMany({ where: { context: { path: ['campaignId'], equals: left.id } } });
+    expect(logged).toEqual([{ level: 'WARNING', userId, message: 'The import of "Atomic" failed and could not be taken back, so the campaign is still there, with pictures or sounds missing' }]);
   });
 });

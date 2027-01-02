@@ -10,6 +10,7 @@
 
 import request from 'supertest';
 import { createTestApp } from '../../__tests__/helpers/test-app';
+import { TOKEN_CONTROLLER_NOT_A_PLAYER } from '../../validators/tokens';
 import {
   prisma,
   createTestUser,
@@ -106,7 +107,7 @@ describe('POST /api/campaigns/:campaignId/maps/:id/tokens with a characterId', (
   it('refuses a controller who is not a player of the campaign', async () => {
     const res = await create({ characterId, controlledBy: gmId });
     expect(res.status).toBe(400);
-    expect(res.body.message).toMatch(/controlledBy/);
+    expect(res.body.message).toBe(TOKEN_CONTROLLER_NOT_A_PLAYER);
   });
 
   // The client names no controller when it places a character, so these two

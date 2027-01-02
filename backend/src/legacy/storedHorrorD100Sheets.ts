@@ -151,9 +151,12 @@ async function takeLock(lock: Client, waitMs: number): Promise<boolean> {
  * Converts one sheet under its row's lock, from the copy read under it.
  * Returns what it kept, with the labels a log may print, or null when the
  * sheet needed no conversion by then (converted meanwhile, or no longer a
- * Horror d100 one).
+ * Horror d100 one). With no limit on its wait for the row: it runs before the
+ * server listens, or at the end of a restore, while every request is refused,
+ * so this server has nothing that could keep the row or be kept waiting.
  */
 async function convertOne(prisma: PrismaClient, table: StoredSheetTable, id: string): Promise<{ kept: string[]; keptLabels: string[] } | null> {
+  // Asks nobody: it is the server's own change.
   return prisma.$transaction(async (tx) => {
     let fresh: { gameSystem: string | null; data: unknown } | null;
     if (table === 'Character') {

@@ -7,6 +7,7 @@
 
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import DrawStrip from '../DrawStrip';
 import type { DrawControlsProps } from '../DrawControls';
 import { DEFAULT_DRAW_SETTINGS } from '../map/tools/useDrawTool';
@@ -15,7 +16,7 @@ import { layScrollRow, readScrollCue } from '@/test/scrollCue';
 
 function strip(extra: Partial<DrawControlsProps> = {}) {
   const props: DrawControlsProps = {
-    kind: 'pen', onKindChange: vi.fn(), settings: DEFAULT_DRAW_SETTINGS, onSettingsChange: vi.fn(), isGM: false,
+    kind: 'pen', onKindChange: vi.fn(), settings: DEFAULT_DRAW_SETTINGS, onSettingsChange: vi.fn(), canSnap: true, isGM: false,
     polygonCorners: 0, onPolygonDone: vi.fn(), onPolygonCancel: vi.fn(), clearable: 2, onClear: vi.fn(), onClose: vi.fn(),
     members: [], onClearMember: vi.fn(),
     ...extra,
@@ -62,6 +63,11 @@ describe('the strip', () => {
     }
     for (const box of screen.getAllByRole('checkbox')) expect(classes(box.closest('label')!)).toContain('min-h-11');
     expect(classes(screen.getByLabelText('Another colour').closest('label')!)).toContain('size-11');
+  });
+
+  it('gives Done and the colour button the edge an outlined button has', () => {
+    strip();
+    for (const name of ['Done', 'Colour: Red']) expect(classes(screen.getByRole('button', { name })), name).toContain('border-field-edge');
   });
 
   it('keeps clear of a notch on either side', () => {
@@ -124,7 +130,7 @@ describe("the tools' row", () => {
     expect(readScrollCue(row()).marks).toEqual(['right']);
 
     Object.defineProperty(row(), 'scrollWidth', { get: () => 44, configurable: true });
-    rerender(<DrawStrip {...props} onlyErase kind="eraser" />);
+    rerender(<DrawStrip {...props} onlyErase="The GM has turned off drawing for players" kind="eraser" />);
     await waitFor(() => expect(readScrollCue(row())).toEqual({ fade: [], marks: [] }));
   });
 });
@@ -153,6 +159,21 @@ describe('the colour', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Green' }));
 
     expect(props.onSettingsChange).toHaveBeenCalledWith({ color: '#4caf6e' });
+    expect(screen.queryByRole('group', { name: 'Colour' })).toBeNull();
+  });
+
+  // Tab went to Width first, and leaving the colours closed them.
+  it('opens the colours next to be reached by Tab, drawn under the width', async () => {
+    strip();
+    screen.getByRole('button', { name: 'Colour: Red' }).focus();
+    await userEvent.keyboard('{Enter}');
+    await userEvent.tab();
+    expect(screen.getByRole('button', { name: 'Red' })).toHaveFocus();
+    expect(classes(screen.getByRole('group', { name: 'Colour' }))).toEqual(expect.arrayContaining(['order-last', 'w-full']));
+
+    screen.getByLabelText('Another colour').focus();
+    await userEvent.tab();
+    expect(screen.getByRole('slider', { name: 'Width' })).toHaveFocus();
     expect(screen.queryByRole('group', { name: 'Colour' })).toBeNull();
   });
 
@@ -206,6 +227,12 @@ describe('the chips', () => {
     expect(props.onSettingsChange).toHaveBeenCalledWith({ snap: true });
   });
 
+  it('leaves Snap to grid out on a map with no grid', () => {
+    strip({ kind: 'rect', canSnap: false });
+    expect(screen.queryByRole('checkbox', { name: 'Snap to grid' })).toBeNull();
+    expect(screen.getByRole('checkbox', { name: 'Fill shapes' })).toBeInTheDocument();
+  });
+
   it('offers neither on the pen', () => {
     strip({ kind: 'pen' });
     expect(screen.queryByRole('checkbox', { name: 'Snap to grid' })).toBeNull();
@@ -255,9 +282,9 @@ describe('a polygon', () => {
 
 describe('who may draw what', () => {
   it('offers only the eraser to a player who may not draw now, and says why', () => {
-    strip({ kind: 'eraser', onlyErase: true });
+    strip({ kind: 'eraser', onlyErase: 'The GM has turned off drawing for players' });
     expect(within(screen.getByRole('group', { name: 'Tools' })).getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual(['Eraser']);
-    expect(region()).toHaveTextContent('Drawing is off for now. Tap or click a drawing to erase it. You can erase only your own.');
+    expect(region()).toHaveTextContent('The GM has turned off drawing for players. Tap or click a drawing to erase it. You can erase only your own.');
   });
 });
 

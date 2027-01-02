@@ -62,7 +62,7 @@ describe.each([
     'Focus points left', 'Name of focus spell 1', 'Name of innate spell 1', 'Frequency of innate spell 1',
     'Name of ritual 1', 'Rank of ritual 1',
   ]],
-  ['Inventory', /Inventory/, ['Platinum', 'Copper', 'Name of item 1', 'Quantity of item 1', 'Bulk of item 1', 'Value of item 1', 'Notes for item 1']],
+  ['Inventory', /Inventory/, ['Platinum', 'Copper', 'Name of item 1', 'Quantity of item 1', 'Bulk of item 1', 'Value of item 1', 'Equip Rope', 'Invest Rope', 'Notes for item 1']],
   ['Feats & Features', /Feats/, ['Name of class feat 1', 'Level of class feat 1', 'Description of class feat 1']],
   ['Biography', /Biography/, [
     'Age', 'Height', 'Hair', 'Traits', 'Flaws', 'Languages', 'Backstory', 'Organization', 'Organization description', 'Notes', 'Treasure',

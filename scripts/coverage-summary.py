@@ -1,5 +1,6 @@
 """
-A test run's coverage as a Markdown table, for the CI job summary.
+A test run's coverage as a Markdown table, for the summary of the coverage
+workflow's run (.github/workflows/coverage.yml).
 
 Jest and Vitest both write coverage/coverage-summary.json when given the
 `json-summary` reporter. This prints the totals and one row per folder under

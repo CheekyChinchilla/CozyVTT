@@ -43,7 +43,7 @@ beforeAll(async () => {
   mapId = (await prisma.map.create({
     data: {
       campaignId, name: 'Dark field', imageUrl: '/api/assets/maps/x', baseLayerUrl: '/api/assets/maps/x',
-      width: 20, height: 20, gridSize: 50, annotations: [], lightingEnabled: true, globalIllumination: false,
+      width: 20, height: 20, gridSize: 50, annotations: [], fogEnabled: false, lightingEnabled: true, globalIllumination: false,
       tokens: toJson([token('hero', 2, 2, playerId), token('goblin', 8, 2, null)]), wallSegments: toJson([]), lights: toJson([]),
     },
   })).id;

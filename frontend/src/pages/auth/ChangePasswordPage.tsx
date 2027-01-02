@@ -10,8 +10,11 @@ import { useState, FormEvent } from 'react';
 import { useNavigate } from 'react-router';
 import { KeyRound, AlertCircle, LogOut } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
+import ErrorLine from '@/components/common/ErrorLine';
+import SignInAgain from '@/components/common/SignInAgain';
 import Button from '@/components/ui/Button';
 import { PASSWORD_REQUIREMENTS } from '@/utils/validation';
+import { apiErrorMessage } from '@/utils/errors';
 
 export default function ChangePasswordPage() {
   const navigate = useNavigate();
@@ -62,7 +65,7 @@ export default function ChangePasswordPage() {
       await changePassword(currentPassword, password);
       navigate('/dashboard', { replace: true });
     } catch (err: unknown) {
-      const msg = (err as { response?: { data?: { message?: string } } }).response?.data?.message;
+      const msg = apiErrorMessage(err);
       setError(msg || 'Failed to change password. Please try again.');
     } finally {
       setLoading(false);
@@ -70,8 +73,7 @@ export default function ChangePasswordPage() {
   };
 
   const handleSignOut = async () => {
-    await logout();
-    navigate('/auth/login', { replace: true });
+    if (await logout()) navigate('/auth/login', { replace: true });
   };
 
   return (
@@ -90,10 +92,10 @@ export default function ChangePasswordPage() {
         </div>
 
         {error && (
-          <div role="alert" className="flex items-start gap-2 bg-danger/10 border border-danger/30 rounded-lg p-3">
+          <ErrorLine className="flex items-start gap-2 bg-danger/10 border border-danger/30 rounded-lg p-3">
             <AlertCircle className="w-4 h-4 text-danger-ink mt-0.5 shrink-0" />
-            <p className="text-sm text-danger-ink">{error}</p>
-          </div>
+            <p className="text-sm text-danger-ink">{error}<SignInAgain /></p>
+          </ErrorLine>
         )}
 
         <form onSubmit={handleSubmit} className="space-y-4" noValidate>
@@ -112,7 +114,7 @@ export default function ChangePasswordPage() {
                 setCurrentPassword(e.target.value);
                 setFieldErrors((prev) => ({ ...prev, current: undefined }));
               }}
-              className={`input-cozy w-full ${fieldErrors.current ? 'border-danger/60 focus:ring-danger' : ''}`}
+              className="input-cozy w-full"
               disabled={loading}
               aria-required="true"
               aria-invalid={!!fieldErrors.current}
@@ -136,7 +138,7 @@ export default function ChangePasswordPage() {
                 setPassword(e.target.value);
                 setFieldErrors((prev) => ({ ...prev, password: undefined }));
               }}
-              className={`input-cozy w-full ${fieldErrors.password ? 'border-danger/60 focus:ring-danger' : ''}`}
+              className="input-cozy w-full"
               disabled={loading}
               aria-required="true"
               aria-invalid={!!fieldErrors.password}
@@ -176,7 +178,7 @@ export default function ChangePasswordPage() {
                 setConfirmPassword(e.target.value);
                 setFieldErrors((prev) => ({ ...prev, confirm: undefined }));
               }}
-              className={`input-cozy w-full ${fieldErrors.confirm ? 'border-danger/60 focus:ring-danger' : ''}`}
+              className="input-cozy w-full"
               disabled={loading}
               aria-required="true"
               aria-invalid={!!fieldErrors.confirm}
@@ -189,7 +191,8 @@ export default function ChangePasswordPage() {
 
           <Button
             type="submit"
-            disabled={loading || !allRequirementsMet || password !== confirmPassword}
+            busy={loading}
+            disabled={!allRequirementsMet || password !== confirmPassword}
             className="w-full"
           >
             {loading ? 'Saving...' : 'Set Password and Continue'}

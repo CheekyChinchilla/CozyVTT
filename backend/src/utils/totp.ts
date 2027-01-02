@@ -44,14 +44,16 @@ export function totpSetupUri(secret: string, email: string): string {
   return generateURI({ issuer: 'CozyVTT', label: email, secret });
 }
 
+/** A code that was right and is used now. `giveBack` makes it good again, where what it was given for was not done. */
+export interface AcceptedTotp { giveBack: () => void }
+
 /**
  * Check a code against a user's secret, and record it as used if it passes.
- * Returns false for a wrong code, for anything that is not six digits, and
- * for a right one from a step at or before the last one this user had
- * accepted.
+ * Null for a wrong code, for anything that is not six digits, and for a right
+ * one from a step at or before the last one this user had accepted.
  */
-export function verifyTotpOnce(userId: string, secret: string, token: string): boolean {
-  if (!CODE.test(token)) return false;
+export function acceptTotp(userId: string, secret: string, token: string): AcceptedTotp | null {
+  if (!CODE.test(token)) return null;
 
   let match: ReturnType<typeof verifySync>;
   try {
@@ -66,18 +68,21 @@ export function verifyTotpOnce(userId: string, secret: string, token: string): b
     // The code is six digits, so this is the stored secret: one that does
     // not read as base32, or is shorter than 16 bytes. No code can match it.
     logger.warn('A stored two-factor secret could not be read', { userId, reason: err instanceof Error ? err.message : String(err) });
-    return false;
+    return null;
   }
   // A time-based match always names its step; the counter-based kind, which
   // this never asks for, does not.
-  if (!match.valid || !('timeStep' in match)) return false;
+  if (!match.valid || !('timeStep' in match)) return null;
 
   const step = match.timeStep;
   const last = lastAcceptedStep.get(userId);
-  if (last !== undefined && step <= last) return false;
+  if (last !== undefined && step <= last) return null;
 
   lastAcceptedStep.set(userId, step);
-  return true;
+  return {
+    // The codes before it stay refused, as does this one where a later one was accepted since.
+    giveBack: () => { if (lastAcceptedStep.get(userId) === step) lastAcceptedStep.set(userId, step - 1); },
+  };
 }
 
 /**

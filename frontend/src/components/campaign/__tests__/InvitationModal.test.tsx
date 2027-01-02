@@ -94,7 +94,7 @@ describe('InvitationModal', () => {
   it('says the characters could not be loaded, and why', async () => {
     listCharacters.mockRejectedValue({ response: { status: 429, data: { message: 'Too many requests, please slow down' } } });
     render(<InvitationModal invitation={invitationTo(GameSystem.FIFTH_EDITION)} onClose={vi.fn()} onAccept={vi.fn()} onDecline={vi.fn()} />);
-    expect(await screen.findByText('Your characters could not be loaded: Too many requests, please slow down')).toBeTruthy();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Your characters could not be loaded: Too many requests, please slow down');
     expect(screen.queryByText('No compatible characters available')).toBeNull();
   });
 

@@ -109,12 +109,12 @@ function ChatMessageInner({ message, isCurrentUser = false, isPending = false, n
   const sentAt = message.createdAt ? new Date(message.createdAt).toLocaleString() : 'Unknown time';
 
   const notSentRow = notSentReason && (
-    <div className={`${compact ? 'mt-1' : 'mt-2'} flex flex-wrap items-center gap-2 text-xs`} role="status">
+    <div className={`${compact ? 'last:-mb-1' : 'last:-mb-3'} flex flex-wrap items-center gap-2 py-3 text-xs`} role="status">
       <span className="text-danger-ink">Not sent: {notSentReason}</span>
-      <button type="button" onClick={() => onRetry?.(message)} className="font-medium text-brand-ink underline hover:no-underline">
+      <button type="button" onClick={() => onRetry?.(message)} className="notice-target font-medium text-brand-ink underline hover:no-underline">
         Retry
       </button>
-      <button type="button" onClick={() => onDiscard?.(message)} className="font-medium text-stone-gray underline hover:no-underline">
+      <button type="button" onClick={() => onDiscard?.(message)} className="notice-target font-medium text-stone-gray underline hover:no-underline">
         Discard
       </button>
     </div>
@@ -132,7 +132,7 @@ function ChatMessageInner({ message, isCurrentUser = false, isPending = false, n
     message.metadata.action !== 'session.ended' &&
     message.metadata.action !== 'session.resumed' && (
       <div className="mt-2 pt-2 border-t">
-        <pre className="text-xs opacity-70 font-mono">
+        <pre className="text-xs font-mono">
           {JSON.stringify(message.metadata, null, 2)}
         </pre>
       </div>
@@ -204,12 +204,12 @@ function ChatMessageInner({ message, isCurrentUser = false, isPending = false, n
           {notSentReason ? null : isPending ? (
             <>
               {' '}
-              <span className="whitespace-nowrap text-xs text-stone-gray/50 italic">sending…</span>
+              <span className="whitespace-nowrap text-xs text-stone-gray italic">sending…</span>
             </>
           ) : (
             <>
               {' '}
-              <span className="whitespace-nowrap text-xs text-stone-gray/70" title={sentAt}>
+              <span className="whitespace-nowrap text-xs text-stone-gray" title={sentAt}>
                 {messageAge(message.createdAt, now)}
               </span>
             </>
@@ -266,9 +266,9 @@ function ChatMessageInner({ message, isCurrentUser = false, isPending = false, n
 
         {/* Timestamp / pending indicator */}
         {notSentReason ? null : isPending ? (
-          <span className="shrink-0 whitespace-nowrap text-xs text-stone-gray/50 italic">sending…</span>
+          <span className="shrink-0 whitespace-nowrap text-xs text-stone-gray italic">sending…</span>
         ) : (
-          <span className="shrink-0 whitespace-nowrap text-xs text-stone-gray/70" title={sentAt}>
+          <span className="shrink-0 whitespace-nowrap text-xs text-stone-gray" title={sentAt}>
             {messageAge(message.createdAt, now)}
           </span>
         )}

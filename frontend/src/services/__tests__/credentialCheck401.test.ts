@@ -63,6 +63,17 @@ describe('a 401 from a call that checks the password or a code', () => {
   });
 });
 
+describe('a 401 from a restore', () => {
+  it('stays on the page, which says that nothing was restored and keeps the chosen file', async () => {
+    answerEveryRequestWith401('Your sign-in ended before the database was replaced, so nothing was restored.');
+
+    const failure = await api.restoreAdminBackup(new File(['zip'], 'backup.zip')).catch((err: unknown) => err);
+
+    expect(failure).toBeInstanceOf(AxiosError);
+    expect(handleUnauthorized).not.toHaveBeenCalled();
+  });
+});
+
 describe('a 401 from any other call', () => {
   it('still goes to sign in', async () => {
     answerEveryRequestWith401('You must be logged in to access this resource');

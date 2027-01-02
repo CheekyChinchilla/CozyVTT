@@ -18,7 +18,7 @@ export default function JumpToNewest({ onClick }: JumpToNewestProps) {
     <button
       type="button"
       onClick={onClick}
-      className="absolute bottom-3 left-1/2 -translate-x-1/2 z-10 flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-ink text-canvas text-xs font-medium shadow-lg hover:opacity-90 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand"
+      className="absolute bottom-3 left-1/2 -translate-x-1/2 z-10 flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-ink text-canvas text-xs font-medium shadow-lg hover:opacity-90 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand-ink"
     >
       <ArrowDown className="w-3.5 h-3.5" aria-hidden="true" />
       Jump to newest

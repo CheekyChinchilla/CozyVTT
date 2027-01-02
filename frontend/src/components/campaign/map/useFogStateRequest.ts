@@ -34,10 +34,12 @@ export function useFogStateRequest(
    * 0 until the connection has authenticated into the campaign, and a new
    * number after each re-authentication, so a rejoin asks again.
    */
-  joinedEpoch: number
+  joinedEpoch: number,
+  /** How the map is drawn, for a viewer who changes its fog: asks again when it is another. */
+  drawnAs = ''
 ): void {
   useEffect(() => {
     if (!mapId || !fogEnabled || !joinedEpoch) return;
     socket?.getSocket()?.emit('fog:request_state', { mapId });
-  }, [socket, mapId, fogEnabled, joinedEpoch]);
+  }, [socket, mapId, fogEnabled, joinedEpoch, drawnAs]);
 }

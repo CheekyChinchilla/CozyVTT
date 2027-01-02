@@ -2,11 +2,11 @@
  * Wall, light and fog edits sent together all land.
  *
  * Each of these handlers reads the map's whole list (or fog grid), changes it
- * and writes it back. The web client sends several at once: placing a door on
- * a wall is one wall:remove and up to three wall:add in the same tick, and a
- * player can toggle a door while the GM draws. Unserialised, every handler
- * read the same list and the last write won, so the screens showed the door
- * while the database kept the original wall. Every read-modify-write of a
+ * and writes it back. Several can be sent at once, as
+ * a wall removed and three added in the same tick, and a player can toggle a
+ * door while the GM draws. Unserialised, every handler read the same list and
+ * the last write won, so the screens showed the new walls while the database
+ * kept the old one. Every read-modify-write of a
  * map's walls, lights or fog now runs under the map's lock and reads the
  * stored value after taking it.
  *
@@ -101,7 +101,7 @@ afterAll(async () => {
 });
 
 describe('walls', () => {
-  it('stores a door placed on a wall: one remove and three adds sent together', async () => {
+  it('stores a wall removed and three added, sent together', async () => {
     const keep = wall(600, 700);
     const original = wall(100, 400);
     const mapId = await newMap({ wallSegments: [keep, original] });
@@ -123,7 +123,7 @@ describe('walls', () => {
     gm.disconnect();
   });
 
-  it('stores a wall split: one remove and two adds sent together', async () => {
+  it('stores a wall removed and two added, sent together', async () => {
     const original = wall(100, 400);
     const mapId = await newMap({ wallSegments: [original] });
     const a = wall(100, 250);

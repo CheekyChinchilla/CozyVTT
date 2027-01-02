@@ -10,7 +10,7 @@
 
 import React from 'react';
 import { Dices } from 'lucide-react';
-import { shouldUseWhiteText } from '@/utils/themeColor';
+import { shouldUseWhiteText, headerGradient } from '@/utils/themeColor';
 import { COLOR_PRESETS } from '../colorPresets';
 import { ROLL_FOCUS_RING, rollControl, type RollTargetProps } from '../../useSheetRolls';
 
@@ -51,7 +51,7 @@ export const StatBlock: React.FC<StatBlockProps> = ({
   // Determine circle style and text color
   const isCustomColor = !!customColor;
   const circleStyle = isCustomColor
-    ? { background: `linear-gradient(to bottom right, ${customColor}, ${customColor}dd)` }
+    ? { background: headerGradient(customColor, 'to bottom right') }
     : {};
   const circleClasses = isCustomColor
     ? 'w-12 h-12 rounded-full flex items-center justify-center shadow-lg border-2'
@@ -60,9 +60,7 @@ export const StatBlock: React.FC<StatBlockProps> = ({
   const borderColor = isCustomColor ? customColor : colorHex;
   const borderStyle = { borderColor };
 
-  const textColor = isCustomColor
-    ? (shouldUseWhiteText(customColor) ? 'text-white' : 'text-black')
-    : 'text-white';
+  const textColor = shouldUseWhiteText(borderColor) ? 'text-white' : 'text-black';
 
   const isClickable = !!onRoll;
   const rollName = `Roll ${rollAs?.['data-roll-purpose'] ?? label}, ${formatModifier(modifier)}`;
@@ -98,7 +96,7 @@ export const StatBlock: React.FC<StatBlockProps> = ({
       </div>
 
       {/* Score Box */}
-      <div className="px-3 py-1 bg-ink/10 border-2 border-ink/20 rounded-sm">
+      <div className="px-3 py-1 bg-ink/5 border-2 border-ink/20 rounded-sm">
         <span className="text-sm font-semibold text-ink-secondary">
           {score}
         </span>

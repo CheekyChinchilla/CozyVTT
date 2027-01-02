@@ -14,7 +14,8 @@ import { fogCellsInRect, type FogRect } from './fogSelection';
 
 /**
  * Room in a message for what goes around its list of squares: the event's
- * name, the map's id and the operation's own fields, a few dozen bytes.
+ * name, the map's id and how it is drawn, and the operation's own fields, a
+ * few hundred bytes.
  */
 const ENVELOPE_BYTES = 1024;
 

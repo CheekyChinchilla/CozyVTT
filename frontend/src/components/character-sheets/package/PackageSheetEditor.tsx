@@ -28,7 +28,7 @@
  *   or a button's name; none of it is markup, a class, a style or a link.
  */
 
-import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Save, Upload, User, X } from 'lucide-react';
 import type { Character } from '@/types';
 import type { SheetSave } from '../types';
@@ -38,9 +38,11 @@ import type { PackageSheet } from '@/utils/rules/packageSheet';
 import { useServerConfigQuery } from '@/hooks/queries';
 import { tokenPictureProblem, uploadTokenPicture } from '@/utils/tokenPicture';
 import { apiErrorMessage, errorSummary } from '@/utils/errors';
+import { saidByNotice } from '@/utils/signedOut';
 import { sameValue } from '@/utils/reapplyEdits';
 import Button from '@/components/ui/Button';
 import PortraitNotes from '../PortraitNotes';
+import PortraitPicker from '../PortraitPicker';
 import { ownKeys, partsShown, sectionsDrawn, storedText, type SheetReading } from './sheetValues';
 import { Anchored, SECTION_LINKS_FROM, SectionLinks, anchorId } from './SectionLinks';
 import { ownValue, sheetSent, withKey, type EditedSheet, type SheetEditing } from './sheetEdits';
@@ -82,7 +84,7 @@ interface PackageSheetEditorProps {
   onDiscardRetired?: DiscardRetired;
 }
 
-const CANCEL = 'flex items-center gap-2 px-4 py-2 bg-stone-gray/10 text-stone-gray rounded-lg hover:bg-stone-gray/20 transition-colors';
+const CANCEL = 'flex items-center gap-2 px-4 py-2 bg-stone-gray/10 text-stone-gray rounded-lg hover:bg-stone-gray/20 hover:text-ink transition-colors';
 
 function sectionEditor(section: PackageSection, editing: SheetEditing) {
   if (section.type !== 'group' && !editing.reading.shown(section)) return null;
@@ -141,7 +143,8 @@ const LoadedEditor: React.FC<LoadedEditorProps> = ({
   const dirtyRef = useRef(false);
   const onDirtyChangeRef = useRef(onDirtyChange);
   onDirtyChangeRef.current = onDirtyChange;
-  useEffect(() => {
+  // As the change is drawn, as in useSheetChanges.
+  useLayoutEffect(() => {
     const dirty = tokenImageFile !== null || !sameValue(sheet, cleanSheet);
     if (dirty !== dirtyRef.current) {
       dirtyRef.current = dirty;
@@ -196,6 +199,7 @@ const LoadedEditor: React.FC<LoadedEditorProps> = ({
     if (missing) return;
     const uploadedPicture = tokenImageFile;
     setIsSaving(true);
+    setTokenError('');
     try {
       let newTokenImageUrl: string | undefined;
       if (uploadedPicture) {
@@ -203,7 +207,7 @@ const LoadedEditor: React.FC<LoadedEditorProps> = ({
           newTokenImageUrl = await uploadTokenPicture(uploadedPicture, typedName || character.name, character.campaignId);
         } catch (uploadError: unknown) {
           console.error('Error uploading token image:', errorSummary(uploadError));
-          setTokenError(apiErrorMessage(uploadError) || 'Failed to upload token image');
+          if (!saidByNotice(uploadError)) setTokenError(apiErrorMessage(uploadError) || 'Failed to upload token image. Try again.');
           return;
         }
       }
@@ -233,8 +237,7 @@ const LoadedEditor: React.FC<LoadedEditorProps> = ({
         <div className="flex items-center gap-4 min-w-0">
           {allowTokenPicture && (
             <div className="relative group w-16 shrink-0">
-              <input type="file" id={tokenInputId} accept="image/*" onChange={handleTokenImageChange} className="hidden" />
-              <label htmlFor={tokenInputId} className="cursor-pointer block relative">
+              <PortraitPicker inputId={tokenInputId} onChange={handleTokenImageChange} disabled={isSaving} labelClassName="cursor-pointer block relative">
                 {tokenImagePreview ? (
                   <img src={tokenImagePreview} alt={character.name} className="w-16 h-16 rounded-full border-2 border-moss-green/30 object-cover" />
                 ) : (
@@ -245,7 +248,7 @@ const LoadedEditor: React.FC<LoadedEditorProps> = ({
                 <div className="absolute inset-0 rounded-full bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
                   <Upload className="w-6 h-6 text-white" />
                 </div>
-              </label>
+              </PortraitPicker>
               <PortraitNotes error={tokenError} personal={!character.campaignId} errorClassName="text-danger-ink" noteClassName="text-warning-ink" />
             </div>
           )}
@@ -255,7 +258,7 @@ const LoadedEditor: React.FC<LoadedEditorProps> = ({
           </div>
         </div>
         <div className="flex gap-2">
-          <Button onClick={handleSave} disabled={isSaving} icon={Save}>
+          <Button onClick={handleSave} busy={isSaving} icon={Save}>
             {isSaving ? 'Saving...' : 'Save'}
           </Button>
           <button type="button" onClick={onCancel} className={CANCEL}>

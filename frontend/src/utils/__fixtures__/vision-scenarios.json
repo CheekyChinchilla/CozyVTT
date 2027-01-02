@@ -567,6 +567,67 @@
           "tier": "dark"
         }
       ]
+    },
+    {
+      "name": "a token whose stored size is no size sees, and is seen, as one square",
+      "globalIllumination": false,
+      "walls": [
+        {
+          "id": "w",
+          "x1": 0,
+          "y1": 1510,
+          "x2": 2000,
+          "y2": 1510,
+          "type": "wall"
+        }
+      ],
+      "lights": [
+        {
+          "id": "torch",
+          "x": 1250,
+          "y": 1450,
+          "brightRadius": 0.6,
+          "dimRadius": 0.6,
+          "enabled": true
+        }
+      ],
+      "tokens": [
+        {
+          "id": "me",
+          "x": 5,
+          "y": 5,
+          "controlledBy": "p1",
+          "size": {
+            "width": 0,
+            "height": 0
+          }
+        },
+        {
+          "id": "lit",
+          "x": 12,
+          "y": 5,
+          "size": {
+            "width": -2,
+            "height": -2
+          }
+        }
+      ],
+      "expectVisible": [
+        "me",
+        "lit"
+      ],
+      "samples": [
+        {
+          "x": 550,
+          "y": 1410,
+          "tier": "dim"
+        },
+        {
+          "x": 640,
+          "y": 1450,
+          "tier": "dark"
+        }
+      ]
     }
   ]
 }

@@ -19,13 +19,10 @@ import fs from 'fs';
 import path from 'path';
 import { randomUUID } from 'crypto';
 import type { Socket as ClientSocket } from 'socket.io-client';
-import { Prisma } from '@prisma/client';
 import { prisma } from '../../config/database';
 import { toJson } from '../../utils/prisma-json';
 import { createWsTestServer, waitForEvent, expectNoEvent, type WsTestServer } from '../../__tests__/helpers/websocket-test-server';
 import { setState, getState, clearState, type CombatantEntry } from '../initiativeState';
-
-jest.setTimeout(30000);
 
 const runId = randomUUID().slice(0, 8);
 let server: WsTestServer;
@@ -42,18 +39,23 @@ const tokenB = randomUUID();
 const tokenC = randomUUID();
 const wall = { id: wallId, x1: 100, y1: 100, x2: 200, y2: 100, type: 'wall' };
 const light = { id: lightId, x: 300, y: 300, brightRadius: 2, dimRadius: 4, color: '#ffcc66', enabled: true };
-const token = (id: string) => ({ id, name: id, x: 1, y: 1, size: 1, imageUrl: '', type: 'npc', visible: true });
+const token = (id: string) => ({ id, name: id, position: { x: 1, y: 1 }, size: { width: 1, height: 1 }, imageUrl: '', type: 'npc', layer: 'token', visible: true });
 const entry = (tokenId: string, initiative: number): CombatantEntry => ({
   tokenId, mapId, name: tokenId, imageUrl: '', initiative, hp: null, type: 'npc', disposition: null, characterId: null,
 });
 
-/** What the map holds at the start of every test, with one drawing (below). */
-const MAP_CONTENTS = {
-  tokens: toJson([token(tokenA), token(tokenB), token(tokenC)]),
+/**
+ * What the map holds at the start of every test, with one drawing (below).
+ * Its fog is all revealed, so its tokens are the table's to see, and one of
+ * them is the player's, so its light is one they are sent.
+ */
+const mapContents = () => ({
+  tokens: toJson([{ ...token(tokenA), controlledBy: userIds[1] }, token(tokenB), token(tokenC)]),
+  lightingEnabled: true,
   wallSegments: toJson([wall]),
   lights: toJson([light]),
-  fogData: Prisma.DbNull,
-};
+  fogData: toJson({ fogCols: 20, fogRows: 20, cellPx: 50, revealed: Array.from({ length: 400 }, () => true) }),
+});
 
 /** One payload per GM-only event, naming things that exist. */
 const PAYLOADS: Record<string, () => unknown> = {
@@ -73,7 +75,8 @@ const PAYLOADS: Record<string, () => unknown> = {
   'light:add': () => ({ mapId, light: { ...light, id: randomUUID() } }),
   'light:remove': () => ({ mapId, lightId }),
   'light:update': () => ({ mapId, light: { ...light, brightRadius: 3, dimRadius: 6 } }),
-  'lights:replace': () => ({ mapId, lights: [] }),
+  // Two others: a player is told of one light that changed by its own event.
+  'lights:replace': () => ({ mapId, lights: [{ ...light, id: randomUUID() }, { ...light, id: randomUUID() }] }),
   'map.change': () => ({ mapId }),
   'spirit_layer.style_change': () => ({ style: 'ethereal' }),
   'spirit_layer.toggle': () => ({ visible: true }),
@@ -81,6 +84,7 @@ const PAYLOADS: Record<string, () => unknown> = {
   'vibe.update': () => ({ period: 'night' }),
   'wall:add': () => ({ mapId, segment: { ...wall, id: randomUUID(), x2: 250 } }),
   'wall:remove': () => ({ mapId, segmentId: wallId }),
+  'wall:split': () => ({ mapId, segmentId: wallId, segments: [{ ...wall, id: randomUUID(), x2: 150 }, { ...wall, id: randomUUID(), x1: 150 }] }),
   'walls:replace': () => ({ mapId, segments: [] }),
 };
 
@@ -113,6 +117,7 @@ const REACHES_TABLE_AS: Record<string, string> = {
   'vibe.update': 'vibe.updated',
   'wall:add': 'wall:added',
   'wall:remove': 'wall:removed',
+  'wall:split': 'walls:replaced',
   'walls:replace': 'walls:replaced',
 };
 
@@ -161,7 +166,7 @@ beforeAll(async () => {
     data: {
       campaignId, name: 'GM only', imageUrl: '/api/assets/maps/x', baseLayerUrl: '/api/assets/maps/x',
       width: 20, height: 20, gridSize: 50, annotations: [], fogEnabled: true,
-      ...MAP_CONTENTS,
+      ...mapContents(),
     },
   })).id;
   await prisma.campaign.update({ where: { id: campaignId }, data: { currentMapId: mapId } });
@@ -171,7 +176,9 @@ beforeAll(async () => {
 });
 
 beforeEach(async () => {
-  await prisma.map.update({ where: { id: mapId }, data: MAP_CONTENTS });
+  await prisma.map.update({ where: { id: mapId }, data: mapContents() });
+  // Everyone on the material plane, as the tokens are.
+  await prisma.campaign.update({ where: { id: campaignId }, data: { spiritLayerEnabled: false } });
   // One drawing for everyone, which only the GM may clear.
   await prisma.mapDrawing.deleteMany({ where: { mapId } });
   await prisma.mapDrawing.create({ data: { mapId, authorId: null, kind: 'line', color: '#1a1a1a', width: 2, points: [[0, 0], [50, 50]] } });
@@ -210,7 +217,7 @@ describe.each(['PLAYER', 'SPECTATOR'] as const)('a %s', (role) => {
 
     const notRefused: string[] = [];
     for (const [event, payload] of Object.entries(PAYLOADS)) {
-      const told = waitForEvent<{ message: string }>(sender, 'error', 2000).then(() => true, () => false);
+      const told = waitForEvent<{ message: string }>(sender, 'error').then(() => true, () => false);
       sender.emit(event, payload());
       if (!(await told)) notRefused.push(event);
     }
@@ -256,10 +263,19 @@ describe('the GM, sending the same payloads', () => {
     gm.emit('initiative.reorder', PAYLOADS['initiative.reorder']());
     expect((await state).combatants.map((c) => c.tokenId)).toEqual([tokenB, tokenA]);
   });
+
+  it('initiative.reorder lists each combatant once, however often its id is sent, and those left out after them', async () => {
+    const state = waitForEvent<{ combatants: Array<{ tokenId: string }> }>(player, 'initiative.state');
+    gm.emit('initiative.reorder', { orderedTokenIds: [tokenB, tokenB, 'nobody', tokenB] });
+    expect((await state).combatants.map((c) => c.tokenId)).toEqual([tokenB, tokenA]);
+    expect(getState(campaignId).combatants.map((c) => c.tokenId)).toEqual([tokenB, tokenA]);
+  });
 });
 
 describe('ping', () => {
   it('is answered to the socket that sent it, and to nobody else', async () => {
+    // A light changed by an earlier test sends the lit map again a moment later.
+    await new Promise((resolve) => { setTimeout(resolve, 300); });
     const gm = await server.connectAndAuth(cookies.GM, campaignId);
     const player = await server.connectAndAuth(cookies.PLAYER, campaignId);
     const heardByGm = record(gm);

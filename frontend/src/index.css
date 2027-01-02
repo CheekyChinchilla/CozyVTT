@@ -6,6 +6,16 @@
    after the breakpoints, so `sm:p-4 short:p-0` is p-0 on such a screen. */
 @custom-variant short (@media (max-height: 499.98px));
 
+/* A button that is busy keeps the keyboard (utils/unlessBusy.ts), and looks as one that is off. */
+@custom-variant disabled (&:is(:disabled, button[aria-disabled='true']));
+
+/* A phone, held upright or on its side: narrower than sm, or short. */
+@custom-variant phone {
+  @media (width < 40rem), (max-height: 499.98px) {
+    @slot;
+  }
+}
+
 @theme {
   /* ── Semantic theme colors, from the --rgb-* channels below ── */
   --color-brand: rgb(var(--rgb-brand));
@@ -16,6 +26,7 @@
   --color-brand-text: rgb(var(--rgb-brand-text));
   --color-brand-hover: rgb(var(--rgb-brand-hover));
   --color-danger-fill: rgb(var(--rgb-danger-fill));
+  --color-danger-hover: rgb(var(--rgb-danger-hover));
   --color-token-player: rgb(var(--rgb-token-player));
   --color-token-player-ink: rgb(var(--rgb-token-player-ink));
   --color-token-hostile: rgb(var(--rgb-token-hostile));
@@ -34,8 +45,13 @@
   --color-ink-secondary: rgb(var(--rgb-ink-secondary));
   --color-ink-muted: rgb(var(--rgb-ink-muted));
   --color-paper: rgb(var(--rgb-paper));
+  --color-glass: rgb(var(--rgb-glass));
   --color-danger: rgb(var(--rgb-danger));
   --color-spirit: rgb(var(--rgb-spirit));
+  --color-field-edge: rgb(var(--rgb-field-edge));
+  --color-hint: rgb(var(--rgb-hint));
+  /* An icon that waits, beside one that is open: the ink as soft as shows. */
+  --color-icon-rest: rgb(var(--rgb-field-edge));
 
   /* ── Readable text variants ──
      The tokens above are fills; these are their text counterparts, derived
@@ -139,10 +155,13 @@
 /*
   Tailwind CSS 3's defaults that Tailwind CSS 4 changed, kept so the app looks
   and behaves as before: a bare `border` is gray-200 (4 uses currentcolor),
-  placeholders are gray-400 (4 dims the text color), buttons show the pointer
-  cursor (4 uses the default arrow), and text boxes and dropdowns keep the
-  browser's own background (4 makes every form control transparent). To drop
-  one, give every element that relies on it an explicit utility first.
+  buttons show the pointer cursor (4 uses the default arrow), and text boxes
+  keep the browser's own background, which dropdowns have too (4 makes every
+  form control transparent). To drop one, give every element that relies on it an explicit
+  utility first. A placeholder is the theme's hint color (4 dims the text
+  color), the softest that reads in a box on any of the theme's surfaces, and
+  is written thin and slanted, so an empty box is not taken for a filled one;
+  a box with a fill of another kind names a placeholder color of its own.
 */
 @layer base {
   /* With viewport-fit=cover (index.html) a page runs under a notch, a
@@ -166,7 +185,9 @@
 
   input::placeholder,
   textarea::placeholder {
-    color: var(--color-gray-400);
+    color: var(--color-hint);
+    font-style: italic;
+    font-weight: 400;
   }
 
   button:not(:disabled),
@@ -175,9 +196,14 @@
   }
 
   input:where(:not([type='button'], [type='reset'], [type='submit'])),
-  select,
   textarea {
     background-color: revert;
+  }
+
+  /* A dropdown is filled as the text boxes beside it are. A browser's own fill
+     for one in a dark theme is a middle grey, on which light text is faint. */
+  select {
+    background-color: field;
   }
 
   /* Ticks, radios and sliders in the theme's colour; text colour classes on
@@ -185,7 +211,36 @@
   input[type='checkbox'],
   input[type='radio'],
   input[type='range'] {
-    accent-color: rgb(var(--rgb-brand));
+    accent-color: rgb(var(--rgb-brand-ink));
+  }
+
+  /* ── The ring round what has the keyboard ──
+     Every control has this one, unless it has `focus:outline-hidden` and draws
+     a ring of its own; a browser's own ring is a pale blue that most themes
+     lose. A control on a ground that is not the theme's page takes its color
+     or its place from the box round it: `focus-inside`, `focus-on-dark` and
+     `focus-on-light` below. controlMarks.test.ts holds every one to 3:1. */
+  :focus-visible {
+    outline: 2px solid var(--focus-ring, rgb(var(--rgb-brand-ink)));
+    outline-offset: var(--focus-offset, 2px);
+  }
+
+  /* The browser brings what the keyboard reaches just inside the box that
+     scrolls, and its ring would be past the edge: it stops short of it by the
+     ring's 4 px and a little more. */
+  :where(a, button, input, select, textarea, summary, [tabindex]) {
+    scroll-margin: 6px;
+  }
+
+  /* A box that scrolls and holds no control is itself a stop for the keyboard
+     in some browsers. What stands above and below it covers a ring outside. */
+  :is([class*='overflow-auto'], [class*='overflow-x-auto'], [class*='overflow-y-auto']):focus-visible {
+    outline-offset: -2px;
+  }
+
+  /* A tick has no room for a ring inside it. */
+  input:is([type='checkbox'], [type='radio'], [type='range']):focus-visible {
+    outline-offset: 2px;
   }
 
   /* Dice notation is drawn as typed: a monospace font that joins >= into one
@@ -205,13 +260,77 @@
 /* A page as tall as the browser shows it, less the insets the body pads by
    (a notch, the home indicator): min-h-screen (100vh) is the height without
    a phone's toolbar, which left the foot of a short page under it. */
+/* `empty:no-room`, for a region that stays in the page so that a screen reader
+   reads what comes into it: while empty it takes no room. It is out of the
+   flow, so a flex or grid gap passes over it. A space-y box gives each child
+   but its last a margin below, so where only empty regions follow an element,
+   the element gives that margin up; :where() lets a margin class of its own
+   win. */
+@utility no-room {
+  @apply sr-only;
+
+  :where(:has(+ &):not(:has(~ :not(&)))) {
+    margin-block-end: 0;
+  }
+}
+
 @utility min-h-page {
   min-height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom));
 }
 
+@utility focus-inside {
+  /* ── Where the ring round a control goes ──
+     Each goes on the box round the controls and reaches all of them.
+
+     Inside: for a box that cuts off what is drawn past its edge and leaves its
+     controls less than 4 px of room, as a menu, a list of full rows or a row
+     of joined buttons does. The ring is in the control's own text color, which
+     reads on whatever the control is filled with. */
+  --focus-ring: currentcolor;
+  --focus-offset: -2px;
+}
+
+@utility focus-on-dark {
+  /* On a fill that stays dark in every theme, or a sheet's header under white
+     text (headerInk in themeColor.ts). */
+  --focus-ring: rgb(255 255 255);
+  --focus-offset: 2px;
+}
+
+@utility focus-on-light {
+  --focus-ring: rgb(0 0 0);
+  --focus-offset: 2px;
+}
+
+@utility focus-on-page {
+  /* The theme's ring again, for a box of the theme's paper inside one of the
+     others. */
+  --focus-ring: rgb(var(--rgb-brand-ink));
+  --focus-offset: 2px;
+}
+
+@utility focus-danger {
+  /* Round what deletes, with the page between the button and its ring. */
+  --focus-ring: rgb(var(--rgb-danger-ink));
+  --focus-offset: 2px;
+}
+
+@utility focus-on-map {
+  /* Straight on a map's picture, which may be any color: a black ring with a
+     white one round it, since any ground is 4.5:1 or more from one of them. */
+  --focus-ring: rgb(255 255 255);
+  --focus-offset: 2px;
+
+  &:focus-visible {
+    box-shadow: 0 0 0 2px rgb(0 0 0);
+  }
+}
+
 @utility glass-panel {
-  /* Glassmorphism Panel */
-  @apply bg-white/10 backdrop-blur-cozy border border-white/20 rounded-cozy shadow-lg;
+  /* Glassmorphism Panel. The glass is a wash of white in a light theme and
+     the paper in a dark one (themes.ts, deriveReadableTokens), so text reads
+     in the panel wherever it reads on the paper. */
+  @apply bg-glass backdrop-blur-cozy border border-white/20 rounded-cozy shadow-lg;
 }
 
 @utility btn-primary {
@@ -222,29 +341,50 @@
      for link-as-button cases (<a>, <Link>, <label>) where a real <button>
      is semantically wrong. */
   @apply bg-accent text-accent-text px-4 py-2 rounded-cozy font-medium
-           hover:bg-accent-hover transition-colors duration-200
-           focus:outline-hidden focus:ring-2 focus:ring-accent focus:ring-offset-2;
+           hover:bg-accent-hover transition-colors duration-200;
 }
 
 @utility btn-secondary {
-  @apply bg-transparent border border-brand text-brand-ink px-4 py-2 rounded-cozy font-medium
-           hover:bg-brand hover:text-brand-text transition-colors duration-200
-           focus:outline-hidden focus:ring-2 focus:ring-brand focus:ring-offset-2;
+  @apply bg-transparent border border-brand-ink text-brand-ink px-4 py-2 rounded-cozy font-medium
+           hover:bg-brand hover:text-brand-text transition-colors duration-200;
 }
 
 @utility btn-danger {
   /* danger-fill is the theme's danger colour, darkened where white would not
      read on it (themes.ts, deriveReadableTokens). */
   @apply bg-danger-fill text-white px-4 py-2 rounded-cozy font-medium
-           hover:brightness-90 transition-[color,background-color,filter] duration-200
-           focus:outline-hidden focus:ring-2 focus:ring-danger-fill focus:ring-offset-2;
+           hover:bg-danger-hover transition-colors duration-200 focus-danger;
+}
+
+@utility field-states {
+  /* ── What a person types or picks in ──
+     The edge of every text box and dropdown, written here alone. Give a box
+     `field-edge`, or `field-line` where it is a line of the page to write on
+     (a name, a table's cell), or `input-cozy`, which has the edge and a look
+     of its own. fieldEdges.test.ts holds the edge to 3:1 in every theme and
+     refuses a box with none of the three.
+
+     This is how it changes: a ring while it has the focus, a second line in
+     the colour of an error while `aria-invalid` is on it (which a screen
+     reader is told as well, so give it that and no class), and a faint edge
+     while it cannot be used. */
+  @apply focus:outline-hidden focus:border-brand-ink focus:ring-2 focus:ring-brand-ink
+           disabled:border-ink/20
+           aria-invalid:border-danger-ink aria-invalid:inset-ring aria-invalid:inset-ring-danger-ink;
+}
+
+@utility field-edge {
+  @apply border border-field-edge field-states;
+}
+
+@utility field-line {
+  @apply border-b border-field-edge field-states;
 }
 
 @utility input-cozy {
   /* Cozy Input */
-  @apply w-full px-4 py-2 border border-ink-muted/30 rounded-cozy
-           bg-paper/80 backdrop-blur-xs text-ink placeholder:text-ink-muted
-           focus:outline-hidden focus:ring-2 focus:ring-brand focus:border-transparent
+  @apply w-full px-4 py-2 field-edge rounded-cozy
+           bg-paper/80 backdrop-blur-xs text-ink
            transition-all duration-200;
 }
 
@@ -319,7 +459,7 @@
 }
 
 @utility badge-neutral {
-  @apply inline-flex items-center rounded-full bg-ink-muted/15 text-ink-secondary px-2 py-0.5 text-[10px] font-medium;
+  @apply inline-flex items-center rounded-full bg-ink-muted/10 text-ink-secondary px-2 py-0.5 text-[10px] font-medium;
 }
 
 @utility text-shadow-soft {
@@ -341,6 +481,21 @@
     min-width: 2.75rem;
     min-height: 2.75rem;
   }
+}
+
+@utility notice-target {
+  /* A word or two to press in a notice ("Sign in", "Dismiss"): 44 by 44 CSS px
+     with any pointer. What it is taller than its line runs over the lines
+     around it, 12px each way, so the notice stays as tall as its words. The
+     notice has padding of 12px or more above and below, or the place would
+     run off it, under what comes next or off the screen. Not for one under
+     another, whose places would run into each other. */
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  margin-block: -0.75rem;
 }
 
 @utility input-cozy-number {
@@ -385,11 +540,13 @@
 
     /* Text (secondary and muted are the default theme's derived values) */
     --rgb-ink: 31 41 55;
-    --rgb-ink-secondary: 101 91 85;
-    --rgb-ink-muted: 89 95 106;
+    --rgb-ink-secondary: 90 81 76;
+    --rgb-ink-muted: 79 85 95;
 
     /* Utility */
     --rgb-paper: 254 254 254;
+    --rgb-hint: 100 105 114; /* derived */
+    --rgb-field-edge: 114 120 129; /* derived */
     --rgb-danger: 192 57 43;
 
     /* Game-specific (not theme-dependent) */
@@ -403,25 +560,27 @@
     --rgb-brand-text: 255 255 255;
     --rgb-brand-hover: 65 82 69;
     --rgb-danger-fill: 192 57 43;
-    --rgb-accent-ink: 129 86 41;
+    --rgb-danger-hover: 169 50 38;
+    --rgb-glass: 255 255 255 / 10%;
+    --rgb-accent-ink: 129 84 41;
     --rgb-spirit-ink: 100 50 200;
-    --rgb-danger-ink: 140 41 31;
+    --rgb-danger-ink: 141 42 31;
     --rgb-success: 34 139 68;
-    --rgb-success-ink: 23 95 46;
+    --rgb-success-ink: 22 91 44;
     --rgb-warning: 191 129 20;
     --rgb-warning-ink: 117 80 13;
     --rgb-info: 37 99 190;
     --rgb-info-ink: 29 76 147;
     --rgb-token-player: 59 130 246;
-    --rgb-token-player-ink: 9 77 188;
+    --rgb-token-player-ink: 9 75 183;
     --rgb-token-hostile: 239 68 68;
-    --rgb-token-hostile-ink: 166 14 14;
+    --rgb-token-hostile-ink: 164 16 16;
     --rgb-token-friendly: 45 212 191;
-    --rgb-token-friendly-ink: 21 107 96;
+    --rgb-token-friendly-ink: 20 104 92;
     --rgb-token-neutral: 251 191 36;
     --rgb-token-neutral-ink: 127 91 3;
     --rgb-token-object: 120 113 108;
-    --rgb-token-object-ink: 89 82 79;
+    --rgb-token-object-ink: 85 80 78;
 
     /* The font defaults are in @theme above; applyFont (themes.ts) replaces them. */
   }
@@ -519,14 +678,9 @@
   -ms-user-select: none;
 }
 
-/* Only suppress tap-highlight; keep focus-visible outline for keyboard users */
+/* Only the tap highlight goes: the bar keeps the ring every control has. */
 [data-separator]:active {
   -webkit-tap-highlight-color: transparent;
-}
-
-[data-separator]:focus-visible {
-  outline: 2px solid rgb(var(--rgb-brand));
-  outline-offset: 2px;
 }
 
 /* ── Reduced motion ──────────────────────────────────────────────
@@ -565,5 +719,93 @@
 @media (prefers-reduced-motion: reduce) {
   .roll-pulse {
     background-color: color-mix(in srgb, var(--color-accent) 22%, transparent);
+  }
+}
+
+/*
+  A character's sheet and its editor have Save, Cancel and Close at their top,
+  where messages come up on the other pages, and a sheet has roll buttons down
+  to the bar at its foot. While one is open the newest message alone stands in
+  that bar, on the left of its Close. The message of a roll (info) is cut to the
+  two lines that fit, so that it never grows up over the rolls; any other is
+  shown whole. An error stays its time out there while rolls are made, and their
+  newest is next. Under a question or another window over the sheet, whose
+  buttons are at its foot, messages are at the top again. The numbers are the
+  frame's (character/sheetShell.ts): a window 72rem wide and 95 percent of the
+  screen's height at most, or on a phone the whole screen.
+*/
+body:has([data-sheet-window]):not(:has([data-modal])) [data-toasts] {
+  top: auto;
+  right: auto;
+  bottom: calc(2.5vh + 2px);
+  left: calc(max(1rem, (100vw - 72rem) / 2) + 1.125rem);
+  justify-content: center;
+  min-height: 4.5rem;
+  max-width: min(36rem, 100vw - 12rem);
+}
+/* One at a time: the newest, or an error that only messages of rolls (info) have come after. */
+body:has([data-sheet-window]):not(:has([data-modal])) [data-toasts] > :not(:last-child):not([data-toast='error']:not(:has(~ :not([data-toast='info'])))),
+body:has([data-sheet-window]):not(:has([data-modal])) [data-toasts] > [data-toast='error']:not(:has(~ :not([data-toast='info']))) ~ * {
+  display: none;
+}
+body:has([data-sheet-window]):not(:has([data-modal])) [data-toasts] [data-notice] {
+  min-width: 0;
+  max-width: none;
+  padding: 0.75rem;
+}
+body:has([data-sheet-window]):not(:has([data-modal])) [data-toasts] > [data-toast='info'] [data-notice] p,
+body:has([data-slide-over]):not(:has([data-modal])) [data-toasts] > [data-toast='info'] [data-notice] p {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+@media (width < 40rem), (max-height: 499.98px) {
+  body:has([data-sheet-window]):not(:has([data-modal])) [data-toasts] {
+    bottom: 0;
+    left: 0.5rem;
+    max-width: calc(100vw - 7.25rem);
+  }
+}
+
+/*
+  A side panel (ui/SlideOver.tsx) has its Close at its top corner and controls
+  down its whole length. While one is open messages stand beside it: one at the
+  right edge keeps them left of the widest there is (42rem), and one at the left
+  edge is clear of their usual place. Below 1024 px there may be no room beside
+  it. One message at a time then stands at the foot of the screen, chosen as over
+  a sheet, whose rules these are otherwise, and may lie over the foot of the
+  panel. So what a panel scrolls at the foot of the screen ([data-panel-end])
+  always ends in 4.5rem of room, a message of two lines, and its last controls
+  can be scrolled clear of one. Under a question or another window over the panel,
+  messages are at the top again.
+*/
+@media (width >= theme(--breakpoint-lg)) {
+  body:has([data-slide-over='right']):not(:has([data-modal])) [data-toasts] {
+    right: 43rem;
+    max-width: calc(100vw - 44rem);
+  }
+}
+@media (width < theme(--breakpoint-lg)) {
+  body:has([data-slide-over]):not(:has([data-modal])) [data-toasts] {
+    top: auto;
+    right: auto;
+    bottom: 0;
+    left: 0.5rem;
+    justify-content: center;
+    min-height: 4.5rem;
+    max-width: calc(100vw - 1rem);
+  }
+  body:has([data-slide-over]):not(:has([data-modal])) [data-toasts] > :not(:last-child):not([data-toast='error']:not(:has(~ :not([data-toast='info'])))),
+  body:has([data-slide-over]):not(:has([data-modal])) [data-toasts] > [data-toast='error']:not(:has(~ :not([data-toast='info']))) ~ * {
+    display: none;
+  }
+  body:has([data-slide-over]):not(:has([data-modal])) [data-toasts] [data-notice] {
+    padding: 0.75rem;
+  }
+  [data-panel-end]::after {
+    content: '';
+    display: block;
+    height: 4.5rem;
   }
 }

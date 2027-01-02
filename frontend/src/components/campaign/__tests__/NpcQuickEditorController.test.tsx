@@ -40,8 +40,8 @@ vi.mock('@/contexts/CampaignContext', () => ({
         { userId: 'wes', role: 'SPECTATOR', user: { displayName: 'Wes' } },
       ],
     },
-    currentMap: { id: 'map-1', feetPerSquare: 5 },
-    viewedMap: { id: 'map-1', feetPerSquare: 5 },
+    currentMap: { id: 'map-1', distanceUnit: 'ft', distancePerCell: null, feetPerSquare: 5 },
+    viewedMap: { id: 'map-1', distanceUnit: 'ft', distancePerCell: null, feetPerSquare: 5 },
   }),
 }));
 vi.mock('@/services/api', () => {

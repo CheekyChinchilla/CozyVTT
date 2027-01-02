@@ -23,8 +23,6 @@ import { createTestApp } from '../../__tests__/helpers/test-app';
 import { prisma, createTestUser, cleanupUsers, testEmail, TEST_PASSWORD } from '../../__tests__/helpers/db';
 import { captureLogs } from '../../__tests__/helpers/logCapture';
 
-jest.setTimeout(30000);
-
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cozyvtt-audio-stream-'));
 const server = http.createServer(createTestApp());
 

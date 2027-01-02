@@ -139,6 +139,9 @@ function mapWith(extra: Partial<CampaignMap> = {}): CampaignMap {
     width: 20,
     height: 20,
     gridSize: 50,
+    distanceUnit: 'ft',
+    distancePerCell: null,
+    feetPerSquare: 5,
     tokens: [],
     wallSegments: [],
     lights: [],
@@ -221,6 +224,15 @@ describe("the toolbar's names", () => {
     expect(screen.getByTitle('Spirit tokens hidden - click to show'))
       .toHaveAttribute('aria-label', 'Spirit tokens hidden - click to show');
   });
+
+  it('says whether the spirit tokens are shown, as Toggle Grid says of the grid', () => {
+    render(<MapCanvas />);
+    expect(screen.getByTitle('Toggle Grid')).toHaveAttribute('aria-pressed', 'true');
+    const shown = screen.getByTitle('Spirit tokens shown, click to hide');
+    expect(shown).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(shown);
+    expect(screen.getByTitle('Spirit tokens hidden - click to show')).toHaveAttribute('aria-pressed', 'false');
+  });
 });
 
 describe("the toolbar's size", () => {
@@ -273,8 +285,7 @@ describe('the menus on a touch screen', () => {
   // At 44 pixels an item, the GM's menu for a player's token runs to about
   // 600 pixels, more than a tablet in landscape shows; it went off the
   // bottom of the screen with no way to scroll to its last items. Only there:
-  // a scrolling menu would cut the sides off a keyboard's focus ring, and a
-  // mouse's menu of 36-pixel items fits.
+  // a mouse's menu of 36-pixel items fits.
   it('keeps the token menu and the door menu within the screen on a touch screen, scrolling inside', () => {
     const door: WallSegment = { id: 'd1', x1: 100, y1: 100, x2: 200, y2: 100, type: 'door-closed' };
     h.set({ currentMap: mapWith({ wallSegments: [door] }) });
@@ -336,6 +347,19 @@ describe('the toolbar on a narrow map', () => {
     const toolbar = zoom.parentElement!;
     expect(measuring.parentElement).toBe(toolbar);
     expect(classesOf(toolbar)).toContain('flex-wrap');
+  });
+
+  it('says a zoom under 1%, which the largest maps are fitted at, is less than that', () => {
+    const width = vi.spyOn(HTMLDivElement.prototype, 'getBoundingClientRect').mockReturnValue({ left: 0, top: 0, right: 800, bottom: 600, width: 800, height: 600, x: 0, y: 0, toJSON: () => ({}) });
+    try {
+      h.set({ currentMap: mapWith({ width: 500, height: 500, gridSize: 500 }) });
+      render(<MapCanvas />);
+      fireEvent.click(screen.getByRole('button', { name: 'Fit to Screen' }));
+      expect(screen.getByText(/^.*%$/)).toHaveTextContent('<1%');
+      expect(screen.getByRole('button', { name: 'Zoom Out' })).toBeDisabled();
+    } finally {
+      width.mockRestore();
+    }
   });
 
   // At 44 pixels a button, a GM's toolbar was 3 pixels too wide for one row

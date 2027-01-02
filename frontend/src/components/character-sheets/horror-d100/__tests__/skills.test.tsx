@@ -251,8 +251,8 @@ describe('the rows', () => {
 
   it('number the controls of rows of the same name, so each can be told apart', () => {
     openSkills({ languageOther: [{ specialty: '', ...rated(0) }, { specialty: '', ...rated(0) }] });
-    expect(screen.getByLabelText('Value of Language (Other), row 1')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Remove Language (Other), row 2' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Value of Language (Other) (1 of 2)')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Remove Language (Other) (2 of 2)' })).toBeInTheDocument();
   });
 
   it('keep a specialty the lists do not offer, in the editor and on the read-only sheet', async () => {

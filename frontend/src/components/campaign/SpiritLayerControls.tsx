@@ -7,13 +7,18 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { Eye, EyeOff, Ghost, Layers, Loader2 } from 'lucide-react';
 import { useCampaign } from '@/contexts/CampaignContext';
-import { useTokenListIgnoringMovement } from '@/stores/gameStore';
+import { useGameStore, useTokenListIgnoringMovement } from '@/stores/gameStore';
 import { useWebSocket } from '@/contexts/WebSocketContext';
 import campaignService from '@/services/campaign.service';
-import type { Token } from '@/types';
+import type { CampaignMap, Token } from '@/types';
 import SlideOver, { SlideOverClose, SlideOverTitle } from '@/components/ui/SlideOver';
 import { parseSpiritStyle } from '@/utils/styleAllowlists';
 import { apiErrorMessage } from '@/utils/errors';
+import { tokenStanding } from './map/standing';
+import ErrorLine from '@/components/common/ErrorLine';
+import { CHOICE } from '@/components/common/choice';
+import { namesApart } from '@/utils/namesApart';
+import { unlessBusy } from '@/utils/unlessBusy';
 
 // ============================================
 // Spirit Layer Style Options
@@ -94,6 +99,12 @@ function encodeStyle(styleId: SpiritStyleId, customColor: string, customEffect: 
   return styleId === 'custom' ? `custom:${customColor}:${customEffect}` : styleId;
 }
 
+/** Where a token of the list stands now, read as it moves. */
+function TokenPlace({ map, token }: { map: CampaignMap; token: Token }) {
+  const now = useGameStore((s) => s.tokens[token.id]) ?? token;
+  return <>{tokenStanding(map, now) ?? `(${now.position.x}, ${now.position.y})`}</>;
+}
+
 // ============================================
 // Component
 // ============================================
@@ -103,9 +114,10 @@ interface SpiritLayerControlsProps {
   onClose: () => void;
 }
 
+// Not kept here: it sets how the next thing is drawn, or changes the one selected at once.
 export default function SpiritLayerControls({ isOpen, onClose }: SpiritLayerControlsProps) {
   const { campaign, viewedMap, updateCampaignSpiritLayer, gmViewBothPlanes, setGmViewBothPlanes } = useCampaign();
-  // Lists spirit tokens by name — no need to re-render on token movement.
+  // Drawn again when a token changes, and not when one moves: TokenPlace alone follows that.
   const tokens = useTokenListIgnoringMovement();
   const { socket } = useWebSocket();
 
@@ -149,8 +161,8 @@ export default function SpiritLayerControls({ isOpen, onClose }: SpiritLayerCont
   const handleToggleLayer = useCallback(() => {
     if (!socket || !campaign) return;
     setErrorMsg(null);
-    setIsTogglingLayer(true);
-    socket.emitSpiritLayerToggle({ visible: !enabled });
+    // Not sent, which the person is told: nothing to wait for.
+    if (socket.emitSpiritLayerToggle({ visible: !enabled }) !== false) setIsTogglingLayer(true);
   }, [socket, campaign, enabled]);
 
   useEffect(() => {
@@ -199,17 +211,22 @@ export default function SpiritLayerControls({ isOpen, onClose }: SpiritLayerCont
 
   const handleStyleSelect = (styleId: SpiritStyleId) => {
     setSelectedStyle(styleId);
-    void saveStyle(encodeStyle(styleId, customColor, customEffect), 'Failed to save style');
+    void saveStyle(encodeStyle(styleId, customColor, customEffect), 'Failed to save style. Try again.');
   };
 
-  const handleCustomColorChange = (color: string) => {
+  // Whether a hue was picked since the box was last left: focus passing
+  // through it saves nothing and tells the table nothing.
+  const huePicked = useRef(false);
+  const handleHueLeft = (color: string) => {
+    if (!huePicked.current) return;
+    huePicked.current = false;
     setCustomColor(color);
-    void saveStyle(encodeStyle('custom', color, customEffect), 'Failed to save colour');
+    void saveStyle(encodeStyle('custom', color, customEffect), 'Failed to save colour. Try again.');
   };
 
   const handleCustomEffectChange = (effect: CustomEffectId) => {
     setCustomEffect(effect);
-    void saveStyle(encodeStyle('custom', customColor, effect), 'Failed to save effect');
+    void saveStyle(encodeStyle('custom', customColor, effect), 'Failed to save effect. Try again.');
   };
 
   // ============================================
@@ -225,7 +242,7 @@ export default function SpiritLayerControls({ isOpen, onClose }: SpiritLayerCont
       try {
         socket.emitSpiritLayerTokenToggle(viewedMap.id, token.id, !token.visible);
       } catch {
-        setErrorMsg('Failed to toggle token visibility');
+        setErrorMsg('Failed to toggle token visibility. Try again.');
       } finally {
         setTokenTogglingIds((prev) => {
           const next = new Set(prev);
@@ -240,6 +257,8 @@ export default function SpiritLayerControls({ isOpen, onClose }: SpiritLayerCont
   // ============================================
   // Render
   // ============================================
+
+  const called = namesApart(spiritTokens.map((token) => token.name));
 
   return (
     <SlideOver
@@ -257,12 +276,12 @@ export default function SpiritLayerControls({ isOpen, onClose }: SpiritLayerCont
       </div>
 
       {/* Body */}
-      <div className="flex-1 overflow-y-auto p-5 space-y-6">
+      <div data-panel-end="" className="flex-1 overflow-y-auto p-5 space-y-6">
         {/* Error */}
         {errorMsg && (
-          <div className="px-4 py-3 bg-danger/10 border border-danger/20 text-danger-ink text-sm rounded-cozy">
+          <ErrorLine className="px-4 py-3 bg-danger/10 border border-danger/20 text-danger-ink text-sm rounded-cozy">
             {errorMsg}
-          </div>
+          </ErrorLine>
         )}
 
         {/* Section 1: Spirit Realm Access Toggle */}
@@ -270,7 +289,7 @@ export default function SpiritLayerControls({ isOpen, onClose }: SpiritLayerCont
           <h3 className="text-sm font-semibold text-stone-gray uppercase tracking-wide mb-3">
             Spirit Realm Access
           </h3>
-          <div className="glass-panel p-4 flex items-center justify-between">
+          <div className="glass-panel p-4 flex items-center justify-between gap-4">
             <div>
               <p className="text-sm font-medium text-charcoal">
                 {enabled
@@ -283,12 +302,12 @@ export default function SpiritLayerControls({ isOpen, onClose }: SpiritLayerCont
               </p>
             </div>
             <button
-              onClick={handleToggleLayer}
-              disabled={isTogglingLayer}
-              className={`relative flex items-center gap-2 px-4 py-2 rounded-cozy font-medium text-sm transition-colors ${
+              onClick={unlessBusy(isTogglingLayer, handleToggleLayer)}
+              aria-disabled={isTogglingLayer}
+              className={`relative flex shrink-0 items-center gap-2 px-4 py-2 rounded-cozy font-medium text-sm transition-colors ${
                 enabled
-                  ? 'bg-spirit/15 border border-spirit/40 text-spirit-ink hover:bg-spirit/25'
-                  : 'bg-transparent border border-brand text-brand-ink hover:bg-brand hover:text-brand-text focus:outline-hidden focus:ring-2 focus:ring-brand focus:ring-offset-2'
+                  ? 'bg-spirit/15 border border-spirit-ink text-spirit-ink hover:bg-spirit/25'
+                  : 'bg-transparent border border-brand-ink text-brand-ink hover:bg-brand hover:text-brand-text'
               }`}
               title={enabled ? 'Close the veil' : 'Open the veil'}
             >
@@ -304,7 +323,7 @@ export default function SpiritLayerControls({ isOpen, onClose }: SpiritLayerCont
           </div>
 
           {/* GM View Mode toggle */}
-          <div className="glass-panel p-4 flex items-center justify-between mt-3">
+          <div className="glass-panel p-4 flex items-center justify-between gap-4 mt-3">
             <div>
               <p className="text-sm font-medium text-charcoal">GM View Mode</p>
               <p className="text-xs text-stone-gray mt-0.5">
@@ -315,10 +334,10 @@ export default function SpiritLayerControls({ isOpen, onClose }: SpiritLayerCont
             </div>
             <button
               onClick={() => setGmViewBothPlanes(!gmViewBothPlanes)}
-              className={`flex items-center gap-2 px-4 py-2 rounded-cozy font-medium text-sm transition-colors ${
+              className={`flex shrink-0 items-center gap-2 px-4 py-2 rounded-cozy font-medium text-sm transition-colors ${
                 gmViewBothPlanes
                   ? 'bg-spirit-purple/15 text-spirit-ink hover:bg-spirit-purple/30'
-                  : 'bg-transparent border border-brand text-brand-ink hover:bg-brand hover:text-brand-text focus:outline-hidden focus:ring-2 focus:ring-brand focus:ring-offset-2'
+                  : 'bg-transparent border border-brand-ink text-brand-ink hover:bg-brand hover:text-brand-text'
               }`}
               title={gmViewBothPlanes ? 'Switch to single-plane view' : 'Switch to dual-plane view'}
             >
@@ -348,13 +367,13 @@ export default function SpiritLayerControls({ isOpen, onClose }: SpiritLayerCont
                   aria-pressed={isSelected}
                   className={`text-left p-3 rounded-cozy border-2 transition-all ${
                     isSelected
-                      ? 'border-spirit-purple bg-spirit-purple/10'
-                      : 'border-moss-green/20 hover:border-moss-green/40 bg-parchment/40'
+                      ? 'border-spirit-ink inset-ring inset-ring-spirit-ink bg-spirit-purple/10'
+                      : `${CHOICE} bg-parchment/40`
                   }`}
                 >
                   {/* Colour preview swatch */}
                   <div
-                    className="w-full h-8 rounded-sm mb-2"
+                    className="w-full h-8 rounded-sm mb-2 border border-field-edge"
                     style={{
                       background:
                         style.id === 'custom'
@@ -383,9 +402,9 @@ export default function SpiritLayerControls({ isOpen, onClose }: SpiritLayerCont
                   id="spirit-hue"
                   type="color"
                   value={customColor}
-                  onChange={(e) => setCustomColor(e.target.value)}
-                  onBlur={(e) => handleCustomColorChange(e.target.value)}
-                  className="w-10 h-8 rounded-sm cursor-pointer border-none bg-transparent"
+                  onChange={(e) => { huePicked.current = true; setCustomColor(e.target.value); }}
+                  onBlur={(e) => handleHueLeft(e.target.value)}
+                  className="w-10 h-8 rounded-sm cursor-pointer border border-field-edge bg-transparent"
                 />
                 <span className="text-xs text-stone-gray font-mono">{customColor}</span>
               </div>
@@ -400,14 +419,15 @@ export default function SpiritLayerControls({ isOpen, onClose }: SpiritLayerCont
                     <button
                       key={eff.id}
                       onClick={() => handleCustomEffectChange(eff.id)}
+                      aria-pressed={customEffect === eff.id}
                       className={`p-2 rounded-cozy border transition-all text-center ${
                         customEffect === eff.id
-                          ? 'border-spirit-purple bg-spirit-purple/10 text-spirit-ink'
-                          : 'border-moss-green/20 hover:border-moss-green/40 bg-parchment/40 text-stone-gray'
+                          ? 'border-spirit-ink inset-ring inset-ring-spirit-ink bg-spirit-purple/10 text-spirit-ink'
+                          : `${CHOICE} bg-parchment/40`
                       }`}
                     >
                       <p className="text-[11px] font-semibold">{eff.label}</p>
-                      <p className="text-[9px] leading-tight mt-0.5 opacity-70">{eff.description}</p>
+                      <p className="text-[9px] leading-tight mt-0.5">{eff.description}</p>
                     </button>
                   ))}
                 </div>
@@ -421,26 +441,26 @@ export default function SpiritLayerControls({ isOpen, onClose }: SpiritLayerCont
           <h3 className="text-sm font-semibold text-stone-gray uppercase tracking-wide mb-1">
             Spirits in the Realm
             {spiritTokens.length > 0 && (
-              <span className="ml-2 text-xs font-normal text-stone-gray/70 normal-case">
+              <span className="ml-2 text-xs font-normal text-stone-gray normal-case">
                 ({spiritTokens.length} present)
               </span>
             )}
           </h3>
-          <p className="text-[11px] text-stone-gray/70 mb-3">
+          <p className="text-[11px] text-stone-gray mb-3">
             Tokens on the spirit layer. Right-click any token on the map
             to send it to the spirit realm or return it to the material plane.
           </p>
 
           {!viewedMap ? (
-            <p className="text-sm text-stone-gray/70 italic">No map loaded.</p>
+            <p className="text-sm text-stone-gray italic">No map loaded.</p>
           ) : spiritTokens.length === 0 ? (
-            <p className="text-sm text-stone-gray/70 italic">
+            <p className="text-sm text-stone-gray italic">
               No tokens are in the spirit realm on this map.
               Right-click a token and choose "Send to Spirit Realm" to move one here.
             </p>
           ) : (
             <div className="space-y-2">
-              {spiritTokens.map((token) => {
+              {spiritTokens.map((token, index) => {
                 const isToggling = tokenTogglingIds.has(token.id);
                 return (
                   <div
@@ -465,19 +485,20 @@ export default function SpiritLayerControls({ isOpen, onClose }: SpiritLayerCont
                           {token.name}
                         </p>
                         <p className="text-[10px] text-stone-gray">
-                          ({token.position.x}, {token.position.y})
+                          <TokenPlace map={viewedMap} token={token} />
                         </p>
                       </div>
                     </div>
                     <button
-                      onClick={() => handleTokenVisibilityToggle(token)}
-                      disabled={isToggling}
+                      onClick={unlessBusy(isToggling, () => handleTokenVisibilityToggle(token))}
+                      aria-disabled={isToggling}
                       className={`shrink-0 p-2 rounded-cozy transition-colors ${
                         token.visible
                           ? 'text-brand-ink hover:bg-moss-green/10'
-                          : 'text-stone-gray/50 hover:bg-stone-gray/10'
+                          : 'text-stone-gray hover:bg-stone-gray/10'
                       }`}
                       title={token.visible ? 'Hide token' : 'Show token'}
+                      aria-label={`${token.visible ? 'Hide' : 'Show'} ${called[index]}`}
                     >
                       {isToggling ? (
                         <Loader2 className="w-4 h-4 animate-spin" />

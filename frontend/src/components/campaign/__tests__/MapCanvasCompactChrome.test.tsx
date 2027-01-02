@@ -116,6 +116,7 @@ vi.mock('@/services/api', () => {
 
 import MapCanvasOnly from '../MapCanvas';
 import { LayoutProvider } from '@/contexts/LayoutContext';
+import { SHORT_SCREEN_QUERY } from '@/constants/layout';
 import { mapControlItems, mapControlsTitle, type MapControlsActions, type MapControlsView } from '../map/mapControlItems';
 import { useGameStore } from '@/stores/gameStore';
 
@@ -240,6 +241,14 @@ describe("the band's one row", () => {
     expect(classesOf(mapControlsButton())).toEqual(expect.arrayContaining(['ml-auto', 'sm:ml-0']));
   });
 
+  // Five 44-pixel buttons, the zoom and their gaps came to 305 pixels in a
+  // band with room for 290 at 320: the last ran past the band to the screen's edge.
+  it('takes less between its buttons on a screen under 384 pixels wide, so the last keeps its margin', () => {
+    render(<MapCanvas />);
+    expect(classesOf(toolbar())).toEqual(expect.arrayContaining(['gap-1.5', 'max-[24rem]:gap-1']));
+    expect(classesOf(screen.getByText('100%'))).toEqual(expect.arrayContaining(['pointer-coarse:min-w-12', 'pointer-coarse:max-[24rem]:min-w-10']));
+  });
+
   it('sizes every button for a finger', () => {
     render(<MapCanvas />);
     for (const button of within(toolbar()).getAllByRole('button')) expect(classesOf(button)).toContain('touch-target');
@@ -281,7 +290,7 @@ describe('Map controls', () => {
       fit: noop, toggleGrid: noop, nextGridColor: noop, toggleRuler: noop, nextRulerColor: noop, toggleAoE: noop, toggleSpiritTokens: noop, toggleTools: noop, togglePaint: noop,
     };
     const view: MapControlsView = {
-      isGM: true, hasMap: true, showGrid: true, gridColor: 'black', showRuler: false, rulerColor: 'amber', showAoE: false,
+      isGM: true, hasMap: true, hasGrid: true, showGrid: true, gridColor: 'black', showRuler: false, rulerColor: 'amber', showAoE: false,
       spiritTokensShown: true, toolsShown: false, paint: null,
     };
     const titleFor = (extra: Partial<MapControlsView>) => mapControlsTitle(mapControlItems({ ...view, ...extra }, run));
@@ -294,6 +303,11 @@ describe('Map controls', () => {
     const second = render(<MapCanvas />);
     expect(mapControlsButton()).toHaveAttribute('title', titleFor({ hasMap: false }));
     second.unmount();
+
+    h.set({ currentMap: { ...mapWith(), gridType: 'none' } });
+    const third = render(<MapCanvas />);
+    expect(mapControlsButton()).toHaveAttribute('title', titleFor({ hasGrid: false }));
+    third.unmount();
 
     h.set({ userRole: 'PLAYER', currentMap: mapWith() });
     render(<MapCanvas />);
@@ -391,6 +405,39 @@ describe('Map controls', () => {
     expect(screen.queryByText('AoE Shape', { selector: 'p' })).toBeNull();
   });
 
+  // 208 pixels wide and up to 530 tall, it left the map a strip at the right.
+  it('lays the AoE Shape panel across a phone, its controls side by side, and folds it to its shapes', () => {
+    render(<MapCanvas />);
+    pressRow('AoE Shape');
+    const panel = screen.getByText('AoE Shape', { selector: 'p' }).parentElement!;
+    expect(classesOf(panel)).toEqual(expect.arrayContaining(['w-52', 'max-sm:w-auto', 'max-sm:right-[max(0.5rem,env(safe-area-inset-right))]']));
+    // On its side a phone has no height to give: the panel is a column at the left.
+    expect(classesOf(panel)).toEqual(expect.arrayContaining(['short:w-(--aoe-side)', 'short:right-auto']));
+
+    fireEvent.click(within(panel).getByRole('button', { name: 'Line' }));
+    const length = within(panel).getByRole('spinbutton', { name: 'Length (ft)' });
+    const width = within(panel).getByRole('spinbutton', { name: 'Width (ft)' });
+    expect(width.parentElement!.parentElement).toBe(length.parentElement!.parentElement);
+    expect(classesOf(width.parentElement!.parentElement!)).toEqual(expect.arrayContaining(['phone:flex', 'phone:gap-2']));
+
+    const fold = within(panel).getByRole('button', { name: 'Size and placement' });
+    // Upright or on its side; a tablet has no need of it.
+    expect(classesOf(fold)).toEqual(expect.arrayContaining(['hidden', 'phone:inline-flex', 'touch-target']));
+    expect(fold).toHaveAttribute('aria-expanded', 'true');
+    const options = document.getElementById(fold.getAttribute('aria-controls')!)!;
+    expect(options).toContainElement(length);
+    expect(options).toContainElement(within(panel).getByRole('checkbox', { name: 'Snap to grid' }));
+    expect(options).not.toContainElement(within(panel).getByRole('button', { name: 'Circle' }));
+    expect(classesOf(options)).not.toContain('phone:hidden');
+
+    fireEvent.click(fold);
+    expect(fold).toHaveAttribute('aria-expanded', 'false');
+    // On a tablet, where there is no button to fold it, it stays open.
+    expect(classesOf(options)).toContain('phone:hidden');
+    fireEvent.click(fold);
+    expect(classesOf(options)).not.toContain('phone:hidden');
+  });
+
   it('puts Draw away for the ruler and the AoE shape, as their buttons do', () => {
     render(<MapCanvas />);
     fireEvent.click(screen.getByRole('button', { name: 'Draw' }));
@@ -486,6 +533,113 @@ describe('what sits under the band', () => {
     expect(screen.getByText('AoE Shape', { selector: 'p' }).parentElement!.style.top).toBe('62px');
   });
 
+  // With a token's details up, the card lay over the panel's foot.
+  it('stops the AoE panel above the dock, scrolling inside where it is taller', () => {
+    render(<MapCanvas />);
+    pressRow('AoE Shape');
+    const content = document.querySelector<HTMLElement>('[data-map-dock]')!.firstElementChild as HTMLElement;
+    content.getBoundingClientRect = () => box(0, 450, 360, 110);
+    layOut();
+
+    // The panel's top under the band (62), and the dock's 110 with a gap (118).
+    const { style } = screen.getByText('AoE Shape', { selector: 'p' }).parentElement!;
+    expect(style.maxHeight.replace(/\s+/g, '')).toBe('max(8rem,100%-180px)');
+    expect(style.overflowY).toBe('auto');
+  });
+
+  // On a phone on its side the panel, Put back, the card and the carried
+  // distance have no room under one another. The panel is a column at the
+  // left with the map's whole height, as wide as leaves the rest 15rem, and
+  // everything else is in a column beside it, whatever the phone's width.
+  describe('on a phone on its side, with the AoE panel up', () => {
+    const dockContent = () => document.querySelector<HTMLElement>('[data-map-dock]')!.firstElementChild as HTMLElement;
+    const rows = () => dockContent().firstElementChild!;
+    const panel = () => screen.getByText('AoE Shape', { selector: 'p' }).parentElement!;
+    const bar = () => screen.getByRole('button', { name: 'Put back' }).parentElement!;
+    const card = () => screen.getByRole('button', { name: 'Close details' }).closest('.glass-panel') as HTMLElement;
+    const plain = (length: string) => length.replace(/\s+/g, '');
+
+    beforeEach(() => {
+      vi.stubGlobal('matchMedia', (query: string) => ({
+        matches: query === SHORT_SCREEN_QUERY, media: query, onchange: null,
+        addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, dispatchEvent: () => false,
+      }));
+    });
+    afterEach(() => { vi.unstubAllGlobals(); });
+
+    /** The GM's map with a token held by a finger's tap and the AoE panel up. */
+    function holdWithPanel() {
+      render(<MapCanvas />);
+      act(() => { useGameStore.getState().setTokens([token('tok-goblin', 'Goblin', 10, 5)]); });
+      tap(1, square(10, 5));
+      pressRow('AoE Shape');
+      bar().getBoundingClientRect = () => box(304, 62, 211, 62);
+      layOut();
+    }
+
+    it('gives the panel and what stands beside it one width to go by, a share of the map', () => {
+      render(<MapCanvas />);
+      expect(classesOf(rows())).not.toContain('short:pl-(--beside-aoe)');
+      pressRow('AoE Shape');
+      expect(classesOf(panel())).toContain('short:w-(--aoe-side)');
+      expect(classesOf(rows())).toContain('short:pl-(--beside-aoe)');
+      const widths = classesOf(mapContainer()).filter((c) => c.startsWith('[--'));
+      expect(widths).toHaveLength(2);
+      expect(widths[0]).toMatch(/^\[--aoe-side:min\(18rem,calc\(100%_-_.*15\.5rem\)\)\]$/);
+      expect(widths[1]).toContain('var(--aoe-side)');
+    });
+
+    it('stands Put back beside the panel, which keeps the height under the toolbar', () => {
+      holdWithPanel();
+      expect(classesOf(bar())).toContain('left-(--beside-aoe)');
+      expect(classesOf(bar())).not.toContain('left-1/2');
+      // Under the band (62), less a gap at the map's foot.
+      expect(panel().style.top).toBe('62px');
+      expect(plain(panel().style.maxHeight)).toBe('calc(100%-70px)');
+    });
+
+    const carriedShown = () => screen.getAllByText(/^Carried /).filter((el) => window.getComputedStyle(el).visibility !== 'hidden');
+
+    // At 568 by 320 Put back lay over the line above the card.
+    it('says how far a held token has come in its card', () => {
+      holdWithPanel();
+      expect(carriedShown()).toHaveLength(1);
+      expect(card()).toContainElement(carriedShown()[0]);
+      expect(card()).toContainElement(screen.getByText('Goblin', { selector: 'span.truncate' }));
+    });
+
+    // Under Put back a card taller than the room was cut to a strip, and a
+    // note pushed Preview's controls off the foot of the screen.
+    it('leaves the card out where it does not fit under Put back, and says how far the token has come without it', () => {
+      const heights: Record<string, number> = { controls: 44, details: 80, carried: 28 };
+      vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (this: HTMLElement) {
+        return heights[this.dataset.dockPart ?? ''] ?? 0;
+      });
+      h.set({ currentMap: mapWith({ fogEnabled: true }) });
+      const place = (height: number) => { mapContainer().getBoundingClientRect = () => box(0, 0, 568, height); act(() => { window.dispatchEvent(new Event('resize')); }); };
+      holdWithPanel();
+      // Put back's foot (124), a gap, the controls, a gap, the card and the 8 under it.
+      place(272);
+      expect(screen.getByRole('button', { name: 'Close details' })).toBeInTheDocument();
+      place(271);
+      expect(screen.queryByRole('button', { name: 'Close details' })).toBeNull();
+      expect(carriedShown()).toHaveLength(1);
+      expect(rows()).toContainElement(carriedShown()[0]);
+      expect(screen.getByRole('button', { name: /Preview Player View/ })).toBeInTheDocument();
+      vi.restoreAllMocks();
+    });
+
+    // At 320 pixels tall the line above the card, and Preview's controls over
+    // that, reached up under Put back with the panel away too.
+    it('gives Put back the middle once the panel is away, and keeps the distance in the card', () => {
+      holdWithPanel();
+      pressRow('Put the AoE shape away');
+      expect(classesOf(bar())).toContain('left-1/2');
+      expect(carriedShown()).toHaveLength(1);
+      expect(card()).toContainElement(carriedShown()[0]);
+    });
+  });
+
   // A finger's hold shows Put back, which goes under the band, not over
   // its buttons, at the top of the map and so clear of the bar at its foot.
   it('starts Put back under the band', () => {
@@ -519,7 +673,7 @@ describe('the dock at the map’s foot', () => {
     tap(1, square(4, 15));
 
     expect(dock()).toContainElement(card());
-    expect(classesOf(card())).toEqual(expect.arrayContaining(['relative', 'w-full', 'sm:w-88']));
+    expect(classesOf(card())).toEqual(expect.arrayContaining(['relative', 'w-full', 'sm:w-88', 'max-w-full']));
     expect(classesOf(card())).not.toContain('absolute');
     expect(classesOf(dock())).toEqual(expect.arrayContaining(['absolute', 'inset-0', 'justify-end', 'pointer-events-none']));
     // Still closed by its own button, which takes the press.
@@ -556,6 +710,19 @@ describe('the dock at the map’s foot', () => {
     expect(screen.getByRole('combobox', { name: 'Player or token to preview as' })).toBeInTheDocument();
     expect(previewButton()).toHaveTextContent('GM View');
     expect(dock()).toContainElement(screen.getByRole('combobox', { name: 'Player or token to preview as' }));
+  });
+
+  // Too wide for the row, the list of players pushed GM View off the screen.
+  it('narrows the list of players before GM View, and puts the square on a row of its own where they do not fit', () => {
+    h.set({ currentMap: mapWith({ fogEnabled: true }) });
+    render(<MapCanvas />);
+    fireEvent.click(previewButton());
+    const controls = previewButton().parentElement!;
+    expect(classesOf(controls)).toEqual(expect.arrayContaining(['ml-auto', 'min-w-0', 'max-w-full']));
+    expect(classesOf(controls)).not.toContain('shrink-0');
+    expect(classesOf(controls.parentElement!)).toContain('flex-wrap');
+    expect(classesOf(screen.getByRole('combobox', { name: 'Player or token to preview as' }))).toEqual(expect.arrayContaining(['min-w-11', 'shrink']));
+    expect(classesOf(previewButton())).toEqual(expect.arrayContaining(['shrink-0', 'whitespace-nowrap']));
   });
 
   // Preview's controls rose a row as the square under the mouse appeared

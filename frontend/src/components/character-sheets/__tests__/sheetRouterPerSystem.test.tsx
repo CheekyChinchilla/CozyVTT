@@ -4,7 +4,7 @@
  * does not know, and that each is handed everything the page gave.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { Character } from '@/types';
 import { clearInstalledSystems, holdListedSystems } from '@/game-systems/installedSystems';
@@ -60,11 +60,11 @@ it.each([
 ])('draws, for %s, the %s sheet with everything it was given but whether it is a template', async (gameSystem, name) => {
   const sheet = character(gameSystem);
   const onSave = vi.fn();
-  const onCancel = vi.fn();
-  show(<CharacterSheetRouter character={sheet} mode="edit" onSave={onSave} onCancel={onCancel} isTemplate readerIsGm />);
+  const onEditEnd = vi.fn();
+  show(<CharacterSheetRouter character={sheet} mode="edit" onSave={onSave} onEditEnd={onEditEnd} isTemplate readerIsGm />);
   await waitFor(() => expect(h.drawn.length).toBeGreaterThan(0));
   expect(sheets()).toEqual(new Set([name]));
-  expect(last().props).toEqual({ character: sheet, mode: 'edit', onSave, onCancel });
+  expect(last().props).toEqual({ character: sheet, mode: 'edit', onSave, onEditEnd });
 });
 
 it.each([
@@ -91,12 +91,14 @@ describe('an installed package', () => {
     const sheet = character(EXAMPLE_ID);
     const onSave = vi.fn();
     const onDirtyChange = vi.fn();
-    show(<CharacterSheetRouter character={sheet} mode="edit" onSave={onSave} onCancel={vi.fn()} onDirtyChange={onDirtyChange} allowTokenPicture={false} readerIsGm />);
+    show(<CharacterSheetRouter character={sheet} mode="edit" onSave={onSave} onDirtyChange={onDirtyChange} allowTokenPicture={false} readerIsGm />);
     await waitFor(() => expect(sheets()).toEqual(new Set(['Package editor'])));
-    expect(last().props).toMatchObject({ character: sheet, onDirtyChange, allowTokenPicture: false, readerIsGm: true });
+    expect(last().props).toMatchObject({ character: sheet, allowTokenPicture: false, readerIsGm: true });
     expect(last().props.entry).toMatchObject({ kind: 'package', id: EXAMPLE_ID, label: 'Brine & Bellows' });
     expect((last().props.entry as { definition: unknown }).definition).not.toBeNull();
     expect(last().props.onSave).toBeTypeOf('function');
+    act(() => (last().props.onDirtyChange as (dirty: boolean) => void)(true));
+    expect(onDirtyChange).toHaveBeenCalledWith(true);
   });
 
   it('draws its view in view mode, for a reader who is not the GM when the page says nothing', async () => {

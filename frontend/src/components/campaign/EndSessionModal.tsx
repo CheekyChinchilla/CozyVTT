@@ -7,10 +7,13 @@
  * Shows session summary (duration, session number).
  */
 
-import { useState } from 'react';
+import { useState, useId } from 'react';
 import { Square, Save, Clock, Hash } from 'lucide-react';
 import { Button, Modal } from '@/components/ui';
+import SignedOutNotice from '@/components/common/SignedOutNotice';
+import { useUnsavedWorkGuard } from '@/hooks/useUnsavedWorkGuard';
 import { formatDuration } from '@/utils/format';
+import { MAX_SESSION_NOTES_LENGTH } from '@/constants/noteLimits';
 
 /** How long ago, in milliseconds, the session started. */
 function timeSince(startedAt: string): number {
@@ -44,6 +47,8 @@ export default function EndSessionModal({
 }: EndSessionModalProps) {
   const [saveState, setSaveState] = useState(true);
   const [notes, setNotes] = useState('');
+  const notesId = useId();
+  const signedOut = useUnsavedWorkGuard(notes.trim() !== '', { ofCampaign: true });
 
   const duration = formatDuration(timeSince(session.startedAt), 'words');
 
@@ -79,6 +84,8 @@ export default function EndSessionModal({
           </div>
         </div>
 
+        {signedOut && <SignedOutNotice kept="Your notes are still here, but the session can't be ended until you sign in again." then="then come back and press End Session." />}
+
         <form onSubmit={handleSubmit} className="space-y-4">
           {/* Save State Toggle */}
           <label className="flex items-start gap-3 cursor-pointer group">
@@ -88,7 +95,7 @@ export default function EndSessionModal({
                 checked={saveState}
                 onChange={(e) => setSaveState(e.target.checked)}
                 disabled={isSubmitting}
-                className="w-4 h-4 rounded-sm border-moss-green/30 text-brand-ink focus:ring-moss-green/50 cursor-pointer"
+                className="w-4 h-4 rounded-sm border-moss-green/30 text-brand-ink cursor-pointer"
               />
             </div>
             <div>
@@ -104,21 +111,22 @@ export default function EndSessionModal({
 
           {/* Session Notes */}
           <div>
-            <label className="block text-xs font-medium text-stone-gray mb-1.5">
+            <label htmlFor={notesId} className="block text-xs font-medium text-stone-gray mb-1.5">
               Session Notes
               <span className="ml-1 font-normal text-warm-gray">(optional)</span>
             </label>
             <textarea
+              id={notesId}
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
               disabled={isSubmitting}
               rows={3}
-              maxLength={2000}
+              maxLength={MAX_SESSION_NOTES_LENGTH}
               placeholder="What happened this session? Any notes for next time..."
               className="input-cozy w-full resize-none text-sm"
             />
-            <p className="text-xs text-warm-gray mt-1 text-right">{notes.length}/2000</p>
-            <p className="text-xs text-warm-gray/70 mt-1">
+            <p className="text-xs text-warm-gray mt-1 text-right">{notes.length}/{MAX_SESSION_NOTES_LENGTH}</p>
+            <p className="text-xs text-warm-gray mt-1">
               Saved with this session and shown to everyone in the campaign under
               <span className="font-medium"> Session → Past Sessions</span>, so your players
               can read back what happened.

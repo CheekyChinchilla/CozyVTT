@@ -17,6 +17,8 @@ import { MAX_UNREAD_DOCUMENTS_READ_FOR_REMOVAL } from '../services/sharedDocumen
 import { EMAIL_CHANGES_PER_HOUR, EMAIL_CHANGE_WINDOW_MS, EMAIL_CHANGE_LIMIT_MESSAGE } from '../middleware/emailChangeLimiter';
 import { MAX_ARCHIVE_NAME_BYTES } from '../utils/archive';
 import { SUPPORTED_GAME_SYSTEMS } from '../game-systems';
+import { PICTURE_UNREADABLE_MESSAGE } from '../routes/maps';
+import { IMAGE_CELL_SIZE_MESSAGE, IMAGE_OFFSET_ALONE_MESSAGE, imageOffsetMessage } from '../validators/maps';
 
 const root = path.resolve(__dirname, '../../..');
 const read = (rel: string) => fs.readFileSync(path.join(root, rel), 'utf8');
@@ -870,6 +872,7 @@ describe('the keyboard shortcuts the guides list', () => {
     '[': 'square brackets',
     ']': 'square brackets',
     Enter: 'enter',
+    D: 'd opens the menu of a door',
     Esc: 'escape',
     '?': 'question mark',
   };
@@ -938,6 +941,42 @@ describe('how many times an hour one account may try to change its own email add
     const quoted = /You have tried to change your email address .*? Please try again later\./.exec(read(rel).replace(/\s+/g, ' '))?.[0];
     if (quoted === undefined) throw new Error(`${rel} no longer quotes the email-change refusal`);
     expect(quoted).toBe(EMAIL_CHANGE_LIMIT_MESSAGE);
+  });
+});
+
+describe('what a map is refused for how its picture lies under its grid', () => {
+  // Each refusal is a constant in the code and a sentence in three documents,
+  // between backticks or double quotes. A release gives the third its number.
+  const changes = fs.readdirSync(path.join(root, 'docs/api-changes')).map((name) => `docs/api-changes/${name}`);
+  const documents = ['backend/docs/API_DOCUMENTATION.yaml', 'docs/API_REFERENCE.md', ...changes.filter((rel) => read(rel).includes('Image cell size must'))];
+  const refusals: Array<[string, RegExp, string]> = [
+    ['a cell size', /[`"](Image cell size must [^`"]*)[`"]/g, IMAGE_CELL_SIZE_MESSAGE],
+    ['an offset across', /[`"](Image offset \(x\) [^`"]*)[`"]/g, imageOffsetMessage('x', 'square')],
+    ['an offset down on rows of hexes', /[`"](Image offset \(y\) [^`"]* 1\.732 [^`"]*)[`"]/g, imageOffsetMessage('y', 'hex-rows')],
+    ['an offset with no cell size', /[`"](An image offset [^`"]*)[`"]/g, IMAGE_OFFSET_ALONE_MESSAGE],
+    ['a picture whose size cannot be read', /[`"](The map's picture [^`"]*)[`"]/g, PICTURE_UNREADABLE_MESSAGE],
+  ];
+
+  it('is in the API document, the reference and the list of API changes', () => {
+    expect(documents.length).toBeGreaterThanOrEqual(3);
+  });
+
+  describe.each(documents)('%s', (rel) => {
+    const text = read(rel).replace(/\s+/g, ' ');
+
+    it.each(refusals)('quotes the refusal of %s as the server words it', (_what, pattern, message) => {
+      expect([...new Set([...text.matchAll(pattern)].map((m) => m[1]))]).toEqual([message]);
+    });
+
+    it('says the refusal of an offset down is the same with (y)', () => {
+      expect(imageOffsetMessage('y', 'square')).toBe(imageOffsetMessage('x', 'square').replace('(x)', '(y)'));
+      expect(text.includes(`\`${imageOffsetMessage('y', 'square')}\``) || /the same with [`"]\(y\)[`"]/.test(text)).toBe(true);
+    });
+
+    it('says the refusal of an offset across on columns of hexes is the one of an offset down on rows with (x)', () => {
+      expect(imageOffsetMessage('x', 'hex-columns')).toBe(imageOffsetMessage('y', 'hex-rows').replace('(y)', '(x)'));
+      expect(/`\(x\)` on `hex-columns`/.test(text)).toBe(true);
+    });
   });
 });
 

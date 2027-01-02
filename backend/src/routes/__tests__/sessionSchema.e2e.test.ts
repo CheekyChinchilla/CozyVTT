@@ -17,6 +17,7 @@
 
 import request from 'supertest';
 import type express from 'express';
+import type { SessionData } from 'express-session';
 import { Client } from 'pg';
 import { PrismaClient } from '@prisma/client';
 import { createPrismaClient } from '../../config/prismaClient';
@@ -102,4 +103,21 @@ it('sizes the session pool by connection_limit, as the app pool is sized', () =>
   const limit = Number(new URL(schema.url).searchParams.get('connection_limit'));
   expect(limit).toBeGreaterThan(0);
   expect(session.sessionPool.options.max).toBe(limit);
+});
+
+it('keeps no session of an account that is gone, whichever request of theirs writes it as it is answered', async () => {
+  const { prisma } = require('../../config/database') as typeof import('../../config/database');
+  const write = (sid: string, userId: string | undefined) => new Promise<void>((resolve, reject) => {
+    session.sessionConfig.store?.set(sid, { cookie: { originalMaxAge: 60_000 }, userId } as SessionData, (error?: unknown) => (error ? reject(error as Error) : resolve()));
+  });
+  const user = await db.user.create({ data: { email: 'going@test.cozyvtt.local', displayName: 'Going', passwordHash: 'x' } });
+  const kept = async () => (await client.query<{ sid: string }>(`SELECT sid FROM "${SCHEMA}".session WHERE sid LIKE 'going-%' ORDER BY sid`)).rows.map(({ sid }) => sid);
+
+  await write('going-1', user.id);
+  await write('going-2', undefined);
+  expect(await kept()).toEqual(['going-1', 'going-2']);
+  await prisma.user.delete({ where: { id: user.id } });
+  await write('going-1', user.id);
+  await write('going-3', user.id);
+  expect(await kept()).toEqual(['going-2']);
 });

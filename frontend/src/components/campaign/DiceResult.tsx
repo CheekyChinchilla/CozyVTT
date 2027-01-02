@@ -1,9 +1,10 @@
-import { Fragment, type ReactNode } from 'react';
+import { Fragment, memo, type ReactNode } from 'react';
 import { motion } from 'framer-motion';
 import { Dices, User, Target } from 'lucide-react';
 import type { DiceRolledEvent } from '@/types';
 import { onlyCounts, readBreakdown, successesWord, type DieMark, type ShownGroup } from '@/utils/storedRoll';
 import { cn } from '@/utils/cn';
+import { formatRollTime } from '@/utils/format';
 
 interface DiceResultProps {
   roll: DiceRolledEvent;
@@ -16,13 +17,18 @@ interface DiceResultProps {
   rollerIsGM?: boolean;
   /** Two lines, as the compact layout's log draws a roll; the full card otherwise. */
   dense?: boolean;
+  /**
+   * When it was made, as the log writes it at this draw. The log passes it, so
+   * that a roll already shown is drawn again as this changes and not otherwise.
+   */
+  when?: string;
 }
 
 /**
  * Display a single dice roll result with breakdown and animations
  */
-export default function DiceResult({ roll, isCurrentUser, rollerIsGM, dense = false }: DiceResultProps) {
-  const { userName, characterName, expression, result, breakdown, purpose, timestamp, secret } = roll;
+function DiceResult({ roll, isCurrentUser, rollerIsGM, dense = false, when }: DiceResultProps) {
+  const { userName, characterName, expression, result, breakdown, purpose, timestamp, secret, heardBySome } = roll;
 
   /**
    * A roll is about a character or a creature; the person who pressed the
@@ -98,27 +104,17 @@ export default function DiceResult({ roll, isCurrentUser, rollerIsGM, dense = fa
   };
 
   // A secret roll's mark. The wording differs because the cases mean
-  // different things: yours is hidden from the other players (from the
-  // players, when you are the GM, who has no GM to see it), and the one you
-  // are reading as GM is somebody else's.
-  const secretTitle = isCurrentUser
-    ? rollerIsGM ? 'Hidden from the players' : 'Hidden from the other players - your GM can still see it'
-    : 'A player rolled this secretly; you see it as GM';
+  // different things. One a GM made from a creature some players saw was shown
+  // to those, and any other of a GM's is hidden from the players, whichever GM
+  // reads it. A player's own is hidden from the other players. Somebody else's
+  // is read by a GM alone: a player's, or a former GM's, which nothing sent
+  // with it tells apart.
+  const others = isCurrentUser ? 'Hidden from the other players - your GM can still see it' : 'Rolled secretly; you see it as GM';
+  const ofGm = rollerIsGM ? 'Hidden from the players' : others;
+  const secretTitle = heardBySome ? 'Shown only to the players who could see this creature' : ofGm;
   const secretWhose = isCurrentUser ? '' : ' (GM view)';
 
-  // Format timestamp
-  const formatTimestamp = (ts: string) => {
-    const date = new Date(ts);
-    const now = new Date();
-    const diffMs = now.getTime() - date.getTime();
-    const diffSecs = Math.floor(diffMs / 1000);
-    const diffMins = Math.floor(diffSecs / 60);
-
-    if (diffSecs < 10) return 'just now';
-    if (diffSecs < 60) return `${diffSecs}s ago`;
-    if (diffMins < 60) return `${diffMins}m ago`;
-    return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-  };
+  const shownTime = when ?? formatRollTime(timestamp);
 
   /**
    * The compact layout's log, where a sheet half a phone's height should show
@@ -153,7 +149,7 @@ export default function DiceResult({ roll, isCurrentUser, rollerIsGM, dense = fa
                   whose it is already. */}
               <span className="min-w-0 max-w-full shrink-0 truncate text-ink-secondary">
                 <span className="font-medium text-ink">{subject}</span>
-                {attribution && <span className={isCurrentUser ? 'sr-only' : 'opacity-70'}> {attribution}</span>}
+                {attribution && <span className={isCurrentUser ? 'sr-only' : undefined}> {attribution}</span>}
               </span>
               {secret && (
                 <span className="shrink-0 rounded-sm bg-ink/10 px-1 text-ink-muted" title={secretTitle}>
@@ -174,10 +170,10 @@ export default function DiceResult({ roll, isCurrentUser, rollerIsGM, dense = fa
                 </span>
               )}
             </div>
-            <span className="shrink-0 pl-1 text-ink-muted">{formatTimestamp(timestamp)}</span>
+            <span className="shrink-0 pl-1 text-ink-muted">{shownTime}</span>
           </div>
           <div className="flex items-start gap-1.5">
-            <span className="shrink-0 font-mono text-ink/90">{expression}</span>
+            <span className="shrink-0 font-mono text-ink">{expression}</span>
             <span className="min-w-0 whitespace-normal wrap-break-word font-mono text-ink-secondary">{workingOf(formula, detail)}</span>
             {crits.map((crit) => (
               <span key={crit.said} className={`shrink-0 font-bold ${crit.ink}`}>
@@ -224,7 +220,7 @@ export default function DiceResult({ roll, isCurrentUser, rollerIsGM, dense = fa
               )}
             </span>
             {attribution && (
-              <span className="text-xs text-ink-secondary truncate opacity-70">
+              <span className="text-xs text-ink-secondary truncate">
                 {attribution}
               </span>
             )}
@@ -240,7 +236,7 @@ export default function DiceResult({ roll, isCurrentUser, rollerIsGM, dense = fa
         </div>
 
         <span className="text-xs text-ink-muted ml-2 shrink-0">
-          {formatTimestamp(timestamp)}
+          {shownTime}
         </span>
       </div>
 
@@ -248,7 +244,7 @@ export default function DiceResult({ roll, isCurrentUser, rollerIsGM, dense = fa
       <div className="flex items-center gap-3 mb-2">
         <div className="flex items-center gap-2">
           <Dices className="w-5 h-5 text-brand-ink" />
-          <span className="text-sm font-mono text-ink/90">
+          <span className="text-sm font-mono text-ink">
             {expression}
           </span>
         </div>
@@ -271,7 +267,7 @@ export default function DiceResult({ roll, isCurrentUser, rollerIsGM, dense = fa
           {/* Formula; a lone count's would only say the count again. */}
           {formula && !onlyCounts(breakdown) && (
             <div className="font-mono">
-              <span className="opacity-60">Formula: </span>
+              <span>Formula: </span>
               {formula}
             </div>
           )}
@@ -282,16 +278,16 @@ export default function DiceResult({ roll, isCurrentUser, rollerIsGM, dense = fa
               <div key={idx} className="flex items-center gap-1">
                 {roll.type === 'dice' && roll.notation && (
                   <div className="inline-flex flex-wrap items-center gap-1 bg-ink/5 px-2 py-1 rounded-sm">
-                    <span className="font-mono text-xs opacity-80">{roll.notation}:</span>
+                    <span className="font-mono text-xs">{roll.notation}:</span>
                     <div className="flex flex-wrap gap-1">
                       {/* A term that rolled no dice, as 0d6 does, says so. */}
                       {roll.results?.length === 0 && <span className="font-mono text-xs">no dice</span>}
                       {roll.results?.map((r, rIdx) => {
                         const mark = roll.marks[rIdx];
-                        // Only a d20 that adds up has a critical.
-                        // TODO(ui): a dropped 1 or 20 on a d20 keeps its fumble or critical colour under the strike-through; a dropped die should take neither.
-                        const isCrit20 = r === 20 && roll.sides === 20 && !roll.counting;
-                        const isCrit1 = r === 1 && roll.sides === 20 && !roll.counting;
+                        // Only a d20 that adds up has a critical, and not once dropped.
+                        const crits = roll.sides === 20 && !roll.counting && mark !== 'dropped';
+                        const isCrit20 = crits && r === 20;
+                        const isCrit1 = crits && r === 1;
 
                         return (
                           <span
@@ -299,11 +295,11 @@ export default function DiceResult({ roll, isCurrentUser, rollerIsGM, dense = fa
                             data-die
                             className={cn(
                               'font-mono text-xs px-1 rounded whitespace-nowrap',
-                              mark === 'dropped' && 'line-through opacity-40',
+                              mark === 'dropped' && 'line-through',
                               COUNTED.has(mark) && 'font-bold text-ink',
-                              mark === 'not counted' && 'text-ink-muted',
-                              isCrit20 && 'bg-success/15 text-success-ink font-bold',
-                              isCrit1 && 'bg-danger/15 text-danger-ink font-bold'
+                              (mark === 'dropped' || mark === 'not counted') && 'text-ink-muted',
+                              isCrit20 && 'bg-paper text-success-ink font-bold',
+                              isCrit1 && 'bg-paper text-danger-ink font-bold'
                             )}
                           >
                             {r}
@@ -314,10 +310,9 @@ export default function DiceResult({ roll, isCurrentUser, rollerIsGM, dense = fa
                     </div>
                     {roll.total !== undefined && (
                       roll.counting
-                        // The count is what the roll says, so it is drawn at full strength.
                         ? <span className="font-mono text-xs whitespace-nowrap">{successesText(roll.total)}</span>
                         : (
-                          <span className="font-mono text-xs opacity-60">
+                          <span className="font-mono text-xs">
                             = {roll.total}
                           </span>
                         )
@@ -327,7 +322,7 @@ export default function DiceResult({ roll, isCurrentUser, rollerIsGM, dense = fa
 
                 {roll.type === 'modifier' && roll.value !== undefined && (
                   <div data-modifier className="inline-flex items-center gap-1 bg-warm-amber/10 px-2 py-1 rounded-sm">
-                    <span className="font-mono text-xs opacity-80">
+                    <span className="font-mono text-xs">
                       {modifierText(roll.value, operators[idx])}
                     </span>
                   </div>
@@ -357,6 +352,8 @@ export default function DiceResult({ roll, isCurrentUser, rollerIsGM, dense = fa
     </motion.div>
   );
 }
+
+export default memo(DiceResult);
 
 /** A number in a roll's formula: a group of dice's total or a modifier. */
 const FORMULA_NUMBER = /^\d+$/;
@@ -421,9 +418,8 @@ function groupText(group: ShownGroup, signed: boolean): ReactNode {
   if (faces === undefined) return group.total === undefined ? null : `[${group.total}]`;
   // A term that rolled no dice, as 0d6 does, says so: "[0]" read as a die showing 0.
   if (faces.length === 0) return `[no dice${group.counting && group.total !== undefined ? ` ${successesText(group.total)}` : ''}]`;
-  // Only a d20 that adds up has a critical.
-  // TODO(ui): a dropped 1 or 20 keeps its fumble or critical colour under the strike-through; a dropped die should take neither.
-  const crits = group.sides === 20 && !group.counting;
+  // Only a d20 that adds up has a critical, and not once dropped.
+  const crits = (mark: DieMark) => group.sides === 20 && !group.counting && mark !== 'dropped';
   return (
     <>
       [
@@ -438,11 +434,11 @@ function groupText(group: ShownGroup, signed: boolean): ReactNode {
               <span
                 data-die
                 className={cn(
-                  mark === 'dropped' && 'line-through opacity-60',
+                  mark === 'dropped' && 'line-through',
                   COUNTED.has(mark) && 'font-bold text-ink',
-                  mark === 'not counted' && 'text-ink-muted',
-                  crits && face === 20 && 'font-bold text-success-ink',
-                  crits && face === 1 && 'font-bold text-danger-ink'
+                  (mark === 'dropped' || mark === 'not counted') && 'text-ink-muted',
+                  crits(mark) && face === 20 && 'font-bold text-success-ink',
+                  crits(mark) && face === 1 && 'font-bold text-danger-ink'
                 )}
               >
                 {face}

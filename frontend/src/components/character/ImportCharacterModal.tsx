@@ -5,18 +5,23 @@
  * with validation, preview, and name conflict handling.
  */
 
-import { useState, useCallback, useRef } from 'react';
+import { useState, useCallback, useEffect, useRef } from 'react';
 import { Upload, AlertCircle, CheckCircle, FileText } from 'lucide-react';
-import { fileNamesPackage, GAME_SYSTEMS_UNCHECKED, readJSONFile, validateImportedCharacter } from '@/utils/character-export';
+import { fileNamesPackage, GAME_SYSTEMS_UNCHECKED, NOT_A_CHARACTER, readJSONFile, validateImportedCharacter } from '@/utils/character-export';
 import { fetchGameSystemsNow } from '@/hooks/queries';
 import { queryClient } from '@/lib/queryClient';
+import ErrorLine from '@/components/common/ErrorLine';
 import GameSystemBadge from '@/components/common/GameSystemBadge';
 import type { SystemId } from '@/types';
 import { Button, Modal } from '@/components/ui';
-import { apiErrorMessage, errorMessage } from '@/utils/errors';
+import KeptWhileSignedOut from '@/components/common/KeptWhileSignedOut';
+import { messageFor } from '@/utils/errors';
+import { isFocusOnNothing } from '@/utils/focusLost';
+import { saidByNotice } from '@/utils/signedOut';
 import type { CharacterData } from '@/types';
 import { canNamePackage } from '@/constants/game-systems';
 import { packageRetiredEntries, packageSheetWithoutRetired } from '@/utils/rules/packageRetired';
+import { SHEET_NAME_MAX, TEMPLATE_DESCRIPTION_MAX } from '@/constants/sheetLimits';
 
 interface ImportCharacterModalProps {
   onClose: () => void;
@@ -70,6 +75,26 @@ export default function ImportCharacterModal({
   // Counts the files chosen, so a file still being read when another is
   // chosen (a slow check of the server's game systems) changes nothing.
   const readCount = useRef(0);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const loadedTitleRef = useRef<HTMLHeadingElement>(null);
+
+  // A read file takes the drop area away, and the focus with it where it was
+  // on Choose File. The heading of what came takes it, and a control the user
+  // has moved on to keeps it.
+  const loaded = previewData !== null;
+  useEffect(() => {
+    const title = loadedTitleRef.current;
+    const focused = document.activeElement;
+    if (loaded && title && (focused === null || focused.contains(title))) title.focus();
+  }, [loaded]);
+
+  // The notice of what was kept off the sheet takes the preview away, and
+  // Import with it. Close, the one control left, takes the focus Import had.
+  const closeRef = useRef<HTMLButtonElement>(null);
+  const told = keptOff !== null;
+  useEffect(() => {
+    if (told && isFocusOnNothing()) closeRef.current?.focus();
+  }, [told]);
 
   // Handle file selection
   const handleFileSelect = async (selectedFile: File) => {
@@ -102,7 +127,7 @@ export default function ImportCharacterModal({
       const validation = validateImportedCharacter(jsonData);
 
       if (!validation.valid) {
-        setError(validation.error || 'Invalid character data');
+        setError(validation.error || NOT_A_CHARACTER);
         return;
       }
 
@@ -121,7 +146,7 @@ export default function ImportCharacterModal({
         }
       }
     } catch (err: unknown) {
-      if (current()) setError(errorMessage(err) || 'Failed to read file');
+      if (current()) setError(messageFor(err) || 'Failed to read file. Choose it again, or another one.');
     } finally {
       if (current()) setIsLoading(false);
     }
@@ -182,10 +207,9 @@ export default function ImportCharacterModal({
       if (kept > 0) setKeptOff(kept);
       else onClose();
     } catch (err: unknown) {
+      if (saidByNotice(err)) return;
       setError(
-        apiErrorMessage(err) ||
-          errorMessage(err) ||
-          `Failed to import ${noun.toLowerCase()}`
+        messageFor(err) || `Failed to import ${noun.toLowerCase()}. Try again.`
       );
     } finally {
       setIsLoading(false);
@@ -215,8 +239,9 @@ export default function ImportCharacterModal({
             onDragOver={handleDragOver}
             onDragLeave={handleDragLeave}
             onDrop={handleDrop}
+            onClick={() => fileInputRef.current?.click()}
             className={`
-              border-2 border-dashed rounded-lg p-12 text-center transition-all
+              border-2 border-dashed rounded-lg p-12 text-center transition-all cursor-pointer
               ${isDragging ? 'border-moss-green bg-moss-green/10' : 'border-moss-green/30 hover:border-moss-green/50'}
             `}
           >
@@ -231,18 +256,17 @@ export default function ImportCharacterModal({
               Drag and drop a JSON file, or click to browse
             </p>
             <input
+              ref={fileInputRef}
               type="file"
               accept=".json,application/json"
               onChange={handleFileInputChange}
               className="hidden"
               id="character-file-input"
             />
-            <label
-              htmlFor="character-file-input"
-              className="btn-primary inline-block cursor-pointer"
-            >
+            {/* A press is a click, which the area around it answers. */}
+            <Button type="button" className="cursor-pointer">
               Choose File
-            </label>
+            </Button>
             <p className="text-xs text-ink-muted mt-4">
               Maximum file size: 5MB
             </p>
@@ -257,21 +281,22 @@ export default function ImportCharacterModal({
           </div>
         )}
 
+        <KeptWhileSignedOut typed={previewData !== null && keptOff === null} then={`then come back and press ${isTemplate ? 'Publish as Template' : 'Import Character'}.`} />
         {/* Error Display */}
         {error && (
-          <div className="bg-spirit-red/10 border border-spirit-red/30 rounded-lg p-4 flex items-start gap-3">
+          <ErrorLine className="bg-spirit-red/10 border border-spirit-red/30 rounded-lg p-4 flex items-start gap-3">
             <AlertCircle className="w-5 h-5 text-danger-ink shrink-0 mt-0.5" />
             <div>
               <h4 className="font-semibold text-danger-ink mb-1">Import Error</h4>
               <p className="text-sm text-ink">{error}</p>
             </div>
-          </div>
+          </ErrorLine>
         )}
 
-        {/* What the server kept off the sheet it imported */}
-        {keptOff !== null && (
-          <div className="space-y-4">
-            <div role="status" className="bg-moss-green/10 border border-moss-green/30 rounded-lg p-4 flex items-start gap-3">
+        {/* What the server kept off the sheet it imported. It stays in the page, so that a screen reader reads what comes into it. */}
+        <div role="status" className="empty:no-room">
+          {keptOff !== null && (
+            <div className="bg-moss-green/10 border border-moss-green/30 rounded-lg p-4 flex items-start gap-3">
               <CheckCircle className="w-5 h-5 text-brand-ink shrink-0 mt-0.5" />
               <div>
                 <h4 className="font-semibold text-brand-ink mb-1">{isTemplate ? 'Template published' : 'Character imported'}</h4>
@@ -280,9 +305,11 @@ export default function ImportCharacterModal({
                 </p>
               </div>
             </div>
-            <div className="flex justify-end">
-              <Button onClick={onClose}>Close</Button>
-            </div>
+          )}
+        </div>
+        {keptOff !== null && (
+          <div className="flex justify-end mt-4">
+            <Button ref={closeRef} onClick={onClose}>Close</Button>
           </div>
         )}
 
@@ -293,7 +320,7 @@ export default function ImportCharacterModal({
               <div className="flex items-start gap-3 mb-4">
                 <CheckCircle className="w-5 h-5 text-brand-ink shrink-0 mt-0.5" />
                 <div>
-                  <h4 className="font-semibold text-brand-ink mb-1">
+                  <h4 ref={loadedTitleRef} tabIndex={-1} className="font-semibold text-brand-ink mb-1">
                     {isTemplate ? 'Sheet Loaded Successfully' : 'Character Loaded Successfully'}
                   </h4>
                   <p className="text-sm text-ink">
@@ -348,9 +375,9 @@ export default function ImportCharacterModal({
                     type="text"
                     value={importName}
                     onChange={(e) => setImportName(e.target.value)}
-                    maxLength={200}
-                    className="w-full px-3 py-2 rounded-lg border border-moss-green/30 bg-paper text-ink
-                             focus:outline-hidden focus:ring-2 focus:ring-moss-green/50"
+                    maxLength={SHEET_NAME_MAX}
+                    className="w-full px-3 py-2 rounded-lg field-edge bg-paper text-ink
+                            "
                   />
                 </div>
 
@@ -365,10 +392,10 @@ export default function ImportCharacterModal({
                       value={importDescription}
                       onChange={(e) => setImportDescription(e.target.value)}
                       rows={2}
-                      maxLength={2000}
+                      maxLength={TEMPLATE_DESCRIPTION_MAX}
                       placeholder="What this template is for, and who it suits."
-                      className="w-full px-3 py-2 rounded-lg border border-moss-green/30 bg-paper text-ink
-                               focus:outline-hidden focus:ring-2 focus:ring-moss-green/50 resize-none"
+                      className="w-full px-3 py-2 rounded-lg field-edge bg-paper text-ink
+                               resize-none"
                     />
                   </div>
                 )}
@@ -410,7 +437,8 @@ export default function ImportCharacterModal({
               </Button>
               <Button
                 onClick={handleImport}
-                disabled={isLoading || !importName.trim()}
+                busy={isLoading}
+                disabled={!importName.trim()}
                 className="flex items-center gap-2"
               >
                 {isLoading ? (

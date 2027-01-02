@@ -8,7 +8,7 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
-import { useMapDrawings, type MapDrawingsSocket } from '../useMapDrawings';
+import { useMapDrawings, type MapDrawings, type MapDrawingsSocket } from '../useMapDrawings';
 import { useGameStore } from '@/stores/gameStore';
 import { DRAWING_LIMITS } from '@/constants/drawingLimits';
 import type { DoneAck } from '@/types';
@@ -277,6 +277,22 @@ describe('this page’s own erase and clears', () => {
     await settle();
     expect(fake.of('drawings:request').slice(-1)).toEqual([{ mapId: 'map-a' }]);
     expect(view.onRefused).toHaveBeenCalledWith('Too many clears');
+  });
+
+  it.each([
+    ['clear mine', 'PLAYER', (made: MapDrawings) => made.clearMine(), 1],
+    ['clear all', 'GM', (made: MapDrawings) => made.clearAll(), 3],
+    ['clear one member', 'GM', (made: MapDrawings) => made.clearMember('tom'), 1],
+  ])('puts back at once what a refused %s took', async (_what, role, clear, taken) => {
+    const fake = fakeSocket();
+    const view = mount(fake, { role });
+    fake.fire('drawings:state', { mapId: 'map-a', drawings: [drawing({ id: 'a', authorId: 'me' }), drawing({ id: 'b', authorId: 'tom' }), drawing({ id: 'c' })] });
+    fake.answers.done = async () => ({ ok: false, error: 'No' });
+
+    act(() => { clear(view.result.current); });
+    expect(ids()).toHaveLength(3 - taken);
+    await settle();
+    expect(ids()).toEqual(['a', 'b', 'c']);
   });
 
   it('clears one player’s drawings for everyone for the GM, at once, and asks for the list again if refused', async () => {

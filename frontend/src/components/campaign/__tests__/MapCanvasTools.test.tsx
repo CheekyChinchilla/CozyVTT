@@ -20,6 +20,7 @@ import { render, screen, fireEvent, act } from '@testing-library/react';
 import { TokenType, type CampaignMap, type Token } from '@/types';
 import type { LightSource, WallSegment } from '@/types/walls';
 import { mouse } from '@/test/pointer';
+import { recordDrawing, nextFrame, pictures } from '@/test/recordingCanvas';
 
 const h = vi.hoisted(() => {
   const listeners = new Set<() => void>();
@@ -267,6 +268,64 @@ describe('the wall draw tool', () => {
     ]);
   });
 
+  it('puts each point on the corner of a hex on a map of hexes, where Snap to grid is offered', () => {
+    h.set({ currentMap: mapWith({ gridType: 'hex-rows' }) });
+    render(<MapCanvas />);
+    wallTool('Wall draw mode');
+    expect(screen.getByRole('checkbox', { name: 'Snap wall points to grid' })).toBeChecked();
+
+    click(px(102, 98));
+    click(px(248, 252));
+
+    expect(sentOf('wall:add').map((p) => (p as { segment: WallSegment }).segment)).toEqual([
+      expect.objectContaining({ x1: 100, y1: 101, x2: 250, y2: 274 }),
+    ]);
+  });
+
+  describe('on a map with no grid', () => {
+    const grid = () => screen.queryByRole('checkbox', { name: 'Snap wall points to grid' });
+    const endpoint = () => screen.getByRole<HTMLInputElement>('checkbox', { name: 'Snap wall points to nearest existing endpoint' });
+    const added = () => sentOf('wall:add').map((p) => (p as { segment: WallSegment }).segment);
+    beforeEach(() => { h.set({ currentMap: mapWith({ gridType: 'none' }) }); });
+
+    it('puts each point exactly where it is clicked, and does not offer Snap to grid', () => {
+      render(<MapCanvas />);
+      wallTool('Wall draw mode');
+      expect(grid()).toBeNull();
+      expect(screen.getByRole('button', { name: 'Brush wall mode' }).title).not.toMatch(/snap/i);
+
+      click(px(102, 298));
+      click(px(248, 252));
+
+      expect(added()).toEqual([expect.objectContaining({ x1: 102, y1: 298, x2: 248, y2: 252 })]);
+    });
+
+    it('offers Snap to endpoint from the start, which puts a point on the end of the wall beside it', () => {
+      render(<MapCanvas />);
+      wallTool('Wall draw mode');
+      expect(endpoint()).toBeEnabled();
+      expect(endpoint().checked).toBe(false);
+      fireEvent.click(endpoint());
+
+      click(px(205, 107));
+      click(px(248, 252));
+
+      expect(added()).toEqual([expect.objectContaining({ x1: 200, y1: 100, x2: 248, y2: 252 })]);
+    });
+
+    it('leaves Snap to grid as it was for the next map of squares, and Snap to endpoint off while it is on', () => {
+      render(<MapCanvas />);
+      wallTool('Wall draw mode');
+      fireEvent.click(endpoint());
+
+      act(() => { h.set({ currentMap: mapWith({ gridType: 'square', id: 'map-b' }) }); });
+      if (!grid()) fireEvent.click(screen.getByText('Walls'));
+      expect((grid() as HTMLInputElement).checked).toBe(true);
+      expect(endpoint()).toBeDisabled();
+      expect(endpoint().checked).toBe(false);
+    });
+  });
+
   it('ends the line on a double-click, so the next click starts a new one', () => {
     render(<MapCanvas />);
     wallTool('Wall draw mode');
@@ -391,11 +450,11 @@ describe('the wall draw tool', () => {
     click(px(100, 100));
     click(px(150, 100));
 
-    expect(sentOf('wall:remove')).toEqual([expect.objectContaining({ mapId: 'map-a', segmentId: 'a1' })]);
-    expect(sentOf('wall:add').map((p) => (p as { segment: WallSegment }).segment)).toEqual([
+    expect(sentOf('wall:split')).toEqual([expect.objectContaining({ mapId: 'map-a', segmentId: 'a1', segments: [
       expect.objectContaining({ x1: 100, y1: 100, x2: 150, y2: 100, type: 'door-closed' }),
       expect.objectContaining({ x1: 150, y1: 100, x2: 200, y2: 100, type: 'wall' }),
-    ]);
+    ] })]);
+    expect([...sentOf('wall:remove'), ...sentOf('wall:add')]).toEqual([]);
   });
 });
 
@@ -512,11 +571,11 @@ describe('the split tool', () => {
 
     click(px(140, 103));
 
-    expect(sentOf('wall:remove')).toEqual([expect.objectContaining({ segmentId: 'a1' })]);
-    expect(sentOf('wall:add').map((p) => (p as { segment: WallSegment }).segment)).toEqual([
+    expect(sentOf('wall:split')).toEqual([expect.objectContaining({ mapId: 'map-a', segmentId: 'a1', segments: [
       expect.objectContaining({ x1: 100, y1: 100, x2: 140, y2: 100, type: 'wall' }),
       expect.objectContaining({ x1: 140, y1: 100, x2: 200, y2: 100, type: 'wall' }),
-    ]);
+    ] })]);
+    expect([...sentOf('wall:remove'), ...sentOf('wall:add')]).toEqual([]);
   });
 
   it('does not cut within 10 pixels of an end', () => {
@@ -525,7 +584,7 @@ describe('the split tool', () => {
 
     click(px(195, 100));
 
-    expect(sentOf('wall:remove')).toEqual([]);
+    expect(sentOf('wall:split')).toEqual([]);
   });
 });
 
@@ -558,6 +617,52 @@ describe('the brush tool', () => {
     drag(px(100, 300), px(150, 300), px(200, 300), px(250, 300), px(300, 300));
 
     expect(lastWalls().slice(2)).toEqual([{ x1: 100, y1: 300, x2: 300, y2: 300, type: 'wall' }]);
+  });
+
+  // A line of hexes zigzags by 0.289 of a cell, which straightened as a stroke on squares is would be cut through.
+  it('keeps to the sides of the hexes on a map of hexes', () => {
+    h.set({ currentMap: mapWith({ gridType: 'hex-rows' }) });
+    render(<MapCanvas />);
+    wallTool('Brush wall mode');
+
+    drag(px(25, 90), px(50, 98), px(75, 90), px(100, 98), px(125, 90), px(150, 98));
+
+    expect(lastWalls().slice(2)).toEqual([
+      { x1: 25, y1: 87, x2: 50, y2: 101, type: 'wall' },
+      { x1: 50, y1: 101, x2: 75, y2: 87, type: 'wall' },
+      { x1: 75, y1: 87, x2: 100, y2: 101, type: 'wall' },
+      { x1: 100, y1: 101, x2: 125, y2: 87, type: 'wall' },
+      { x1: 125, y1: 87, x2: 150, y2: 101, type: 'wall' },
+    ]);
+  });
+
+  // In whole pixels this line of the smallest hexes zigzags by 2 pixels, where the hexes' own corners do by 2.9.
+  it('keeps to the sides of the smallest hexes too', () => {
+    h.set({ currentMap: mapWith({ gridType: 'hex-rows', gridSize: 10 }) });
+    render(<MapCanvas />);
+    wallTool('Brush wall mode');
+
+    drag(px(5, 87), px(10, 89), px(15, 87), px(20, 89));
+
+    expect(lastWalls().slice(2)).toEqual([
+      { x1: 5, y1: 87, x2: 10, y2: 89, type: 'wall' },
+      { x1: 10, y1: 89, x2: 15, y2: 87, type: 'wall' },
+      { x1: 15, y1: 87, x2: 20, y2: 89, type: 'wall' },
+    ]);
+  });
+
+  it('keeps to them where the hexes are in columns', () => {
+    h.set({ currentMap: mapWith({ gridType: 'hex-columns', gridSize: 10 }) });
+    render(<MapCanvas />);
+    wallTool('Brush wall mode');
+
+    drag(px(87, 5), px(89, 10), px(87, 15), px(89, 20));
+
+    expect(lastWalls().slice(2)).toEqual([
+      { x1: 87, y1: 5, x2: 89, y2: 10, type: 'wall' },
+      { x1: 89, y1: 10, x2: 87, y2: 15, type: 'wall' },
+      { x1: 87, y1: 15, x2: 89, y2: 20, type: 'wall' },
+    ]);
   });
 });
 
@@ -604,6 +709,23 @@ describe('the wall select tool', () => {
     press('ArrowDown');
 
     expect(lastWalls()).toEqual([{ ...WALL_A, y1: 101, y2: 101 }, { ...WALL_B, y1: 101, y2: 101 }]);
+  });
+
+  /** Zoomed out, every point of a short wall is within reach of its ends. */
+  it.each([
+    ['Shift', () => undefined, { shiftKey: true }],
+    ['Add to selection', () => { fireEvent.click(screen.getByLabelText('Add to selection')); }, {}],
+  ])('adds the nearest of two short walls with %s, and keeps what was selected', (_way, turnOn, extra) => {
+    h.set({ currentMap: mapWith({ wallSegments: [WALL_A, seg('s2', 300, 108, 312, 108), seg('s1', 300, 100, 312, 100)] }) });
+    render(<MapCanvas />);
+    wallTool('Wall select mode');
+
+    click(px(150, 100));
+    turnOn();
+    click(px(306, 101), extra);
+    press('ArrowDown');
+
+    expect(lastWalls()).toMatchObject([{ y1: 101, y2: 101 }, { y1: 108, y2: 108 }, { x1: 300, y1: 101, y2: 101 }]);
   });
 
   it('drops the selection on the first Escape and keeps the tool', () => {
@@ -864,6 +986,7 @@ describe('the fog box tools', () => {
     expect(sentOf('fog:operation')).toEqual([{
       mapId: 'map-a',
       operation: { op: 'reveal', cells: expect.arrayContaining([21, 22, 23, 41, 42, 43]) },
+      width: 20, height: 20, imageCellSize: null, imageOffsetX: 0, imageOffsetY: 0,
     }]);
     expect((sentOf('fog:operation')[0] as { operation: { cells: number[] } }).operation.cells).toHaveLength(6);
   });
@@ -873,7 +996,75 @@ describe('the fog box tools', () => {
 
     drag(px(60, 60), px(70, 70));
 
-    expect(sentOf('fog:operation')).toEqual([{ mapId: 'map-a', operation: { op: 'hide', cells: [21] } }]);
+    expect(sentOf('fog:operation')).toEqual([{ mapId: 'map-a', operation: { op: 'hide', cells: [21] }, width: 20, height: 20, imageCellSize: null, imageOffsetX: 0, imageOffsetY: 0 }]);
+  });
+
+  // The server drops an operation of a map that has changed since, so each says which it is of.
+  it('says how the map lies on its picture, from its buttons too', () => {
+    h.set({ currentMap: mapWith({ fogEnabled: true, imageCellSize: 70.4, imageOffsetX: 26, imageOffsetY: 0 }) });
+    render(<MapCanvas />);
+    fire('fog:updated', { mapId: 'map-a', fogState });
+    fireEvent.click(screen.getByText('Fog of War'));
+    const lying = { width: 20, height: 20, imageCellSize: 70.4, imageOffsetX: 26, imageOffsetY: 0 };
+    for (const name of ['Reveal entire map', 'Hide entire map']) {
+      fireEvent.click(screen.getByRole('button', { name }));
+      fireEvent.click(screen.getByRole('button', { name }));
+    }
+    expect(sentOf('fog:operation')).toEqual([
+      { mapId: 'map-a', operation: { op: 'reveal_all' }, ...lying },
+      { mapId: 'map-a', operation: { op: 'hide_all' }, ...lying },
+    ]);
+  });
+
+  // An operation the server dropped shows here as if it had been taken.
+  it('asks for the fog again when the map lies another way on its picture', () => {
+    h.set({ currentMap: mapWith({ fogEnabled: true }) });
+    const { rerender } = render(<MapCanvas />);
+    const before = sentOf('fog:request_state').length;
+    expect(before).toBeGreaterThan(0);
+    h.set({ currentMap: mapWith({ fogEnabled: true, imageCellSize: 70.4, imageOffsetX: 26, imageOffsetY: 0 }) });
+    rerender(<MapCanvas />);
+    expect(sentOf('fog:request_state')).toHaveLength(before + 1);
+  });
+
+  // A player's page is sent the fog by the server whenever it starts again,
+  // and changes none of it, so it has nothing to ask about.
+  it("does not ask for the fog again on a player's page when the map lies another way", () => {
+    h.set({ userRole: 'PLAYER', currentMap: mapWith({ fogEnabled: true }) });
+    render(<MapCanvas />);
+    expect(sentOf('fog:request_state')).toHaveLength(1);
+    fire('map.changed', { mapId: 'map-a', mapData: mapWith({ fogEnabled: true, imageCellSize: 70.4, imageOffsetX: 26, imageOffsetY: 0 }), spiritVisible: false });
+    fire('map.changed', { mapId: 'map-a', mapData: mapWith({ fogEnabled: true, width: 24 }), spiritVisible: false });
+    expect(h.state.currentMap).toMatchObject({ width: 24 });
+    expect(sentOf('fog:request_state')).toHaveLength(1);
+  });
+
+  describe('a box of a map the page had not heard was changed', () => {
+    const drawing = recordDrawing();
+    /** How many squares the GM's fog covered in the last frame it was drawn. */
+    const covered = async () => {
+      for (const canvas of drawing.recorded.keys()) drawing.take(canvas);
+      h.set({});
+      await nextFrame();
+      return [...drawing.recorded.keys()].flatMap((canvas) => drawing.take(canvas)).filter((call) => call.method === 'rect').length;
+    };
+
+    // The server answers it with the fog and the map as they are, and does not apply it.
+    it("leaves the GM's screen, and the next one is of the map as it is", async () => {
+      fogTool('Fog reveal box');
+      pictures.find((picture) => picture.src === '/api/assets/maps/x')?.load();
+      expect(await covered()).toBe(400);
+      drag(px(60, 60), px(120, 90), px(160, 110));
+      // Shown at once, before any answer.
+      expect(await covered()).toBe(400 - 6);
+
+      const now = { fogEnabled: true, imageCellSize: 70.4, imageOffsetX: 26, imageOffsetY: 0 };
+      fire('fog:updated', { mapId: 'map-a', fogState });
+      fire('map.changed', { mapId: 'map-a', mapData: mapWith(now), spiritVisible: true });
+      expect(await covered()).toBe(400);
+      drag(px(60, 60), px(120, 90), px(160, 110));
+      expect(lastOf('fog:operation')).toMatchObject({ operation: { op: 'reveal' }, imageCellSize: 70.4, imageOffsetX: 26 });
+    });
   });
 
   // The right button pans under the wall and light tools; under a fog box tool
@@ -1163,6 +1354,18 @@ describe('Preview Player View', () => {
     expect(screen.getByRole('button', { name: 'Preview Player View' })).toBeInTheDocument();
   });
 
+  // The ink with paper words on it was a pale slab over the map in a dark theme.
+  it('is in the colours of the panels around the map, solid over any map', () => {
+    h.set({ currentMap: mapWith({ fogEnabled: true }) });
+    render(<MapCanvas />);
+    show(token('tok-goblin', 'Goblin', 0, 19));
+
+    expect(previewButton()).toHaveClass('bg-surface', 'text-ink', 'border-ink-secondary');
+    fireEvent.click(previewButton()!);
+    expect(previewButton()).toHaveClass('bg-surface', 'text-info-ink', 'border-info-ink');
+    expect(screen.getByLabelText('Player or token to preview as')).toHaveClass('bg-surface', 'text-ink', 'field-edge');
+  });
+
   it('can still be ended after fog and lighting are both turned off', () => {
     h.set({ currentMap: mapWith({ fogEnabled: true }) });
     render(<MapCanvas />);
@@ -1208,6 +1411,60 @@ describe('Preview Player View', () => {
   });
 });
 
+// Its ring, bar and badges reached out from under the picture. The GM who looks
+// at the map as a player does must not see more than that player.
+describe('a creature under a Full Art picture', () => {
+  const drawing = recordDrawing();
+  /** Of 3 squares by 3, its middle under the dragon and its last column beside it. */
+  const lurker = () => token('tok-lurker', 'Lurker', 10, 9, { size: { width: 3, height: 3 }, conditions: ['POISONED'] });
+  const dragon = () => token('tok-dragon', 'Dragon', 9, 9, { size: { width: 3, height: 3 }, displayMode: 'full-art', imageUrl: '/dragon.png' });
+  const hero = () => token('tok-hero', 'Hero', 5, 10, { type: TokenType.PLAYER, controlledBy: 'me' });
+  const letters = async () => {
+    for (const canvas of drawing.recorded.keys()) drawing.take(canvas);
+    show(hero(), lurker(), dragon());
+    await nextFrame();
+    return [...drawing.recorded.keys()].flatMap((canvas) => drawing.take(canvas)).filter((call) => call.method === 'fillText').map((call) => call.args[0]);
+  };
+  /** Whether the details of the creature come up with the pointer on the column beside the picture. */
+  const named = () => {
+    move(square(12, 10), 0);
+    return screen.queryByText('Lurker', { selector: 'span' }) !== null;
+  };
+  const open = (userRole: string) => {
+    h.set({ userRole, currentMap: mapWith({ wallSegments: [], lightingEnabled: true }) });
+    render(<MapCanvas />);
+    pictures.find((picture) => picture.src === '/api/assets/maps/x')?.load();
+    show(hero(), lurker(), dragon());
+    pictures.find((picture) => picture.src === '/dragon.png')?.load();
+  };
+
+  it.each([['PLAYER'], ['SPECTATOR']])('is not drawn or named for a %s', async (role) => {
+    open(role);
+    const drawn = await letters();
+    expect(drawn).toContain('H');
+    expect(drawn).not.toContain('L');
+    expect(drawn).not.toContain('PO');
+    expect(named()).toBe(false);
+  });
+
+  it('is drawn and named for the GM, and not while the GM previews a player\'s view', async () => {
+    open('GM');
+    expect(await letters()).toEqual(expect.arrayContaining(['H', 'L', 'PO']));
+    expect(named()).toBe(true);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Preview Player View' }));
+    const previewed = await letters();
+    expect(previewed).toContain('H');
+    expect(previewed).not.toContain('L');
+    expect(previewed).not.toContain('PO');
+    expect(named()).toBe(false);
+
+    // Seen as the creature itself, which knows where it is.
+    fireEvent.change(screen.getByLabelText('Player or token to preview as'), { target: { value: 'token:tok-lurker' } });
+    expect(await letters()).toEqual(expect.arrayContaining(['L', 'PO']));
+  });
+});
+
 describe("the token menu's Hide, Obscure and Spirit Realm actions", () => {
   const refused = (message?: string) => Object.assign(new Error('refused'), { response: { status: 409, data: message ? { message } : {} } });
 
@@ -1235,7 +1492,7 @@ describe("the token menu's Hide, Obscure and Spirit Realm actions", () => {
     fireEvent.contextMenu(surface(), square(0, 19));
     fireEvent.click(screen.getByText('Hide from Players'));
 
-    expect(await screen.findByText('Could not hide the token from players')).toBeInTheDocument();
+    expect(await screen.findByText('Could not hide the token from players. Try again.')).toBeInTheDocument();
   });
 });
 
@@ -1261,7 +1518,7 @@ describe('a character dropped from the roster', () => {
 
     drop();
 
-    expect(await screen.findByText('Could not place Aria on the map')).toBeInTheDocument();
+    expect(await screen.findByText('Could not place Aria on the map. Try again.')).toBeInTheDocument();
   });
 });
 

@@ -25,7 +25,10 @@ function proxyTimeoutMs(location: string): number {
 
 const client = (api as unknown as { client: AxiosInstance }).client;
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.useRealTimers();
+});
 
 describe('the backup requests', () => {
   // A restore uploads the backup first. The browser's timeout covers the
@@ -96,6 +99,32 @@ describe('a game system package\'s update and restore, and their previews', () =
   });
 });
 
+describe('the requests that may wait for what someone else is changing for longer than the page\'s 30 seconds', () => {
+  // The server gives up on its own, and says that nothing was changed, before
+  // the proxy's time is over. Cut off after 30 seconds, the page said that it
+  // had failed and the server could still make it.
+  it.each([
+    ['the save of a document', 'put', () => api.updateDocumentContent('doc-1', 'The bridge is out.')],
+    ['the deletion of a campaign', 'delete', () => api.deleteCampaign('campaign-1')],
+    ['the deletion of a campaign with files', 'delete', () => api.deleteCampaign('campaign-1', ['asset-1'])],
+    ['the deletion of one\'s own account', 'delete', () => api.deleteAccount('a password')],
+    ['the deletion of an account', 'delete', () => api.deleteUser('user-1')],
+  ] as const)('leaves %s to the proxy', async (_name, method, call) => {
+    const put = vi.spyOn(client, 'put').mockResolvedValue({ data: {} });
+    const remove = vi.spyOn(client, 'delete').mockResolvedValue({ data: {} });
+    await call();
+    const config = method === 'put' ? put.mock.calls[0][2] : remove.mock.calls[0][1];
+    expect(config?.timeout).toBe(0);
+  });
+
+  it('sends the files to delete with a campaign as before', async () => {
+    const remove = vi.spyOn(client, 'delete').mockResolvedValue({ data: {} });
+    await api.deleteCampaign('campaign-1', ['asset-1']);
+    await api.deleteCampaign('campaign-1');
+    expect(remove.mock.calls.map(([, config]) => (config?.data as unknown) ?? null)).toEqual([{ deleteFiles: ['asset-1'] }, null]);
+  });
+});
+
 describe('the asset upload', () => {
   // Map pictures, PDFs, token art, avatars and sheet portraits all go through
   // it, up to 50 MB. The shared 30 seconds counted the upload itself, so a
@@ -121,5 +150,75 @@ describe('the download of a left campaign\'s notes', () => {
     await api.getLeftCampaignNotes('campaign-1');
     expect(get.mock.calls[0][0]).toBe('/api/campaigns/left/campaign-1/notes');
     expect(get.mock.calls[0][1]?.timeout).toBe(0);
+  });
+});
+
+describe('the import of the 5E SRD creatures', () => {
+  // It fetches page after page from another site, with 15 seconds for each,
+  // and may then wait a minute for the database, so it can go on after the
+  // page, or a proxy, has given up on its answer.
+  const DONE = { message: 'SRD creatures imported', fetched: 3, created: 3, updated: 0, skipped: 0, alreadyExisted: 0, rejected: 0 };
+  /** What a proxy answers for a server that has not. */
+  const cutOff = Object.assign(new Error('Request failed with status code 504'), { response: { status: 504, data: '<html>504 Gateway Time-out</html>' } });
+  const statusOf = (now: object) => ({ data: { srdCount: 0, customCount: 0, canSeed: true, seedInProgress: false, lastSeed: null, ...now } });
+
+  it('is left to the proxy', async () => {
+    const post = vi.spyOn(client, 'post').mockResolvedValue({ data: DONE });
+    expect(await api.seedSrdCreatures('campaign-1')).toEqual(DONE);
+    expect(post.mock.calls[0][2]?.timeout).toBe(0);
+  });
+
+  it('is waited for where the proxy gave up on it, and ends as it ended', async () => {
+    vi.useFakeTimers();
+    vi.spyOn(client, 'post').mockRejectedValue(cutOff);
+    const get = vi.spyOn(client, 'get')
+      .mockResolvedValueOnce(statusOf({ seedInProgress: true }))
+      .mockRejectedValueOnce(new Error('Network Error'))
+      .mockResolvedValueOnce(statusOf({ seedInProgress: true }))
+      .mockResolvedValueOnce(statusOf({ lastSeed: { ok: true, endedMsAgo: 900, ...DONE } }));
+
+    const ended = api.seedSrdCreatures('campaign-1');
+    await vi.advanceTimersByTimeAsync(60_000);
+
+    expect(await ended).toMatchObject(DONE);
+    expect(get).toHaveBeenCalledTimes(4);
+  });
+
+  it('fails with the server\'s reason where it failed after that', async () => {
+    vi.useFakeTimers();
+    vi.spyOn(client, 'post').mockRejectedValue(cutOff);
+    vi.spyOn(client, 'get').mockResolvedValue(statusOf({ lastSeed: { ok: false, endedMsAgo: 900, message: 'api.open5e.com did not answer within 15 seconds.' } }));
+
+    const ended = expect(api.seedSrdCreatures('campaign-1')).rejects.toMatchObject({ response: { data: { message: 'api.open5e.com did not answer within 15 seconds.' } } });
+    await vi.advanceTimersByTimeAsync(60_000);
+    await ended;
+  });
+
+  it('is not taken to have ended as an earlier one did, or to go on where nothing runs', async () => {
+    vi.useFakeTimers();
+    vi.spyOn(client, 'post').mockRejectedValue(cutOff);
+    vi.spyOn(client, 'get').mockResolvedValue(statusOf({ lastSeed: { ok: true, endedMsAgo: 3_600_000, ...DONE } }));
+
+    const ended = expect(api.seedSrdCreatures('campaign-1')).rejects.toBe(cutOff);
+    await vi.advanceTimersByTimeAsync(60_000);
+    await ended;
+  });
+
+  it('is asked for no longer where the server cannot be reached', async () => {
+    vi.useFakeTimers();
+    vi.spyOn(client, 'post').mockRejectedValue(cutOff);
+    vi.spyOn(client, 'get').mockRejectedValue(new Error('Network Error'));
+
+    const ended = expect(api.seedSrdCreatures('campaign-1')).rejects.toBe(cutOff);
+    await vi.advanceTimersByTimeAsync(120_000);
+    await ended;
+  });
+
+  it('fails at once where the server itself refused it', async () => {
+    const refused = Object.assign(new Error('409'), { response: { status: 409, data: { message: 'The SRD creatures are already being imported. Please wait.' } } });
+    vi.spyOn(client, 'post').mockRejectedValue(refused);
+    const get = vi.spyOn(client, 'get');
+    await expect(api.seedSrdCreatures('campaign-1')).rejects.toBe(refused);
+    expect(get).not.toHaveBeenCalled();
   });
 });

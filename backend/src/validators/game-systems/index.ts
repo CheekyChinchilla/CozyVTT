@@ -3,7 +3,9 @@
  * Exports validation schemas and helper functions
  */
 
+import '../issueWords';
 import { z } from 'zod';
+import { SHEET_ISSUES_LISTED_MAX } from './sheetLimits';
 import { type SupportedGameSystem } from '../../game-systems';
 import { NO_SYSTEM, systemEntry, type SystemSheet } from '../../game-systems/registry';
 import { withUnionChecks } from './unionIssues';
@@ -134,9 +136,13 @@ export interface SheetIssue {
   code: string;
 }
 
-/** The problems a refused sheet has, each with the dotted path of its field. */
+/**
+ * The problems a refused sheet has, each with the dotted path of its field:
+ * the first SHEET_ISSUES_LISTED_MAX of them, so an answer has so many entries
+ * at most however much is wrong with the sheet.
+ */
 export function sheetIssues(errors: z.ZodError): SheetIssue[] {
-  return errors.issues.map((issue) => ({
+  return errors.issues.slice(0, SHEET_ISSUES_LISTED_MAX).map((issue) => ({
     path: issue.path.map(String).join('.'),
     message: issue.message,
     code: issue.code,

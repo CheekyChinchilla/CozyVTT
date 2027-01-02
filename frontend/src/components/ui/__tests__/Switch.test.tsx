@@ -8,6 +8,9 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import Switch from '../Switch';
+import { PRESET_THEMES, pageEnd } from '@/themes';
+import { AA_LARGE, contrastRatioChannels } from '@/utils/color';
+import { colourNamed } from '@/test/classColours';
 
 function Labelled({ checked, onChange, disabled }: { checked: boolean; onChange: (next: boolean) => void; disabled?: boolean }) {
   return (
@@ -54,5 +57,23 @@ describe('Switch', () => {
     fireEvent.click(screen.getByRole('switch'));
 
     expect(onChange).not.toHaveBeenCalled();
+  });
+
+  // Off, its track was a third of the grey: 1.6:1 with the page, and a white
+  // knob on it no more. The knob's place is what says on from off.
+  it.each(PRESET_THEMES.map(({ name, colors }) => [name, colors] as const))('shows its knob on its track, and its track when off, in %s', (_name, theme) => {
+    const fill = (element: Element | null) => {
+      const name = [...(element?.classList ?? [])].find((part) => part.startsWith('bg-'));
+      return colourNamed(name?.slice('bg-'.length) ?? '', theme);
+    };
+    const { rerender } = render(<Labelled checked onChange={() => undefined} />);
+    const track = screen.getByRole('switch');
+    expect(contrastRatioChannels(fill(track.firstElementChild), fill(track))).toBeGreaterThanOrEqual(AA_LARGE);
+
+    rerender(<Labelled checked={false} onChange={() => undefined} />);
+    expect(contrastRatioChannels(fill(track.firstElementChild), fill(track))).toBeGreaterThanOrEqual(AA_LARGE);
+    for (const ground of [theme.bgBase, theme.bgSurface, theme.paper, pageEnd(theme)]) {
+      expect(contrastRatioChannels(fill(track), ground)).toBeGreaterThanOrEqual(AA_LARGE);
+    }
   });
 });

@@ -60,7 +60,9 @@ describe('a sheet that cannot be drawn', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     render(<CharacterSheetViewerModal character={broken} campaignId="camp-1" membership={membership} onClose={() => {}} />);
 
-    expect(screen.getByText('Error Loading Character Sheet')).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent('Error Loading Character Sheet');
+    // The error's own words are for the log.
+    expect(screen.getByRole('alert')).not.toHaveTextContent('This sheet cannot be drawn');
     expect(screen.getByRole('dialog', { name: 'Shadow Assassin' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Close dialog' })).toBeInTheDocument();
   });

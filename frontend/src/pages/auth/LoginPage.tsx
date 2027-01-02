@@ -10,6 +10,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { isValidEmail } from '@/utils/validation';
 import { api } from '@/services/api';
 import Button from '@/components/ui/Button';
+import ErrorLine from '@/components/common/ErrorLine';
 import { AboutButton } from '@/components/common/AboutDialog';
 import { apiErrorMessage, apiErrorStatus, apiErrorText } from '@/utils/errors';
 import { readSignInNotice, forgetSignInNotice } from '@/services/signInNotice';
@@ -163,9 +164,9 @@ export default function LoginPage() {
 
         {/* Error Alert */}
         {error && (
-          <div role="alert" className="bg-spirit-red/10 border border-spirit-red/30 rounded-lg p-4">
+          <ErrorLine className="bg-spirit-red/10 border border-spirit-red/30 rounded-lg p-4">
             <p className="text-sm text-danger-ink font-medium">{error}</p>
-          </div>
+          </ErrorLine>
         )}
 
         {/* Login Form */}
@@ -179,6 +180,7 @@ export default function LoginPage() {
               Email
             </label>
             <input
+              // No shared limit: it finds an account, and is not kept.
               id="email"
               type="email"
               autoComplete="email"
@@ -187,9 +189,7 @@ export default function LoginPage() {
                 setEmail(e.target.value);
                 setFieldErrors((prev) => ({ ...prev, email: undefined }));
               }}
-              className={`input-cozy w-full ${
-                fieldErrors.email ? 'border-spirit-red focus:ring-spirit-red' : ''
-              }`}
+              className="input-cozy w-full"
               placeholder="your@email.com"
               disabled={loading}
               aria-required="true"
@@ -218,9 +218,7 @@ export default function LoginPage() {
                 setPassword(e.target.value);
                 setFieldErrors((prev) => ({ ...prev, password: undefined }));
               }}
-              className={`input-cozy w-full ${
-                fieldErrors.password ? 'border-spirit-red focus:ring-spirit-red' : ''
-              }`}
+              className="input-cozy w-full"
               placeholder="Enter your password"
               disabled={loading}
               aria-required="true"
@@ -240,7 +238,7 @@ export default function LoginPage() {
                 type="checkbox"
                 checked={rememberMe}
                 onChange={(e) => setRememberMe(e.target.checked)}
-                className="h-4 w-4 text-accent-ink focus:ring-warm-amber border-warm-gray/30 rounded-sm"
+                className="h-4 w-4 text-accent-ink border-warm-gray/30 rounded-sm"
                 disabled={loading}
               />
               <label
@@ -253,7 +251,7 @@ export default function LoginPage() {
 
             <Link
               to="/auth/forgot-password"
-              className="text-sm text-brand-ink hover:text-brand-ink/80 transition-colors"
+              className="text-sm text-brand-ink hover:text-ink transition-colors"
             >
               Forgot password?
             </Link>
@@ -262,7 +260,7 @@ export default function LoginPage() {
           {/* Submit Button */}
           <Button
             type="submit"
-            disabled={loading}
+            busy={loading}
             className="w-full"
           >
             {loading ? (
@@ -311,7 +309,7 @@ export default function LoginPage() {
               Don't have an account?{' '}
               <Link
                 to="/auth/register"
-                className="text-brand-ink hover:text-brand-ink/80 font-medium transition-colors"
+                className="text-brand-ink hover:text-ink font-medium transition-colors"
               >
                 Create one
               </Link>

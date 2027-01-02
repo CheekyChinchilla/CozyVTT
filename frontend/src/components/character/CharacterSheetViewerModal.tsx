@@ -13,7 +13,7 @@ import { useTableRoll } from '@/hooks/useTableRoll';
 import { useRollFeedback } from '@/hooks/useRollFeedback';
 import { canEditCharacter, canEditCharacterIn, canRollAsCharacter } from '@/services/permissions';
 import { api } from '@/services/api';
-import type { Campaign, Character, CampaignMembership, GameSystemChangedBroadcast } from '@/types';
+import type { Character, CampaignMembership, GameSystemChangedBroadcast, ListedCampaign } from '@/types';
 import { gameSystemName, isBuiltInOrNoSystem } from '@/constants/game-systems';
 import { systemEntry } from '@/game-systems/registry';
 import { useInstalledSystems } from '@/hooks/useInstalledSystems';
@@ -24,7 +24,7 @@ import { InstalledSystemSheet } from '../character-sheets/InstalledSystemSheet';
 import { CharacterSheetErrorBoundary } from '../character-sheets/ErrorBoundary';
 import { RollModeControl } from '../character-sheets/RollModeControl';
 import { systemSupportsAdvantage, type RollMode } from '@/utils/rollModes';
-import { secretRoll } from '@/utils/secretRolls';
+import { secretRoll, type RolledFrom } from '@/utils/secretRolls';
 
 // Import editor modal
 import CharacterSheetEditorModal from './CharacterSheetEditorModal';
@@ -55,7 +55,7 @@ interface CharacterSheetViewerModalProps {
    */
   campaignId?: string;
   membership?: CampaignMembership;
-  campaign?: Campaign | null;
+  campaign?: ListedCampaign | null;
   /**
    * The name rolls go under in the dice log, when the sheet was opened from a
    * token that may not be named in front of everyone. The character's name
@@ -67,6 +67,8 @@ interface CharacterSheetViewerModalProps {
    * a map the table is not on.
    */
   secretRolls?: boolean;
+  /** The token the sheet was opened from, which each roll from it names (fromToken). */
+  rolledFrom?: RolledFrom;
   onClose: () => void;
   /**
    * Called with the character as stored, each time the sheet loads it again
@@ -84,6 +86,7 @@ export default function CharacterSheetViewerModal({
   campaign,
   publicName,
   secretRolls = false,
+  rolledFrom,
   onClose,
   onCharacterChanged,
 }: CharacterSheetViewerModalProps) {
@@ -96,7 +99,7 @@ export default function CharacterSheetViewerModal({
   const ws = useOptionalWebSocket();
   const socket = ws?.socket;
   const tableRoll = useTableRoll(socket);
-  const rollFeedback = useRollFeedback(socket);
+  const rollFeedback = useRollFeedback();
   const { showToast } = useToast();
   const [character, setCharacter] = useState(initialCharacter);
   const [showEditor, setShowEditor] = useState(false);
@@ -204,6 +207,7 @@ export default function CharacterSheetViewerModal({
       onCharacterChanged?.(updatedCharacter);
     } catch (error) {
       console.error('Error refreshing character after save:', errorSummary(error));
+      showToast('Your changes are saved, but the sheet shown could not be read again. Close it and open it to see them.', 'error');
     }
   };
 
@@ -233,16 +237,13 @@ export default function CharacterSheetViewerModal({
   // Handle click-to-roll: rolls at the table, and says so when refused.
   // Named so the panel heads the entry with the character whose sheet this
   // is, not with whoever happens to be reading it.
-  // The stat pressed pulses, and the result is said where the Dice log
-  // cannot be seen (hooks/useRollFeedback.ts).
+  // The stat pressed pulses (hooks/useRollFeedback.ts); the roll says its
+  // result, as this window covers the Dice log (hooks/useTableRoll.ts).
   // A roll of a part of a package's sheet for the GM alone is secret
   // wherever the sheet was opened (secretRoll).
   const handleRoll = (expression: string, purpose: string, secret?: boolean) => {
     rollFeedback.sent();
-    return tableRoll(
-      { expression, purpose, characterName: publicName ?? character.name, ...secretRoll(secretRolls, secret) },
-      (id) => rollFeedback.made(id, purpose || expression),
-    );
+    return tableRoll({ expression, purpose, characterName: publicName ?? character.name, ...rolledFrom, ...secretRoll(secretRolls, secret) });
   };
 
   // Passed to the sheet views only when this viewer may roll and there is a
@@ -310,6 +311,7 @@ export default function CharacterSheetViewerModal({
         role="dialog"
         aria-modal="true"
         aria-labelledby="character-sheet-viewer-title"
+        data-sheet-window=""
         className={SHEET_SHELL_DIALOG}
       >
         {/* Header. Below sm, Roll mode takes a line of its own under the name
@@ -373,17 +375,18 @@ export default function CharacterSheetViewerModal({
             inside the dialog, and not across the whole page; a new version of
             the character tries it again. Keyed on the character alone, so a
             sheet that is drawn keeps its open tab through every update. */}
-        <div data-sheet-shell="content" className="flex-1 overflow-y-auto p-3 sm:p-6 short:p-3" onClickCapture={rollFeedback.onClickCapture}>
+        <div data-sheet-shell="content" className="relative flex-1 overflow-y-auto p-3 sm:p-6 short:p-3" onClickCapture={rollFeedback.onClickCapture}>
           <CharacterSheetErrorBoundary key={character.id} resetKey={character.updatedAt}>
             {renderCharacterSheet()}
           </CharacterSheetErrorBoundary>
         </div>
 
-        {/* Footer */}
-        <div data-sheet-shell="footer" className="flex items-center justify-end gap-3 p-2 sm:p-4 short:p-2 border-t border-moss-green/20 bg-parchment/30">
+        {/* Footer: Close at its right, and at its left the message of a roll,
+            two lines of which fit in it (data-toasts, index.css). */}
+        <div data-sheet-shell="footer" className="flex items-center justify-end gap-3 min-h-18 p-2 sm:p-4 short:p-2 border-t border-moss-green/20 bg-parchment/30">
           <button
             onClick={onClose}
-            className="touch-target px-6 py-2 rounded-lg bg-stone-gray/10 text-stone-gray hover:bg-stone-gray/20 transition-colors"
+            className="touch-target px-6 py-2 rounded-lg bg-stone-gray/10 text-stone-gray hover:bg-stone-gray/20 hover:text-ink transition-colors"
           >
             Close
           </button>

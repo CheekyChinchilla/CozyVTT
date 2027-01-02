@@ -9,8 +9,14 @@ import { findVibePeriod, normalizeVibeSettings } from '../../utils/vibe-presets'
 import { vibePeriodAudioAssetId } from '../../utils/vibeAudio';
 import { lastAmbientVolume, setCampaignAmbientAudio } from '../../services/atmosphereAudio';
 import { sendSystemMessage } from '../utils';
-import { withinCeiling } from '../shared';
+import { sentOn } from '../mapAccess';
+import { toldNotMade, withinCeiling } from '../shared';
+import { LIVE_CHANGE } from '../../services/changeThatWaits';
+import { changeCampaignAsGm, gmEventRefusal } from '../../services/gmNow';
 import logger from '../../utils/logger';
+import { failedTo } from '../../utils/failedTo';
+
+const VIBE_GM_ONLY = 'Only the GM can change the vibe';
 
 export function registerVibeHandlers(io: Server, socket: AuthenticatedSocket): void {
   /**
@@ -19,6 +25,7 @@ export function registerVibeHandlers(io: Server, socket: AuthenticatedSocket): v
    * sets the period's track as the table's ambient audio (none means silence).
    */
   socket.on('vibe.update', async (data: { period: string }) => {
+    let changed = false;
     try {
       if (!socket.campaignId || !socket.userId) {
         socket.emit('error', { message: 'Not authenticated to a campaign' });
@@ -28,7 +35,7 @@ export function registerVibeHandlers(io: Server, socket: AuthenticatedSocket): v
 
       // GM only
       if (socket.role !== 'GM') {
-        socket.emit('error', { message: 'Only the GM can change the vibe' });
+        socket.emit('error', { message: VIBE_GM_ONLY });
         return;
       }
 
@@ -39,9 +46,12 @@ export function registerVibeHandlers(io: Server, socket: AuthenticatedSocket): v
         return;
       }
 
+      const { campaignId, userId, role } = socket;
+      const sender = sentOn(socket, { campaignId, role });
+
       // Fetch campaign vibe settings
       const campaign = await prisma.campaign.findUnique({
-        where: { id: socket.campaignId },
+        where: { id: campaignId },
         select: { vibeSettings: true, currentVibe: true },
       });
 
@@ -71,18 +81,17 @@ export function registerVibeHandlers(io: Server, socket: AuthenticatedSocket): v
       }
 
       // Update campaign currentVibe
-      await prisma.campaign.update({
-        where: { id: socket.campaignId },
-        data: { currentVibe: vibePeriod.name },
-      });
+      await changeCampaignAsGm(sender, (tx) =>
+        tx.campaign.update({ where: { id: campaignId }, data: { currentVibe: vibePeriod.name } }), LIVE_CHANGE);
+      changed = true;
 
       // Broadcast to all campaign members (including sender for confirmation)
-      io.to(socket.campaignId).emit('vibe.updated', {
+      io.to(campaignId).emit('vibe.updated', {
         period: vibePeriod.name,
         hue: vibePeriod.hue,
         filter: vibePeriod.filter,
         audio: vibePeriod.audio,
-        updatedBy: socket.userId,
+        updatedBy: userId,
         timestamp: new Date().toISOString(),
       });
 
@@ -91,10 +100,10 @@ export function registerVibeHandlers(io: Server, socket: AuthenticatedSocket): v
       // notes in this field; those count as no track. A dead or forbidden id
       // silences the table and tells the GM, but never blocks the switch.
       const requestedAudio = vibePeriodAudioAssetId(vibePeriod.audio);
-      const volume = await lastAmbientVolume(socket.campaignId);
-      const audioResult = await setCampaignAmbientAudio(io, socket.campaignId, socket.userId, requestedAudio, { volume });
+      const volume = await lastAmbientVolume(campaignId);
+      const audioResult = await setCampaignAmbientAudio(io, campaignId, userId, requestedAudio, { volume });
       if (!audioResult.ok) {
-        await setCampaignAmbientAudio(io, socket.campaignId, socket.userId, null, { volume });
+        await setCampaignAmbientAudio(io, campaignId, userId, null, { volume });
         socket.emit('error', {
           message: `The "${vibePeriod.name}" period's audio track is unavailable, so the vibe changed without audio`,
         });
@@ -103,15 +112,22 @@ export function registerVibeHandlers(io: Server, socket: AuthenticatedSocket): v
       // Send system message
       const periodDisplayName = vibePeriod.name.charAt(0).toUpperCase() + vibePeriod.name.slice(1);
       await sendSystemMessage(
-        socket.campaignId,
+        campaignId,
         `Time advances to ${periodDisplayName}.`,
-        { userId: socket.userId, action: 'vibe.update', period: vibePeriod.name }
+        { userId, action: 'vibe.update', period: vibePeriod.name }
       );
 
-      logger.info('vibe.update', { period: vibePeriod.name, userId: socket.userId, campaignId: socket.campaignId });
+      logger.info('vibe.update', { period: vibePeriod.name, userId, campaignId });
     } catch (error) {
+      // Its track may have been given up on once the vibe was stored.
+      if (!changed && toldNotMade(socket, null, 'vibe.update', error)) return;
+      const refused = gmEventRefusal(error, VIBE_GM_ONLY);
+      if (refused) {
+        socket.emit('error', { message: refused });
+        return;
+      }
       logger.error('vibe.update failed', { err: error });
-      socket.emit('error', { message: 'Failed to update vibe' });
+      socket.emit('error', { message: changed ? 'The vibe changed, but its audio track may not have. Choose the vibe again to set it.' : failedTo('update vibe') });
     }
   });
 }

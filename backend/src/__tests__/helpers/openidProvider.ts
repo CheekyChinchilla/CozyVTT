@@ -48,6 +48,8 @@ export interface TestProvider {
     unpublished?: boolean;
     /** Answers the exchange with this instead of JSON. */
     page?: string;
+    /** Done before the exchange is answered. */
+    meanwhile?: () => Promise<unknown>;
   };
   /** Take the sign-in the browser was sent here for, and answer the code it goes back with. */
   authorize(location: string): { code: string; state: string; url: URL };
@@ -96,6 +98,7 @@ export async function startOpenidProvider(): Promise<TestProvider> {
     if (req.url === '/userinfo') return json(200, next.userinfo ?? { sub: next.person.sub });
     if (req.url !== '/token') return res.writeHead(404).end('<html>Not here</html>');
 
+    await next.meanwhile?.();
     if (next.page !== undefined) return res.writeHead(502).end(next.page);
     let body = '';
     for await (const chunk of req) body += String(chunk);

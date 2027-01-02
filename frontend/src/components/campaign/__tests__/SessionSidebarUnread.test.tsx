@@ -41,8 +41,8 @@ it('counts a whisper to you while the Chat tab is hidden, and not one you sent',
   act(() => onMessage!(whisper('w-1', 'mara', 'me')));
   act(() => onMessage!(whisper('w-2', 'me', 'mara')));
 
-  expect(screen.getByLabelText('1 unread messages')).toBeTruthy();
+  expect(screen.getByLabelText('1 unread message')).toBeTruthy();
 
   fireEvent.click(screen.getByRole('tab', { name: /^Chat/ }));
-  expect(screen.queryByLabelText(/unread messages/)).toBeNull();
+  expect(screen.queryByLabelText(/unread message/)).toBeNull();
 });

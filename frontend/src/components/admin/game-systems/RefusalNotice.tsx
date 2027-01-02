@@ -11,6 +11,7 @@ import type { CreaturesOnSystem, GameSystemRefusal } from './answers';
 import { ChangeReport } from './ChangeReport';
 import { PackageIssues } from './PackageIssues';
 import { removalSentences } from './RemovalDialog';
+import ErrorLine from '@/components/common/ErrorLine';
 import { count, countList } from './wording';
 
 export const COUNT_LABELS: readonly [keyof GameSystemCounts, string][] = [
@@ -124,7 +125,7 @@ export function HeaviestAccounts({ accounts }: { accounts: HeavyAccount[] }) {
 
 export function RefusalNotice({ refusal }: { refusal: GameSystemRefusal }) {
   return (
-    <div role="alert" className="bg-danger/10 border border-danger/30 text-danger-ink rounded-lg p-3 text-xs space-y-2 wrap-anywhere">
+    <ErrorLine className="bg-danger/10 border border-danger/30 text-danger-ink rounded-lg p-3 text-xs space-y-2 wrap-anywhere">
       <p className="flex items-start gap-2">
         <AlertCircle className="w-3.5 h-3.5 mt-0.5 shrink-0" aria-hidden="true" />
         <span>{refusal.message}</span>
@@ -144,7 +145,7 @@ export function RefusalNotice({ refusal }: { refusal: GameSystemRefusal }) {
           {removalSentences(refusal.removal).map((sentence) => <li key={sentence}>{sentence}</li>)}
         </ul>
       )}
-    </div>
+    </ErrorLine>
   );
 }
 

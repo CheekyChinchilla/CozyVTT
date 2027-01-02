@@ -10,6 +10,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import Button from '@/components/ui/Button';
 import { apiErrorMessage, apiErrorStatus, apiErrorText, errorSummary } from '@/utils/errors';
 import { AFTER_SIGN_IN, keepingReturnPath, returnPathFrom } from '@/utils/returnTo';
+import { unlessBusy } from '@/utils/unlessBusy';
 
 export default function MFAVerifyPage() {
   const navigate = useNavigate();
@@ -168,7 +169,7 @@ export default function MFAVerifyPage() {
 
         {/* Error Alert */}
         {error && (
-          <div className="bg-spirit-red/10 border border-spirit-red/30 rounded-lg p-4">
+          <div role="alert" className="bg-spirit-red/10 border border-spirit-red/30 rounded-lg p-4">
             <p className="text-sm text-danger-ink font-medium">{error}</p>
           </div>
         )}
@@ -184,6 +185,7 @@ export default function MFAVerifyPage() {
                 Authentication Code
               </label>
               <input
+                // No shared limit: it is a code of six digits.
                 id="token"
                 type="text"
                 inputMode="numeric"
@@ -208,7 +210,8 @@ export default function MFAVerifyPage() {
 
             <Button
               type="submit"
-              disabled={loading || token.length !== 6}
+              busy={loading}
+              disabled={token.length !== 6}
               className="w-full"
             >
               {loading ? (
@@ -253,6 +256,7 @@ export default function MFAVerifyPage() {
                 Backup Code
               </label>
               <input
+                // No shared limit: it is a backup code.
                 id="backupCode"
                 type="text"
                 maxLength={9} // 8 chars + 1 dash
@@ -282,9 +286,8 @@ export default function MFAVerifyPage() {
 
             <Button
               type="submit"
-              disabled={
-              loading || backupCode.replace(/[-\s]/g, '').length !== 8
-              }
+              busy={loading}
+              disabled={backupCode.replace(/[-\s]/g, '').length !== 8}
               className="w-full"
             >
               {loading ? (
@@ -322,7 +325,7 @@ export default function MFAVerifyPage() {
         <div className="text-center">
           <button
             onClick={toggleInputMode}
-            className="text-sm text-brand-ink hover:text-brand-ink/80 transition-colors"
+            className="text-sm text-brand-ink hover:text-ink transition-colors"
             disabled={loading}
           >
             {useBackupCode
@@ -336,13 +339,13 @@ export default function MFAVerifyPage() {
           {/* The waiting sign-in is ended first: while it is set, the
              sign-in page sends the user straight back here. */}
           <button
-            onClick={async () => {
+            onClick={unlessBusy(loading, async () => {
               setLoading(true);
               await cancelMFA();
               navigate(keepingReturnPath('/auth/login', search), { replace: true });
-            }}
+            })}
             className="text-sm text-warm-gray hover:text-brand-ink transition-colors"
-            disabled={loading}
+            aria-disabled={loading}
           >
             Back to login
           </button>

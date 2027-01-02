@@ -13,9 +13,10 @@
  * A third request at once from the address is answered 429 with a message and
  * Retry-After, and counts against nothing. Its place is given back when the
  * answer is sent or the client goes away, however the route ended, so only
- * requests still running are counted. Counted under the address as the other
- * limiters count it (failureLimiter's addressKey). Kept in memory; a restart
- * forgets it and loses nothing.
+ * requests still running are counted; a client gone already takes no place,
+ * since no event would come to give it back. Counted under the address as the
+ * other limiters count it (failureLimiter's addressKey). Kept in memory; a
+ * restart forgets it and loses nothing.
  */
 
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
@@ -38,6 +39,7 @@ export function hashingRunningFor(req: Request): number {
 }
 
 function hold(req: Request, res: Response, next: NextFunction): void {
+  if (res.destroyed) return;
   const key = addressKey(req);
   const count = running.get(key) ?? 0;
   if (count >= HASHING_PER_ADDRESS) {

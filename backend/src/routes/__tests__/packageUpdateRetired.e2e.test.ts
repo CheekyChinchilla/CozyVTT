@@ -13,9 +13,13 @@
  * the GM reads that everyone would read, and a record that would grow past
  * its limit. One sheet that cannot be written leaves everything as it was.
  *
+ * That one is refused by a trigger on the characters' table, so the file runs
+ * in a schema of its own, where no other file waits for that table.
+ *
  * Requires PostgreSQL at DATABASE_URL.
  */
 
+import { dropOwnSchema } from '../../__tests__/helpers/onOwnSchema';
 import { randomBytes } from 'crypto';
 import request from 'supertest';
 import type { Socket as ClientSocket } from 'socket.io-client';
@@ -225,7 +229,7 @@ afterAll(async () => {
     await prisma.systemLog.deleteMany({ where: { userId: { in: users } } });
     await cleanupUsers(users);
   } finally {
-    await prisma.$disconnect();
+    await dropOwnSchema();
   }
 });
 
@@ -348,7 +352,7 @@ describe('an update that takes away or changes parts a sheet holds values in', (
     try {
       const res = await send(admin.agent, 'put', `${ROOT}/${id}`, fileOf(id, V2));
       expect(res.status).toBe(500);
-      expect(res.body).toEqual({ error: 'Internal Server Error', message: 'Failed to update the game system' });
+      expect(res.body).toEqual({ error: 'Internal Server Error', message: 'Failed to update the game system. Try again in a moment.' });
     } finally {
       error.mockRestore();
       await prisma.$executeRawUnsafe('DROP TRIGGER IF EXISTS retirement_test_refuses ON "Character"');

@@ -2,27 +2,36 @@ import { Fragment, useState, useEffect, useEffectEvent, useLayoutEffect, useRef,
 import { motion, AnimatePresence } from 'framer-motion';
 import { Dices, Send, AlertCircle, RotateCcw, Trash2, EyeOff, Eye, Plus, ChevronDown } from 'lucide-react';
 import { useWebSocket } from '@/contexts/WebSocketContext';
+import { useOnRejoin } from '@/hooks/useOnRejoin';
 import { useCompactLayout } from '@/contexts/LayoutContext';
 import { useAuth } from '@/contexts/AuthContext';
 import { useCampaign } from '@/contexts/CampaignContext';
 import { getDiceRolls } from '@/services/dice.service';
+import { isSignedOut } from '@/services/signInEnded';
 import api from '@/services/api';
-import { mayDisplayRoll, visibleRolls } from '@/utils/secretRolls';
+import { mayDisplayRoll, visibleRolls, opensSecretRollWindow } from '@/utils/secretRolls';
 import type { DiceRolledEvent, DiceRolledSecretEvent, DiceMacro } from '@/types';
-import { rollDice as rollExpression } from '@/utils/dice-parser';
+import { MAX_EXPRESSION_LENGTH, rollDice as rollExpression } from '@/utils/dice-parser';
 import { diceExpressionProblem } from '@/utils/diceExpression';
 import { CampaignStatus } from '@/types';
 import DiceResult from './DiceResult';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
+import KeptWhileSignedOut from '@/components/common/KeptWhileSignedOut';
 import ErrorBoundary from '@/components/common/ErrorBoundary';
+import LoadFailed from '@/components/common/LoadFailed';
 import Modal from '@/components/ui/Modal';
 import DiceMacroManager from './DiceMacroManager';
 import JumpToNewest from './JumpToNewest';
 import { errorSummary } from '@/utils/errors';
+import { isNotSent, notSentWords } from '@/utils/offTable';
+import { whyNotRoll } from '@/utils/whyNot';
 import { rollLabels, savedRollDetail } from '@/utils/savedRolls';
+import { formatRollTime } from '@/utils/format';
 import { MAX_ROLL_CHARACTER_NAME_LENGTH, MAX_ROLL_PURPOSE_LENGTH } from '@/constants/diceLimits';
 import { cn } from '@/utils/cn';
 import { useDiceLogOnScreen } from '@/utils/diceLogOnScreen';
+import { namesApart } from '@/utils/namesApart';
+import { unlessBusy } from '@/utils/unlessBusy';
 
 /**
  * Stable identity for a roll, used to dedupe the live socket stream against
@@ -93,13 +102,14 @@ const SPECIAL_ROLLS = [
  */
 export default function DiceRoller() {
   const { socket, joinedEpoch, status } = useWebSocket();
-  // Joins after the first; see the history load below.
-  const rejoins = Math.max(0, joinedEpoch - 1);
+  // Joins since the history was first read; see its load below.
+  const [rejoins, setRejoins] = useState(0);
+  useOnRejoin(joinedEpoch, () => setRejoins((n) => n + 1));
   const { user } = useAuth();
   const { userRole, campaign } = useCampaign();
-  const isPaused = campaign?.status === CampaignStatus.PAUSED && userRole !== 'GM';
   // A spectator watches the dice; the server refuses their rolls, and so does this.
   const isSpectator = userRole === 'SPECTATOR';
+  const isPaused = campaign?.status === CampaignStatus.PAUSED && userRole !== 'GM' && !isSpectator;
 
   /**
    * Which campaign members are GMs, so a roll made on someone else's behalf can
@@ -116,6 +126,8 @@ export default function DiceRoller() {
   const [characterName, setCharacterName] = useState('');
   const [purpose, setPurpose] = useState('');
   const [isSecret, setIsSecret] = useState(false);
+  /** Whether a box was typed in since the last roll that was made: a lost sign-in then keeps the page. */
+  const [typed, setTyped] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   /**
@@ -143,7 +155,7 @@ export default function DiceRoller() {
   /** Scroll anchor, so a new roll brings the list to the bottom. */
   const rollsEndRef = useRef<HTMLDivElement>(null);
   const rollsContainerRef = useRef<HTMLDivElement>(null);
-  // A roll from a character sheet says its result while this log is off the screen.
+  // A roll made outside this panel says its result while this log is out of sight.
   useDiceLogOnScreen(rollsContainerRef);
   const wasAtBottomRef = useRef(true);
   /** Rolls that arrived live while the history was being read, by key. */
@@ -185,6 +197,8 @@ export default function DiceRoller() {
   // The roll list announces new rolls only once the history is in: it
   // arrives as up to 50 rolls at once, which a live region would read out.
   const [historyIn, setHistoryIn] = useState(false);
+  const [historyFailed, setHistoryFailed] = useState(false);
+  const [historyTries, setHistoryTries] = useState(0);
 
   // Rate limit state
   const [rateLimitCooldown, setRateLimitCooldown] = useState(0);
@@ -196,8 +210,8 @@ export default function DiceRoller() {
 
   /**
    * Load roll history from the server on mount, and again after the page
-   * rejoins the campaign: not on the transport's reconnect, which comes
-   * before the socket is back in the room, so a roll sent in that gap would
+   * joins the campaign (useOnRejoin): not on the transport's reconnect, which
+   * comes before the socket is in the room, so a roll sent in that gap would
    * be missed by a read made then.
    *
    * Rolls have always been stored server-side; nothing read them back, so this
@@ -222,6 +236,7 @@ export default function DiceRoller() {
       try {
         const fetched = await getDiceRolls(campaign.id, 50);
         if (cancelled) return;
+        setHistoryFailed(false);
         const visible = fetched.filter((r) => mayDisplayRoll(r, user?.id, userRole === 'GM'));
         const arrivedLive = liveDuringRead.current ?? new Set<string>();
         liveDuringRead.current = null;
@@ -244,7 +259,8 @@ export default function DiceRoller() {
         });
       } catch (err) {
         console.error('[DiceRoller] Failed to load roll history:', errorSummary(err));
-        // Non-fatal — live rolls still arrive over the socket.
+        // Live rolls still arrive over the socket.
+        if (!cancelled) setHistoryFailed(true);
       } finally {
         // A frame later, so the history is drawn before the list goes live.
         requestAnimationFrame(() => { if (!cancelled) setHistoryIn(true); });
@@ -253,26 +269,31 @@ export default function DiceRoller() {
 
     loadHistory();
     return () => { cancelled = true; };
-  }, [campaign?.id, userRole, rejoins, user?.id]);
+  }, [campaign?.id, userRole, rejoins, user?.id, historyTries]);
 
-  // Saved rolls for this campaign. Failure is quiet on purpose: macros are a
-  // convenience on top of a dice panel that works without them, and an error
-  // banner over the roll history would be louder than the problem.
+  // Saved rolls for this campaign. The panel works without them, so a failure
+  // takes the place of their buttons only.
+  const [macrosFailed, setMacrosFailed] = useState(false);
+  const [macroTries, setMacroTries] = useState(0);
   useEffect(() => {
     if (!campaign?.id) return;
     let cancelled = false;
     api
       .listDiceMacros(campaign.id)
       .then(({ macros: fetched }) => {
-        if (!cancelled) setMacros(fetched);
+        if (cancelled) return;
+        setMacros(fetched);
+        setMacrosFailed(false);
       })
-      .catch(() => {
-        /* leave the row empty; the manager reports the error when opened */
+      .catch((err: unknown) => {
+        if (cancelled) return;
+        console.error('Failed to load the saved rolls:', errorSummary(err));
+        setMacrosFailed(true);
       });
     return () => {
       cancelled = true;
     };
-  }, [campaign?.id]);
+  }, [campaign?.id, macroTries]);
 
   // The role at the moment a roll arrives, which a GM handover can change
   // while the listener below stays bound.
@@ -300,7 +321,7 @@ export default function DiceRoller() {
       // My own secret roll still gets its popup — a secret roll is deliberately
       // undramatic in the shared list, and the popup is the confirmation that it
       // landed. It now also joins the list, so it survives being dismissed.
-      if (data.secret && isMine) {
+      if (isMine && opensSecretRollWindow(data)) {
         setSecretRollResult(data);
       }
 
@@ -391,11 +412,17 @@ export default function DiceRoller() {
   // Roll Handlers
   // ============================================
 
+  /** Say here why a roll was not made, unless the notice kept with the words typed says already that nobody is signed in. */
+  const refuseRoll = (why: string) => {
+    if (!(typed && isSignedOut() && isNotSent(why))) setError(why);
+  };
+
   /** `saved` is the saved roll whose button was pressed; see rollLabels for what it changes. */
   const rollDice = (expr: string, saved?: DiceMacro) => {
     const { characterName: rollCharacter, purpose: rollPurpose } = rollLabels({ characterName, purpose }, saved);
-    if (isSpectator) {
-      setError('Spectators watch the dice; they cannot roll.');
+    const watching = whyNotRoll({ role: userRole, offTable: null });
+    if (watching) {
+      setError(watching);
       return;
     }
     // When session is paused, roll entirely client-side — no server, no DB, no GM visibility
@@ -407,6 +434,7 @@ export default function DiceRoller() {
       setIsRolling(true);
       const localResult = rollLocally(expr, user, rollCharacter, rollPurpose);
       setRolls((prev) => [localResult, ...prev]);
+      setTyped(false);
       clearPendingRoll();
       return;
     }
@@ -417,7 +445,7 @@ export default function DiceRoller() {
     }
 
     if (!socket?.isConnected()) {
-      setError('Not connected to server');
+      refuseRoll(notSentWords());
       return;
     }
 
@@ -441,11 +469,16 @@ export default function DiceRoller() {
         characterName: rollCharacter || undefined,
         purpose: rollPurpose || undefined,
         secret: isSecret,
-      })
+      }, 'caller')
       .then((answer) => {
         clearPendingRoll();
-        if (answer.ok) return;
-        setError(answer.error);
+        if (answer.ok) {
+          setTyped(false);
+          return;
+        }
+        refuseRoll(answer.error);
+        // Pressed again, a secret roll is still one.
+        if (isSecret) setIsSecret(true);
         // The server's flood ceiling: wait it out before rolling again.
         if (answer.error.startsWith('Rate limit exceeded') && !isInCooldown.current) {
           isInCooldown.current = true;
@@ -479,6 +512,7 @@ export default function DiceRoller() {
   };
 
   const handleClear = () => {
+    setTyped(false);
     setExpression('');
     setCharacterName('');
     setPurpose('');
@@ -572,7 +606,7 @@ export default function DiceRoller() {
   const handleConfirmClear = () => {
     setConfirmClear(false);
     void socket?.clearDiceHistory().then((answer) => {
-      if (!answer.ok) setError(answer.error);
+      if (!answer.ok && !isNotSent(answer.error)) setError(answer.error);
     });
   };
 
@@ -585,8 +619,8 @@ export default function DiceRoller() {
   const quickRollButtons = QUICK_ROLLS.map((btn) => (
     <button
       key={btn.label}
-      onClick={() => handleQuickRoll(btn.expression)}
-      disabled={isRolling}
+      onClick={unlessBusy(isRolling, () => handleQuickRoll(btn.expression))}
+      aria-disabled={isRolling}
       className={`
         min-w-0 px-0 py-1.5 rounded-md text-xs font-medium transition-all
         disabled:opacity-50 disabled:cursor-not-allowed
@@ -601,8 +635,8 @@ export default function DiceRoller() {
   const specialRollButtons = SPECIAL_ROLLS.map((btn) => (
     <button
       key={btn.label}
-      onClick={() => handleQuickRoll(btn.expression)}
-      disabled={isRolling}
+      onClick={unlessBusy(isRolling, () => handleQuickRoll(btn.expression))}
+      aria-disabled={isRolling}
       className={`
         px-2 py-1 rounded-md border border-warm-amber/30 text-xs font-medium ligatures-none
         bg-warm-amber/10 hover:bg-warm-amber/20 transition-all
@@ -614,11 +648,13 @@ export default function DiceRoller() {
     </button>
   ));
 
-  const savedRollButtons = macros.map((macro) => (
+  const savedRollNames = namesApart(macros.map((macro) => macro.name));
+  const savedRollButtons = macros.map((macro, index) => (
     <button
       key={macro.id}
-      onClick={() => handleQuickRoll(macro.expression, macro)}
-      disabled={isRolling}
+      onClick={unlessBusy(isRolling, () => handleQuickRoll(macro.expression, macro))}
+      aria-label={savedRollNames[index]}
+      aria-disabled={isRolling}
       title={[`${macro.name} - ${macro.expression}`, savedRollDetail(macro)].filter(Boolean).join(', ')}
       className={`
         px-2 py-1 rounded-md border border-spirit-purple/30 text-xs font-medium
@@ -630,6 +666,12 @@ export default function DiceRoller() {
       {macro.name}
     </button>
   ));
+
+  const savedRollsFailed = macrosFailed && (
+    <LoadFailed onRetry={() => setMacroTries((n) => n + 1)} className="basis-full text-xs">
+      Your saved rolls could not be loaded.
+    </LoadFailed>
+  );
 
   const savedButton = (
     <button
@@ -652,7 +694,8 @@ export default function DiceRoller() {
       id="expression"
       type="text"
       value={expression}
-      onChange={(e) => setExpression(e.target.value)}
+      maxLength={MAX_EXPRESSION_LENGTH}
+      onChange={(e) => { setExpression(e.target.value); setTyped(true); }}
       onKeyDown={handleKeyDown}
       placeholder="e.g., 2d6+3, 1d20+5, 4d6kh3"
       aria-label="Dice expression"
@@ -670,7 +713,7 @@ export default function DiceRoller() {
         id="characterName"
         type="text"
         value={characterName}
-        onChange={(e) => setCharacterName(e.target.value)}
+        onChange={(e) => { setCharacterName(e.target.value); setTyped(true); }}
         placeholder="Character"
         aria-label="Character name"
         // The longest name and purpose the server stores with a roll.
@@ -686,7 +729,7 @@ export default function DiceRoller() {
         id="purpose"
         type="text"
         value={purpose}
-        onChange={(e) => setPurpose(e.target.value)}
+        onChange={(e) => { setPurpose(e.target.value); setTyped(true); }}
         placeholder="Purpose"
         aria-label="Purpose"
         maxLength={MAX_ROLL_PURPOSE_LENGTH}
@@ -714,7 +757,7 @@ export default function DiceRoller() {
       checked={isSecret}
       onChange={(e) => setIsSecret(e.target.checked)}
       disabled={isRolling}
-      className="w-3 h-3 rounded-sm border-ink-muted/30 text-brand-ink focus:ring-brand/50 disabled:opacity-50 disabled:cursor-not-allowed"
+      className="w-3 h-3 rounded-sm border-ink-muted/30 text-brand-ink disabled:opacity-50 disabled:cursor-not-allowed"
     />
   );
   // Not "only you": the server sends every secret roll to the GM as well,
@@ -744,13 +787,14 @@ export default function DiceRoller() {
   const rollButton = (
     <button
       type="submit"
-      disabled={isRolling || !expression.trim() || rateLimitCooldown > 0}
+      aria-disabled={isRolling}
+      disabled={!expression.trim() || rateLimitCooldown > 0}
+      onClick={unlessBusy(isRolling)}
       className={cn('shrink-0', compact && 'touch-target', `
         flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md
         bg-success/15 hover:bg-success/25 border border-success/30 text-success-ink font-semibold text-xs shadow-xs
         disabled:opacity-50 disabled:cursor-not-allowed
         transition-all duration-200
-        focus:outline-hidden focus:ring-2 focus:ring-success/50
       `)}
     >
       {isRolling ? (
@@ -783,7 +827,6 @@ export default function DiceRoller() {
         text-ink
         disabled:opacity-50 disabled:cursor-not-allowed
         transition-all duration-200
-        focus:outline-hidden focus:ring-2 focus:ring-brand/50
       `, compact && 'touch-target inline-flex items-center justify-center')}
       title="Clear all fields"
       aria-label="Clear all fields"
@@ -816,8 +859,8 @@ export default function DiceRoller() {
       aria-pressed={showSecretRolls}
       className={`flex items-center gap-1 px-2 py-1 text-xs rounded-md border transition-all ${
         showSecretRolls
-          ? 'border-ink-muted/30 bg-paper/50 text-ink hover:bg-paper/70'
-          : 'border-warm-amber/40 bg-warm-amber/10 text-accent-ink'
+          ? 'border-field-edge bg-paper/50 text-ink hover:bg-paper/70'
+          : 'border-accent-ink bg-warm-amber/10 text-accent-ink'
       }${compact ? ' touch-target' : ''}`}
       title={
         showSecretRolls
@@ -898,7 +941,8 @@ export default function DiceRoller() {
         aria-relevant="additions"
         className={compact ? 'flex-1 overflow-y-auto px-2 py-1 min-h-0' : 'flex-1 overflow-y-auto p-3 min-h-0'}
       >
-        {rolls.length === 0 ? (
+        {historyFailed && <LoadFailed onRetry={() => setHistoryTries((n) => n + 1)} className="text-xs">Earlier rolls could not be loaded.</LoadFailed>}
+        {rolls.length === 0 ? !historyFailed && (
           <div className="flex flex-col items-center justify-center h-full text-center p-4">
             <Dices className="w-10 h-10 text-ink-muted/40 mb-2" />
             <p className="text-ink-secondary text-xs">
@@ -919,6 +963,7 @@ export default function DiceRoller() {
                   isCurrentUser={user?.id === roll.userId}
                   rollerIsGM={roll.userId !== null && gmUserIds.has(roll.userId)}
                   dense
+                  when={formatRollTime(roll.timestamp)}
                 />
               </ErrorBoundary>
             ))}
@@ -950,10 +995,17 @@ export default function DiceRoller() {
             You are watching this campaign: the dice are the players' to roll.
           </p>
         )}
+        <KeptWhileSignedOut
+          className="mb-2"
+          typed={typed && [expression, characterName, purpose].some((text) => text.trim() !== '')}
+          ofCampaign
+          kept="What you typed is still here, but it can't be rolled until you sign in again."
+          then="then come back and press Roll."
+        />
         {/* Error Message */}
         <AnimatePresence>
           {error && (
-            <motion.div
+            <motion.div role="alert"
               initial={{ opacity: 0, height: 0 }}
               animate={{ opacity: 1, height: 'auto' }}
               exit={{ opacity: 0, height: 0 }}
@@ -987,6 +1039,7 @@ export default function DiceRoller() {
               {specialRollButtons}
               {savedRollButtons}
               {savedButton}
+              {savedRollsFailed}
               {moreOptionsButton}
               <span className="ml-auto">{secretRoll}</span>
             </div>
@@ -1005,6 +1058,7 @@ export default function DiceRoller() {
                 {specialRollButtons}
                 {savedRollButtons}
                 {savedButton}
+                {savedRollsFailed}
               </div>
             )}
             <Fragment key="character-and-purpose">{characterAndPurpose}</Fragment>

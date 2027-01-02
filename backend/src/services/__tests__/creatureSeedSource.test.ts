@@ -12,11 +12,18 @@
  * Requires PostgreSQL at DATABASE_URL.
  */
 
+jest.mock('../../config/prismaClient', () => jest.requireActual<{ notedClients: () => object }>('../../__tests__/helpers/rowsWritten').notedClients());
+
 import { randomUUID } from 'crypto';
+import { noteAfresh, rowsWrittenTo } from '../../__tests__/helpers/rowsWritten';
 import { prisma } from '../../config/database';
+import { takeRows, waitingFor } from '../../__tests__/helpers/lockWaits';
+import { lockWaitRanOut } from '../../utils/errors';
 import {
   fetchAllSrdMonsters,
   seedSrdCreatures,
+  SEED_LOCK_KEY,
+  SEED_WAIT,
   SeedSourceError,
   SEED_PAGE_TIMEOUT_MS,
   MAX_SEED_PAGES,
@@ -120,6 +127,18 @@ describe('seedSrdCreatures', () => {
     expect(result.rejected).toBe(1);
   });
 
+  it('writes the creatures some at a time', async () => {
+    const names = Array.from({ length: 60 }, (_, n) => `Flock ${n}`);
+    fetchSpy().mockResolvedValueOnce(page(names.map((name) => monster(name))));
+    noteAfresh();
+
+    const { created } = await seedSrdCreatures(prisma, { pageDelayMs: 0 });
+
+    expect(created).toBe(60);
+    expect(rowsWrittenTo('CreatureTemplate')).toEqual([25, 25, 10]);
+    expect(await prisma.creatureTemplate.count({ where: { source: 'srd', name: { in: names.map((name) => `${name} ${run}`) } } })).toBe(60);
+  });
+
   it('creates each creature once when two seeds run at the same time', async () => {
     fetchSpy().mockImplementation(async () => page([monster('Twice')]));
 
@@ -127,4 +146,21 @@ describe('seedSrdCreatures', () => {
 
     expect(await rowsNamed('Twice')).toBe(1);
   });
+});
+
+it('gives up on another seed that does not end, and its database with it', async () => {
+  jest.replaceProperty(SEED_WAIT, 'lockMs', 200);
+  fetchSpy().mockImplementation(async () => page([monster('Waiting')]));
+  const hold = takeRows(prisma, (tx) => tx.$executeRaw`SELECT pg_advisory_xact_lock(${SEED_LOCK_KEY})`);
+  const pid = await hold.taken();
+  const seeding = seedSrdCreatures(prisma);
+  const cameTo = await Promise.race([
+    seeding.then(() => 'seeded', lockWaitRanOut),
+    new Promise((resolve) => { setTimeout(() => resolve('still waiting'), 2_000); }),
+  ]);
+  const waiting = await waitingFor(prisma, pid);
+  await hold.letGo();
+  await seeding.catch(() => undefined);
+  expect(cameTo).toBe(true);
+  expect(waiting).toEqual([]);
 });

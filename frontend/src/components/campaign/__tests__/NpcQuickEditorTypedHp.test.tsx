@@ -29,7 +29,7 @@ vi.mock('framer-motion', () => {
 vi.mock('@/contexts/ToastContext', () => ({ useToast: () => ({ showToast: vi.fn() }) }));
 vi.mock('@/contexts/WebSocketContext', () => ({ useWebSocket: () => ({ socket: { emitMapChange: vi.fn(), on: vi.fn(), off: vi.fn() } }) }));
 vi.mock('@/contexts/CampaignContext', () => ({
-  useCampaign: () => ({ campaign: { id: 'campaign-1', memberships: [] }, currentMap: { id: 'map-1', feetPerSquare: 5 }, viewedMap: { id: 'map-1', feetPerSquare: 5 } }),
+  useCampaign: () => ({ campaign: { id: 'campaign-1', memberships: [] }, currentMap: { id: 'map-1', distanceUnit: 'ft', distancePerCell: null, feetPerSquare: 5 }, viewedMap: { id: 'map-1', distanceUnit: 'ft', distancePerCell: null, feetPerSquare: 5 } }),
 }));
 vi.mock('@/services/api', () => {
   const client = { updateToken: (...args: unknown[]) => updateToken(...args), listAssets: vi.fn().mockResolvedValue({ assets: [], pagination: {} }) };
@@ -58,12 +58,12 @@ const amount = () => screen.getByRole('textbox', { name: 'Hit points to change, 
 
 it('saves typed damage as the buttons do, temporary hit points first', async () => {
   fireEvent.change(amount(), { target: { value: '12' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Damage' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Damage Goblin' }));
   await waitFor(() => expect(sent()).toEqual([{ current: 16, max: 30, temp: 0 }]));
 });
 
 it('saves typed healing, up to the maximum', async () => {
   fireEvent.change(amount(), { target: { value: '50' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Heal' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Heal Goblin' }));
   await waitFor(() => expect(sent()).toEqual([{ current: 30, max: 30, temp: 8 }]));
 });

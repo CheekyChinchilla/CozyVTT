@@ -88,7 +88,7 @@ describe("a combatant's rolls", () => {
     useGameStore.getState().setCombatState({ active: false, round: 0, currentTokenId: null, combatants: [entry('lich', 'map-prepared')] });
     render(<InitiativeTracker />);
     await rollFromRow('Lich');
-    expect(rollDice).toHaveBeenCalledWith(expect.objectContaining({ expression: '1d20', secret: true }));
+    expect(rollDice).toHaveBeenCalledWith(expect.objectContaining({ expression: '1d20', secret: true, tokenId: 'lich', mapId: 'map-prepared' }));
   });
 
   it("go to the whole table when it stands on the table's map", async () => {
@@ -97,5 +97,6 @@ describe("a combatant's rolls", () => {
     render(<InitiativeTracker />);
     await rollFromRow('Lich');
     expect(rollDice).toHaveBeenCalledWith(expect.not.objectContaining({ secret: true }));
+    expect(rollDice).toHaveBeenCalledWith(expect.objectContaining({ tokenId: 'lich', mapId: 'map-table' }));
   });
 });

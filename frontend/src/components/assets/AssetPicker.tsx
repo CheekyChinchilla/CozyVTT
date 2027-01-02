@@ -8,7 +8,7 @@
 // directly, because they supply their own surrounding layout.
 // ============================================
 
-import { useState } from 'react';
+import { useState, useId } from 'react';
 import { assetDirectory } from '@/utils/assetUrl';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Check, Search, Upload } from 'lucide-react';
@@ -39,6 +39,7 @@ export interface AssetPickerProps {
   columns?: 3 | 4 | 5;
 }
 
+// Not kept here: what is typed finds things in a list, and is sent nowhere.
 export default function AssetPicker({
   label,
   required,
@@ -55,6 +56,8 @@ export default function AssetPicker({
   const [expanded, setExpanded] = useState(false);
   const [search, setSearch] = useState('');
   const [uploadModalOpen, setUploadModalOpen] = useState(false);
+  // The heading names the picker as a group: its buttons, preview and search.
+  const labelId = useId();
   // Every asset AssetGrid has fetched, kept across searches, so the
   // selected-asset preview can name it without a second fetch while the grid
   // shows something else; and what was uploaded here, which the grid shows
@@ -74,18 +77,19 @@ export default function AssetPicker({
   const dir = assetDirectory(type);
 
   return (
-    <div className="space-y-2">
+    <div role="group" aria-labelledby={labelId} className="space-y-2">
       <div className="flex items-center justify-between">
-        <label className="block text-sm font-medium text-stone-gray">
+        <span id={labelId} className="block text-sm font-medium text-stone-gray">
           {label}
           {required && <span className="text-danger-ink ml-1">*</span>}
-        </label>
+        </span>
         <div className="flex gap-2">
           {selectedAssetId && (
             <button
               type="button"
               onClick={() => onSelect(null)}
-              className="text-xs text-danger-ink hover:text-danger-ink"
+              aria-label={`Clear: ${label}`}
+              className="touch-target text-xs text-danger-ink hover:text-danger-ink"
             >
               Clear
             </button>
@@ -94,6 +98,7 @@ export default function AssetPicker({
             <Button
               type="button"
               onClick={() => setUploadModalOpen(true)}
+              aria-label={`Upload New: ${label}`}
               variant="secondary" className="text-xs py-1 px-2 flex items-center gap-1"
             >
               <Upload className="w-3 h-3" />
@@ -103,6 +108,7 @@ export default function AssetPicker({
           <Button
             type="button"
             onClick={() => setExpanded((v) => !v)}
+            aria-label={`${expanded ? 'Hide' : 'Browse Assets'}: ${label}`}
             variant="secondary" className="text-xs py-1 px-2"
           >
             {expanded ? 'Hide' : 'Browse Assets'}
@@ -153,13 +159,15 @@ export default function AssetPicker({
           >
             <div className="border border-moss-green/20 rounded-lg bg-parchment/30 p-3 space-y-3">
               <div className="relative">
-                <Search className="absolute left-2 top-1/2 -translate-y-1/2 w-4 h-4 text-stone-gray/40" />
+                <Search className="absolute left-2 top-1/2 -translate-y-1/2 w-4 h-4 text-stone-gray" />
                 <input
                   type="text"
                   placeholder={searchPlaceholder}
+                  // The placeholder's words, without the dots after them.
+                  aria-label={searchPlaceholder.replace(/\.+$/, '')}
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  className="w-full pl-8 pr-3 py-1.5 text-sm bg-paper-white border border-moss-green/20 rounded-sm focus:outline-hidden focus:ring-1 focus:ring-moss-green text-stone-gray"
+                  className="w-full pl-8 pr-3 py-1.5 text-sm bg-paper-white field-edge rounded-sm text-ink"
                 />
               </div>
 

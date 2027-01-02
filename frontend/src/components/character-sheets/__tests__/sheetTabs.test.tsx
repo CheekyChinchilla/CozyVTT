@@ -29,6 +29,8 @@ import { HorrorD100CharacterEditor } from '../horror-d100/HorrorD100CharacterEdi
 import { fifthEditionCharacter } from '../fifth-edition/__tests__/fifthEditionFixture';
 import { fantasyD20Character } from '../fantasy-d20/__tests__/fantasyD20Fixture';
 import { horrorD100Character } from '../horror-d100/__tests__/sheetFixture';
+import { AA_LARGE, contrastRatioChannels } from '@/utils/color';
+import { PRESET_THEMES, themeVariables } from '@/themes';
 
 vi.mock('@/hooks/queries', () => ({ useServerConfigQuery: () => ({ data: undefined }) }));
 
@@ -86,15 +88,27 @@ describe('SheetTabs', () => {
     expect(onSelect).toHaveBeenCalledWith('combat');
   });
 
-  it('underlines the open tab in the header colour and labels it in the theme text', () => {
+  it('has a line of the header colour over the underline of the open tab, labelled in the theme text', () => {
     render(bar({ active: 'combat' }));
     const open = screen.getByRole('tab', { name: 'Combat' });
-    expect(open).toHaveStyle({ borderBottomColor: '#123456' });
+    expect(open).toHaveStyle({ boxShadow: 'inset 0 -2px 0 0 #123456' });
     expect(open).toHaveClass('text-ink', 'border-b-2');
     expect(open).toHaveAttribute('aria-selected', 'true');
     const closed = screen.getByRole('tab', { name: 'Stats & Skills' });
     expect(closed).toHaveClass('text-ink-secondary');
     expect(closed).toHaveAttribute('aria-selected', 'false');
+  });
+
+  // A white or cream header underlined it in a colour the paper hid.
+  it('underlines the open tab in a colour that shows on the paper, whatever the header colour', () => {
+    render(bar({ active: 'combat' }));
+    expect(screen.getByRole('tab', { name: 'Combat' })).toHaveClass('border-b-2', 'border-brand-ink', 'bg-paper');
+    expect(screen.getByRole('tab', { name: 'Combat' }).style.borderColor).toBe('');
+    expect(screen.getByRole('tab', { name: 'Stats & Skills' })).not.toHaveClass('border-brand-ink');
+    for (const theme of PRESET_THEMES) {
+      const variables = themeVariables(theme.colors);
+      expect(contrastRatioChannels(variables['--rgb-brand-ink'], variables['--rgb-paper']), theme.name).toBeGreaterThanOrEqual(AA_LARGE);
+    }
   });
 
   it('is one stop for Tab, on the open tab, and names the panel it controls', () => {

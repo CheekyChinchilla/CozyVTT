@@ -106,6 +106,11 @@ describe('the strip', () => {
     expect(classes(screen.getByRole('slider', { name: 'Width' }))).toContain('h-11');
   });
 
+  it('gives Done and the colour and width button the edge an outlined button has', () => {
+    strip();
+    for (const name of ['Done painting', /^Colour and width/]) expect(classes(screen.getByRole('button', { name })), String(name)).toContain('border-field-edge');
+  });
+
   it('keeps clear of a notch on either side, and is at most as wide as a sheet', () => {
     strip();
     expect(classes(region())).toEqual(expect.arrayContaining([

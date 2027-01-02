@@ -15,7 +15,7 @@ const GRID = 50; // map pixels per square, a common map's grid
 const onGridLine = (v: number) => Math.abs(v / GRID - Math.round(v / GRID)) < 1e-9;
 
 describe('squaresFor', () => {
-  it('converts feet to squares', () => {
+  it('converts a distance to squares', () => {
     expect(squaresFor(10, 5)).toBe(2);
     expect(squaresFor(20, 5)).toBe(4);
     expect(squaresFor(15, 5)).toBe(3);
@@ -24,6 +24,14 @@ describe('squaresFor', () => {
   it('handles a non-standard grid scale', () => {
     expect(squaresFor(10, 10)).toBe(1);
     expect(squaresFor(10, 2.5)).toBe(4);
+  });
+
+  // 0.3 / 0.1 is held as 2.9999999999999996, which would snap as no whole count.
+  it('is a whole number wherever the distance is a whole count of squares', () => {
+    for (const perCell of [0.1, 0.2, 0.55, 1.1, 1.5, 2.55]) {
+      for (const count of [2, 3, 4, 6, 12]) expect(squaresFor(Math.round(count * perCell * 100) / 100, perCell)).toBe(count);
+    }
+    expect(squaresFor(7.5, 5)).toBe(1.5);
   });
 
   it('is 0 rather than Infinity for a nonsensical scale', () => {

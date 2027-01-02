@@ -9,6 +9,7 @@
  */
 
 import React, { useEffect, useId, useState } from 'react';
+import { namesApart } from '@/utils/namesApart';
 import {
   Heart,
   Shield,
@@ -31,7 +32,9 @@ import FeatsList from './components/FeatsList';
 import StrikesList from './components/StrikesList';
 import BulkTracker from './components/BulkTracker';
 import { fantasyD20LoreName } from '../../../utils/characterRolls';
-import { readFeatureEntries } from '../../../utils/featureEntries';
+import { readFeatureEntriesForEditing } from '../../../utils/featureEntries';
+import { isNamelessText } from '../refusals';
+import { nameOr } from '../unnamed';
 import { fantasyD20InitiativeBonus } from '../../../utils/rules/initiative';
 import {
   fantasyD20ArmorClass,
@@ -51,13 +54,15 @@ import type {
 import { isHexColor } from '@/utils/styleAllowlists';
 import { COLOR_PRESETS } from './colorPresets';
 import { readFantasyD20SpellSlots } from './spellcastingEntries';
-import { headerInk } from '@/utils/themeColor';
+import { headerInk, headerGradient } from '@/utils/themeColor';
 import { ROLL_FOCUS_RING, rollControl, rollTarget, useSheetRolls } from '../useSheetRolls';
 import type { RollMode } from '@/utils/rollModes';
 
 interface FantasyD20CharacterViewProps {
   character: Character;
   onEdit?: () => void;
+  /** The Edit button, which has the keyboard once the editor closes. */
+  editRef?: React.Ref<HTMLButtonElement>;
   /** Called when the user clicks a rollable stat. Omit outside campaign context. */
   onRoll?: (expression: string, purpose: string) => void;
   /** The sheet's Roll mode, for every d20 test a click rolls. Normal without one. */
@@ -84,6 +89,7 @@ const formatSpellRank = (rank: number): string => {
 export const FantasyD20CharacterView: React.FC<FantasyD20CharacterViewProps> = ({
   character,
   onEdit,
+  editRef,
   onRoll,
   rollMode,
 }) => {
@@ -112,7 +118,7 @@ export const FantasyD20CharacterView: React.FC<FantasyD20CharacterViewProps> = (
   // Render character header with name, class, level, and basic info
   const renderHeader = () => {
     const headerStyle = isCustomColor
-      ? { background: `linear-gradient(to right, ${customColorHex}, ${customColorHex}dd)` }
+      ? { background: headerGradient(customColorHex) }
       : {};
 
     // Light text on a dark header and dark on a light one, chosen as the
@@ -120,14 +126,15 @@ export const FantasyD20CharacterView: React.FC<FantasyD20CharacterViewProps> = (
     const ink = headerInk(isCustomColor ? customColorHex : selectedColor.hex);
 
     const headerClasses = isCustomColor
-      ? `${ink.text} p-3 sm:p-6 rounded-t-lg relative`
-      : `bg-linear-to-r/srgb ${selectedColor.from} ${selectedColor.to} ${ink.text} p-3 sm:p-6 rounded-t-lg relative`;
+      ? `${ink.text} ${ink.ring} p-3 sm:p-6 rounded-t-lg relative`
+      : `bg-linear-to-r/srgb ${selectedColor.from} ${selectedColor.to} ${ink.text} ${ink.ring} p-3 sm:p-6 rounded-t-lg relative`;
 
     return (
       <div data-sheet-header className={headerClasses} style={headerStyle}>
         {/* Edit Button */}
         {onEdit && (
           <button
+            ref={editRef}
             onClick={onEdit}
             className={`ml-auto mb-3 w-fit sm:absolute sm:top-4 sm:right-4 sm:mb-0 px-4 py-2 ${ink.button} rounded-lg transition-colors flex items-center space-x-2 font-medium`}
             title="Edit character"
@@ -154,7 +161,7 @@ export const FantasyD20CharacterView: React.FC<FantasyD20CharacterViewProps> = (
           {/* Character Info */}
           <div className="min-w-0">
             <h2 className="text-3xl font-bold mb-2">{data.characterName}</h2>
-            <div className="flex items-center flex-wrap gap-2 opacity-90">
+            <div className="flex items-center flex-wrap gap-2">
               <span className={`px-3 py-1 ${ink.chip} rounded-full text-sm font-medium`}>
                 Level {data.level} {data.class}
               </span>
@@ -178,7 +185,7 @@ export const FantasyD20CharacterView: React.FC<FantasyD20CharacterViewProps> = (
               )}
             </div>
             {data.playerName && (
-              <div className="mt-2 text-sm opacity-80">
+              <div className="mt-2 text-sm">
                 Player: {data.playerName}
               </div>
             )}
@@ -186,11 +193,11 @@ export const FantasyD20CharacterView: React.FC<FantasyD20CharacterViewProps> = (
         </div>
 
         <div className="sm:text-right">
-          <div className="text-xs opacity-70 mb-1">Experience Points</div>
+          <div className="text-xs mb-1">Experience Points</div>
           <div className="text-2xl font-bold">{data.experiencePoints || 0}</div>
           {data.heroPoints !== undefined && (
             <div className="mt-2">
-              <div className="text-xs opacity-70 mb-1">Hero Points</div>
+              <div className="text-xs mb-1">Hero Points</div>
               <div className="text-xl font-bold">
                 {data.heroPoints} / 3
               </div>
@@ -491,6 +498,7 @@ export const FantasyD20CharacterView: React.FC<FantasyD20CharacterViewProps> = (
   const renderSkills = () => {
     const skills = data.skills || {};
     const loreSkills = data.loreSkills || [];
+    const loreNames = namesApart(loreSkills.map((lore) => fantasyD20LoreName(lore.name)));
 
     return (
       <div className="bg-ink/5 border-2 border-ink/10 rounded-lg p-4">
@@ -542,7 +550,7 @@ export const FantasyD20CharacterView: React.FC<FantasyD20CharacterViewProps> = (
                     key={index}
                     className={`bg-warning/10 border border-warning/30 rounded-sm p-2 flex items-center justify-between group ${onRoll ? `cursor-pointer hover:bg-accent/10 hover:border-accent/30 select-none [-webkit-touch-callout:none] ${ROLL_FOCUS_RING}` : ''}`}
                     onClick={onRoll ? () => rollTest(expr, purpose) : undefined}
-                    {...(onRoll ? { ...rollTarget(expr, purpose, character.gameSystem), ...rollControl(`Roll ${purpose}, ${formatModifier(loreBonus)}`) } : undefined)}
+                    {...(onRoll ? { ...rollTarget(expr, purpose, character.gameSystem), ...rollControl(`Roll ${loreNames[index]} Check, ${formatModifier(loreBonus)}`) } : undefined)}
                   >
                     <div className="flex items-center space-x-2">
                       <ProficiencyIndicator rank={lore.proficiencyRank as ProficiencyRank} size="sm" />
@@ -691,7 +699,7 @@ export const FantasyD20CharacterView: React.FC<FantasyD20CharacterViewProps> = (
   const renderClassFeatures = () => {
     // Read through the shared reader so a sheet holding plain names displays
     // the same as one whose features carry their rules text.
-    const features = readFeatureEntries(data.classFeatures);
+    const features = readFeatureEntriesForEditing(data.classFeatures).filter((feature) => feature.name.trim() || isNamelessText(feature));
     if (features.length === 0) return null;
 
     return (
@@ -703,7 +711,7 @@ export const FantasyD20CharacterView: React.FC<FantasyD20CharacterViewProps> = (
               key={index}
               className="bg-info/10 border border-info/30 rounded-lg p-2 text-sm text-info-ink"
             >
-              <span className="font-medium">{feature.name}</span>
+              <span className="font-medium">{nameOr(feature.name, 'feature')}</span>
               {feature.description && (
                 <p className="mt-1 text-xs text-ink-secondary whitespace-pre-wrap">
                   {feature.description}
@@ -875,7 +883,7 @@ export const FantasyD20CharacterView: React.FC<FantasyD20CharacterViewProps> = (
               {spellcasting.focusSpells.spells.map((spell, index) => (
                 <span
                   key={index}
-                  className="px-3 py-1 bg-info/15 text-info-ink rounded-full text-sm font-medium"
+                  className="px-3 py-1 bg-info/10 text-info-ink rounded-full text-sm font-medium"
                 >
                   {spell.name}
                 </span>
@@ -1005,10 +1013,10 @@ export const FantasyD20CharacterView: React.FC<FantasyD20CharacterViewProps> = (
       )}
 
       {/* Allies & Organizations */}
-      {data.alliesAndOrganizations && data.alliesAndOrganizations.name && (
+      {(data.alliesAndOrganizations?.name || data.alliesAndOrganizations?.description) && (
         <div className="bg-paper border border-ink/10 rounded-lg p-3 mb-4">
           <h4 className="text-sm font-semibold text-ink-secondary mb-1">
-            {data.alliesAndOrganizations.name}
+            {data.alliesAndOrganizations.name || 'Allies & Organizations'}
           </h4>
           <p className="text-sm text-ink-secondary whitespace-pre-wrap">{data.alliesAndOrganizations.description}</p>
         </div>

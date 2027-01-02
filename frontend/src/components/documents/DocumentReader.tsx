@@ -22,10 +22,17 @@
 
 import { useEffect, useState } from 'react';
 import { ExternalLink, FileText, Loader2, Pencil, Save, X } from 'lucide-react';
+import ErrorLine from '@/components/common/ErrorLine';
 import Markdown from '@/components/common/Markdown';
 import { Modal, Button, Textarea } from '@/components/ui';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
-import { apiErrorMessage } from '@/utils/errors';
+import SignedOutNotice from '@/components/common/SignedOutNotice';
+import { useCompactLayout } from '@/contexts/LayoutContext';
+import { useLeaveQuestion } from '@/hooks/useLeaveQuestion';
+import { useUnsavedWorkGuard } from '@/hooks/useUnsavedWorkGuard';
+import { apiErrorMessage, messageFor, SaidError } from '@/utils/errors';
+import { typedDocumentTooLong } from '@/utils/documentLimits';
+import { saidByNotice } from '@/utils/signedOut';
 import api from '@/services/api';
 import '@/styles/note-markdown.css';
 
@@ -131,8 +138,8 @@ export default function DocumentReader({
     fetch(url, { credentials: 'include', cache: 'no-cache' })
       .then(async (res) => {
         if (!res.ok) {
-          throw new Error(
-            res.status === 404 ? 'This document is not available to you.' : 'Could not load the document.'
+          throw new SaidError(
+            res.status === 404 ? 'This document is not available to you.' : 'Could not load the document. Reload the page to try again.'
           );
         }
         return res.text();
@@ -141,7 +148,7 @@ export default function DocumentReader({
         if (!cancelled) setText(body);
       })
       .catch((err: unknown) => {
-        if (!cancelled) setLoadError(err instanceof Error ? err.message : 'Could not load the document.');
+        if (!cancelled) setLoadError(messageFor(err) ?? 'Could not load the document. Reload the page to try again.');
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -163,6 +170,7 @@ export default function DocumentReader({
   // Closing, or cancelling the edit, drops the draft. Ask first once it differs
   // from what is saved.
   const hasChanges = editing && draft !== (text ?? '');
+  const signedOut = useUnsavedWorkGuard(isOpen && hasChanges);
   const requestClose = () => {
     if (hasChanges) setConfirmingDiscard('close');
     else onClose();
@@ -171,15 +179,24 @@ export default function DocumentReader({
     if (hasChanges) setConfirmingDiscard('cancel');
     else setEditing(false);
   };
+  // Leaving the page drops the draft too. On the compact layout the browser's
+  // Back closes the reader, which asks as it does.
+  const leaving = useLeaveQuestion(hasChanges, { holdBack: !useCompactLayout() });
   const discardChanges = () => {
     const wanted = confirmingDiscard;
     setConfirmingDiscard(null);
-    if (wanted === 'close') onClose();
+    if (leaving.asking) leaving.answer(true);
+    else if (wanted === 'close') onClose();
     else setEditing(false);
   };
 
   const handleSave = async () => {
     if (!documentId) return;
+    const tooLong = typedDocumentTooLong(draft);
+    if (tooLong) {
+      setSaveError(tooLong);
+      return;
+    }
     setSaving(true);
     setSaveError(null);
     try {
@@ -188,6 +205,7 @@ export default function DocumentReader({
       setEditing(false);
       onSaved?.(asset.id, asset.fileSize);
     } catch (err) {
+      if (saidByNotice(err)) return;
       // The server's own wording, which says what was wrong with the text.
       setSaveError(apiErrorMessage(err) ?? 'Could not save the document. Your text is still here.');
     } finally {
@@ -226,7 +244,7 @@ export default function DocumentReader({
                 <X className="w-4 h-4" />
                 Cancel
               </Button>
-              <Button type="button" onClick={handleSave} disabled={saving} className="flex items-center gap-2">
+              <Button type="button" onClick={handleSave} busy={saving} className="flex items-center gap-2">
                 {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
                 Save
               </Button>
@@ -254,12 +272,14 @@ export default function DocumentReader({
              what makes it harmless is how it is rendered and served, not what
              is stripped here. A refused save keeps the text and shows why. */
           <>
+            {signedOut && <SignedOutNotice />}
             {saveError && (
-              <p className="text-xs text-danger-ink mb-2" role="alert">
+              <ErrorLine className="text-xs text-danger-ink mb-2">
                 {saveError}
-              </p>
+              </ErrorLine>
             )}
             <Textarea
+              // No shared limit: a document is measured in bytes, as it is saved.
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
               aria-label={`Edit ${name}`}
@@ -320,9 +340,9 @@ export default function DocumentReader({
             Loading…
           </div>
         ) : loadError ? (
-          <p className="text-sm text-danger-ink" role="alert">
+          <ErrorLine className="text-sm text-danger-ink">
             {loadError}
-          </p>
+          </ErrorLine>
         ) : format === 'markdown' ? (
           /* The shared renderer: raw HTML off, unsafe links stripped, tables and
              single-newline breaks on. See components/common/Markdown. */
@@ -337,14 +357,17 @@ export default function DocumentReader({
       </div>
     </Modal>
     <ConfirmDialog
-      isOpen={confirmingDiscard !== null}
+      isOpen={confirmingDiscard !== null || leaving.asking}
       title="Discard your changes?"
-      message={`Your changes to "${name}" have not been saved. If you ${confirmingDiscard === 'cancel' ? 'cancel' : 'close it'} now, they are lost.`}
+      message={`Your changes to "${name}" have not been saved. If you ${leaving.asking ? 'leave' : confirmingDiscard === 'cancel' ? 'cancel' : 'close it'} now, they are lost.`}
       confirmLabel="Discard changes"
       cancelLabel="Keep editing"
       variant="danger"
       onConfirm={discardChanges}
-      onCancel={() => setConfirmingDiscard(null)}
+      onCancel={() => {
+        setConfirmingDiscard(null);
+        leaving.answer(false);
+      }}
     />
     </>
   );

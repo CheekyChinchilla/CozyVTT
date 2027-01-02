@@ -17,8 +17,6 @@ import { prisma, createTestUser, createTestCampaign, cleanupCampaigns, cleanupUs
 import { createWsTestServer, waitForEvent, WsTestServer } from '../../__tests__/helpers/websocket-test-server';
 import { toJson } from '../../utils/prisma-json';
 
-jest.setTimeout(30000);
-
 const app = createTestApp();
 let server: WsTestServer;
 let gmId: string;
@@ -75,7 +73,7 @@ const litMapWith = async (tokens: Record<string, unknown>[]) => {
   const mapId = (await prisma.map.create({
     data: {
       campaignId, name: 'Shown', imageUrl: '/api/assets/maps/x', baseLayerUrl: '/api/assets/maps/x',
-      width: 10, height: 10, gridSize: 50, annotations: [], lightingEnabled: true, globalIllumination: true, tokens: toJson(tokens),
+      width: 10, height: 10, gridSize: 50, annotations: [], fogEnabled: false, lightingEnabled: true, globalIllumination: true, tokens: toJson(tokens),
     },
   })).id;
   await prisma.campaign.update({ where: { id: campaignId }, data: { currentMapId: mapId } });

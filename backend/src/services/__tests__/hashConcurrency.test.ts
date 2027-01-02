@@ -4,7 +4,7 @@
  * Argon2 takes 64 MB a hash and runs on libuv's four threads, which file
  * reads share. A correct password is never counted by the sign-in limits, so
  * a flood of sign-ins with one could fill the pool, stall file serving and
- * push the 512 MB container towards its memory limit. Every hash and check
+ * push the container towards its memory limit. Every hash and check
  * now waits for one of HASH_SLOTS turns; at most HASH_QUEUE_MAX wait, each
  * for at most HASH_WAIT_MS, and a caller beyond either is told the server is
  * busy (the routes answer 503).

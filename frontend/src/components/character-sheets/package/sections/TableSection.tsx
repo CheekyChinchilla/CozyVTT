@@ -24,6 +24,7 @@ import { formulaText, numberText, optionLabel, storedNumber, storedText, tableRo
 import { rowRolls } from '../rolls';
 import { RollButton } from '../RollButton';
 import { Ticked } from '../Ticked';
+import { namesApartAcross } from '@/utils/namesApart';
 import { SectionFrame } from './SectionFrame';
 import { PACKAGE_TABLE, PACKAGE_TABLE_LABEL } from './tableClasses';
 
@@ -47,13 +48,15 @@ export const TableSection: React.FC<{ section: PackageTableSection; reading: She
   // With several rolls on a row, each button shows its label, so they can be told apart.
   const labelled = listed > 1;
 
-  const rollFor = (row: TableRow): ReactNode => {
+  const made = rolls ? rows.map((row) => rowRolls(section, row, reading.values)) : [];
+  const rollNames = namesApartAcross(made.map((ofRow) => ofRow.map((roll) => roll.name)));
+
+  const rollFor = (index: number): ReactNode => {
     if (!onRoll) return null;
-    const made = rowRolls(section, row, reading.values);
-    if (!labelled) return made.map((roll) => <RollButton key={roll.name} roll={roll} onRoll={onRoll} />);
+    if (!labelled) return made[index].map((roll, place) => <RollButton key={roll.name} roll={roll} called={rollNames[index][place]} onRoll={onRoll} />);
     return (
       <div className="flex items-center justify-end gap-1 whitespace-nowrap">
-        {made.map((roll) => <RollButton key={roll.label ?? roll.name} roll={roll} onRoll={onRoll} text={roll.label} />)}
+        {made[index].map((roll, place) => <RollButton key={roll.label ?? roll.name} roll={roll} called={rollNames[index][place]} onRoll={onRoll} text={roll.label} />)}
       </div>
     );
   };
@@ -81,7 +84,7 @@ export const TableSection: React.FC<{ section: PackageTableSection; reading: She
                   ) : (
                     <td key={column.id} className="px-3 py-2 text-ink">{cell(column, row, reading.values)}</td>
                   )))}
-                  {rolls && <td className="px-1 py-1 text-right">{rollFor(row)}</td>}
+                  {rolls && <td className="px-1 py-1 text-right">{rollFor(index)}</td>}
                 </tr>
               ))}
             </tbody>

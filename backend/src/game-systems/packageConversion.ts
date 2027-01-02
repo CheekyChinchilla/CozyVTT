@@ -83,7 +83,7 @@ import { openPartIds } from './gmOnlyMarks';
 import {
   flexibleConversionRecordSchema, type FlexibleCharacterData, type FlexibleConversionRecord, type FlexibleSection,
 } from '../validators/game-systems/flexible.schema';
-import { MAX_NOTE_CONTENT_LENGTH, MAX_NOTE_TITLE_LENGTH } from '../validators/personalNotes';
+import { MAX_NOTE_CONTENT_LENGTH, MAX_NOTE_TITLE_LENGTH } from '../validators/noteLimits';
 import { STAT_BLOCK_LIMITS } from '../validators/statBlockLimits';
 import { MAX_STAT_BLOCK_LENGTH } from '../validators/statBlock';
 import { MAX_REQUEST_BODY_BYTES } from '../middleware/bodyParsers';

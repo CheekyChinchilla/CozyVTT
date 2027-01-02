@@ -33,6 +33,7 @@
 
 import express, { type Express, type NextFunction, type Request, type RequestHandler, type Response, type Router } from 'express';
 import crypto from 'crypto';
+import type { Prisma } from '@prisma/client';
 import session, { type Session, type SessionData } from 'express-session';
 import { prisma } from '../config/database';
 import logger from '../utils/logger';
@@ -49,7 +50,9 @@ import {
   isExpired,
   storedPermissions,
 } from '../services/apiKeys';
-import { PERMISSIONS, grantedLevel, hasLevel, routeAccess, type PermissionSpec } from '../services/apiKeyPermissions';
+import { PERMISSIONS, grantedLevel, hasLevel, routeAccess, type KeyPermissions, type PermissionSpec } from '../services/apiKeyPermissions';
+import type { Refusal } from '../utils/refused';
+import { route, sendRefusal } from './route';
 
 /** The 403 for a route keys may not use. */
 export const KEY_ROUTE_REFUSED = 'API keys cannot be used for this endpoint';
@@ -93,13 +96,13 @@ export const apiKeyFailureLimiter = failureLimiter({
   },
 });
 
-function refuseKey(req: Request, res: Response, message: string): void {
+/** Count a wrong key against the address it came from: what it is answered. */
+export function countWrongKey(req: Request, message: string): Refusal<401 | 429> {
   if (apiKeyFailureLimiter.peek(addressKey(req)).lockedUntil !== null) {
-    res.status(429).json({ error: 'Rate Limited', message: 'Too many invalid API key attempts. Please try again later.' });
-    return;
+    return { status: 429, error: 'Rate Limited', message: 'Too many invalid API key attempts. Please try again later.' };
   }
   apiKeyFailureLimiter.recordFailure(req);
-  res.status(401).json({ error: 'Unauthorized', message });
+  return wrongKey(message);
 }
 
 /**
@@ -148,66 +151,66 @@ function sameHash(a: string, b: string): boolean {
   return left.length === right.length && crypto.timingSafeEqual(left, right);
 }
 
+const wrongKey = (message: string): Refusal<401> => ({ status: 401, error: 'Unauthorized', message });
+const forbidden = (message: string): Refusal<403> => ({ status: 403, error: 'Forbidden', message });
+
+/** The key a request sends, as it is stored now with its owner, or why it is no good. */
+async function keySentWith(req: Request, now: Date, db: Prisma.TransactionClient = prisma) {
+  const raw = req.headers[API_KEY_HEADER];
+  // Sent twice, Node joins the two with a comma, which matches no key.
+  const presented = typeof raw === 'string' ? raw.trim() : '';
+  if (!(await apiKeysEnabledOnInstance(db))) return { refused: forbidden('API keys are turned off on this server') };
+  if (presented === '' || presented.length > MAX_PRESENTED_LENGTH) return { refused: wrongKey('Invalid API key') };
+  const presentedHash = hashApiKey(presented);
+  const row = await db.apiKey.findUnique({
+    where: { keyHash: presentedHash },
+    include: {
+      user: { select: { id: true, platformRole: true, apiKeysEnabled: true, isApproved: true, mustChangePassword: true } },
+    },
+  });
+  if (!row || !sameHash(row.keyHash, presentedHash)) return { refused: wrongKey('Invalid API key') };
+  if (isExpired(row.expiresAt, now)) return { refused: wrongKey('API key has expired') };
+  // Read on every request, so taking keys away from an account, or demoting
+  // it, applies to its keys at once.
+  if (!accountMayHoldKeys(row.user)) return { refused: forbidden('API keys are not enabled for your account') };
+  return { row };
+}
+
 /** Check the key a request sends, and make the request its owner's. */
-export async function authenticateApiKey(req: Request, res: Response, next: NextFunction): Promise<void> {
+export const authenticateApiKey = route('check the API key', async function authenticateApiKey(req: Request, res, next: NextFunction) {
   if (!presentsApiKey(req)) {
     next();
     return;
   }
-  const raw = req.headers[API_KEY_HEADER];
-  // Sent twice, Node joins the two with a comma, which matches no key.
-  const presented = typeof raw === 'string' ? raw.trim() : '';
-  try {
-    if (!(await apiKeysEnabledOnInstance())) {
-      res.status(403).json({ error: 'Forbidden', message: 'API keys are turned off on this server' });
-      return;
-    }
-    if (presented === '' || presented.length > MAX_PRESENTED_LENGTH) {
-      refuseKey(req, res, 'Invalid API key');
-      return;
-    }
-    const presentedHash = hashApiKey(presented);
-    const row = await prisma.apiKey.findUnique({
-      where: { keyHash: presentedHash },
-      include: {
-        user: { select: { id: true, platformRole: true, apiKeysEnabled: true, isApproved: true, mustChangePassword: true } },
-      },
-    });
-    if (!row || !sameHash(row.keyHash, presentedHash)) {
-      refuseKey(req, res, 'Invalid API key');
-      return;
-    }
-    const now = new Date();
-    if (isExpired(row.expiresAt, now)) {
-      refuseKey(req, res, 'API key has expired');
-      return;
-    }
-    // Read on every request, so taking keys away from an account, or demoting
-    // it, applies to its keys at once.
-    if (!accountMayHoldKeys(row.user)) {
-      res.status(403).json({ error: 'Forbidden', message: 'API keys are not enabled for your account' });
-      return;
-    }
+  const now = new Date();
+  const { row, refused } = await keySentWith(req, now);
+  if (refused) {
+    sendRefusal(res, refused.status === 401 ? countWrongKey(req, refused.message) : refused);
+    return;
+  }
 
-    // Written at most once a minute per key, and only if no other request
-    // wrote it since.
-    if (row.lastUsedAt === null || now.getTime() - row.lastUsedAt.getTime() >= LAST_USED_THROTTLE_MS) {
-      await prisma.apiKey
-        .updateMany({
+  // Written at most once a minute per key, and only if no other request
+  // wrote it since. Where something else has the key's row, such as the
+  // deletion of its account, a later request writes it: this one does not
+  // wait.
+  if (row.lastUsedAt === null || now.getTime() - row.lastUsedAt.getTime() >= LAST_USED_THROTTLE_MS) {
+    // Asks nobody: it is the server's own note.
+    await prisma
+      .$transaction(async (tx) => {
+        const free = await tx.$queryRaw<unknown[]>`SELECT id FROM "ApiKey" WHERE id = ${row.id} FOR NO KEY UPDATE SKIP LOCKED`;
+        if (free.length === 0) return;
+        await tx.apiKey.updateMany({
           where: { id: row.id, OR: [{ lastUsedAt: null }, { lastUsedAt: { lt: new Date(now.getTime() - LAST_USED_THROTTLE_MS) } }] },
           data: { lastUsedAt: now },
-        })
-        .catch((err: unknown) => logger.error('Failed to record when an API key was last used', { err, apiKeyId: row.id }));
-    }
-
-    req.apiKey = { id: row.id, userId: row.user.id, permissions: storedPermissions(row.permissions) };
-    req.session = keySession(row.user);
-    next();
-  } catch (error) {
-    logger.error('Error checking an API key', { err: error });
-    res.status(500).json({ error: 'Internal Server Error', message: 'Failed to check the API key' });
+        });
+      })
+      .catch((err: unknown) => logger.error('Failed to record when an API key was last used', { err, apiKeyId: row.id }));
   }
-}
+
+  req.apiKey = { id: row.id, userId: row.user.id, permissions: storedPermissions(row.permissions) };
+  req.session = keySession(row.user);
+  next();
+});
 
 /**
  * Refuse a change a key may not make inside a route it may use: 403, and
@@ -295,6 +298,19 @@ function refuseRoute(res: Response, message = KEY_ROUTE_REFUSED): void {
   res.status(403).json({ error: 'Forbidden', message });
 }
 
+/** What the gate says of a route: the permission it needs, which these have, or why they may not use it. */
+function routeFor(permissions: KeyPermissions, route: ExpressRoute, req: Request): { permission: keyof typeof PERMISSIONS } | { refused: string } {
+  const path = routeTables.get(req.app as Express)?.get(route);
+  if (path === undefined) return { refused: KEY_ROUTE_REFUSED };
+  const access = routeAccess(req.method, path);
+  if (access.kind === 'excluded') return { refused: KEY_ROUTE_REFUSED };
+  if (!hasLevel(permissions, access.permission, access.level)) {
+    const granted = grantedLevel(permissions, access.permission);
+    return { refused: `This API key needs ${access.level} access to ${access.permission} (it has ${granted})` };
+  }
+  return { permission: access.permission };
+}
+
 /** The gate itself: whether a key request may go on to `route`'s handlers. */
 function keyMayUseRoute(route: ExpressRoute, req: Request, res: Response): boolean {
   const key = req.apiKey;
@@ -304,19 +320,9 @@ function keyMayUseRoute(route: ExpressRoute, req: Request, res: Response): boole
     refuseRoute(res);
     return false;
   }
-  const path = routeTables.get(req.app as Express)?.get(route);
-  if (path === undefined) {
-    refuseRoute(res);
-    return false;
-  }
-  const access = routeAccess(req.method, path);
-  if (access.kind === 'excluded') {
-    refuseRoute(res);
-    return false;
-  }
-  if (!hasLevel(key.permissions, access.permission, access.level)) {
-    const granted = grantedLevel(key.permissions, access.permission);
-    refuseRoute(res, `This API key needs ${access.level} access to ${access.permission} (it has ${granted})`);
+  const access = routeFor(key.permissions, route, req);
+  if ('refused' in access) {
+    refuseRoute(res, access.refused);
     return false;
   }
   // Outside the administration areas a key is an ordinary user's, whatever
@@ -327,6 +333,29 @@ function keyMayUseRoute(route: ExpressRoute, req: Request, res: Response): boole
   const spec: PermissionSpec = PERMISSIONS[access.permission];
   if (!spec.adminOnly) req.session.platformRole = 'USER';
   return true;
+}
+
+/**
+ * Have a transaction that reads the database as it was when it began
+ * (utils/serializable.ts) notice what was changed since of the key a request
+ * sends, of its owner and of whether the server takes keys. A row that is
+ * another by now refuses the lock, as PostgreSQL refuses any write to it, and
+ * the transaction is run again with what is stored now. Nothing waits here: a
+ * row somebody is changing just now is passed over.
+ */
+export async function noticeKeyChanges({ apiKey }: Request, tx: Prisma.TransactionClient): Promise<void> {
+  if (!apiKey) return;
+  await tx.$queryRaw`SELECT id FROM "ApiKey" WHERE id = ${apiKey.id} FOR SHARE SKIP LOCKED`;
+  await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${apiKey.userId} FOR SHARE SKIP LOCKED`;
+  await tx.$queryRaw`SELECT id FROM "SystemSettings" FOR SHARE SKIP LOCKED`;
+}
+
+/** Why the key a request sends would not let it onto its route now, asked on the connection of `db`, or null where it would. */
+export async function keyRefusalNow(req: Request, db: Prisma.TransactionClient): Promise<Refusal | null> {
+  const { row, refused } = await keySentWith(req, new Date(), db);
+  if (refused) return refused;
+  const access = routeFor(storedPermissions(row.permissions), req.route as ExpressRoute, req);
+  return 'refused' in access ? forbidden(access.refused) : null;
 }
 
 const GATED = Symbol.for('cozyvtt.apiKeyRouteGate');

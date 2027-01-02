@@ -4,7 +4,7 @@
  * test file can let it finish before they close the database.
  */
 
-import { backgroundWork, inBackground, inBackgroundAfter } from '../backgroundWork';
+import { backgroundWork, inBackground, inBackgroundAfter, waitAMomentFor } from '../backgroundWork';
 import logger from '../logger';
 
 /** A promise and the function that settles it. */
@@ -130,5 +130,33 @@ describe('backgroundWork', () => {
       timers.mockRestore();
     }
     await backgroundWork.finished();
+  });
+});
+
+describe('waitAMomentFor', () => {
+  it('has the caller wait for work that ends in time', async () => {
+    let done = false;
+    await waitAMomentFor('a test notice', async () => {
+      await tick();
+      done = true;
+    }, 1_000);
+    expect(done).toBe(true);
+  });
+
+  it('lets the caller go on without work that does not, which goes on and is counted', async () => {
+    const { opened, open } = gate();
+    await waitAMomentFor('a test notice', () => opened, 20);
+    expect(backgroundWork.underWay).toEqual(['a test notice']);
+    open();
+    await backgroundWork.finished();
+    expect(backgroundWork.count).toBe(0);
+  });
+
+  it('never fails for work that does', async () => {
+    const logged = jest.spyOn(logger, 'error').mockImplementation(() => logger);
+    await waitAMomentFor('a test notice', () => Promise.reject(new Error('gone')), 1_000);
+    await backgroundWork.finished();
+    expect(logged).toHaveBeenCalledTimes(1);
+    logged.mockRestore();
   });
 });

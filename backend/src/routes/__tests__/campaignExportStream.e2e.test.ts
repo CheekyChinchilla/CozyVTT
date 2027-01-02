@@ -2,7 +2,7 @@
  * Campaign export, streamed.
  *
  * The export built the whole archive in memory and then sent it, holding it
- * twice at the end, inside a backend whose container has 512 MB for every
+ * twice at the end, inside a backend whose container has a few hundred MB for every
  * table. One export of a campaign with a few large maps could end the
  * server, and nothing checked its size against the limit an import would
  * accept. The archive now goes to the response as it is made, after a check
@@ -22,15 +22,19 @@ const SCRATCH = fs.mkdtempSync(path.join(os.tmpdir(), 'cozyvtt-export-stream-'))
 const UPLOAD_DIR = path.join(SCRATCH, 'uploads');
 process.env.UPLOAD_DIR = UPLOAD_DIR;
 
+import { MemoryStore } from 'express-session';
 import request from 'supertest';
 import { createTestApp } from '../../__tests__/helpers/test-app';
 import { readZip } from '../../__tests__/helpers/zipFixtures';
 import { prisma, createTestUser, createTestCampaign, cleanupUsers, TEST_PASSWORD } from '../../__tests__/helpers/db';
 import { prisma as appPrisma } from '../../config/database';
 import logger from '../../utils/logger';
+import { EXPORTS } from '../../services/exportsAtOnce';
+import { SIGN_IN_ASKED } from '../../services/signedIn';
 
 const MB = 1024 * 1024;
-const app = createTestApp();
+const signIns = new MemoryStore();
+const app = createTestApp(signIns);
 const PNG_SIGNATURE = Buffer.from('89504e470d0a1a0a', 'hex');
 
 let gmId: string;
@@ -92,8 +96,8 @@ afterAll(async () => {
   fs.rmSync(SCRATCH, { recursive: true, force: true });
 });
 
-/** GET the export over a real socket, calling `onFirstChunk` when its first bytes arrive. */
-function exportOverSocket(onFirstChunk: () => void): Promise<{ status: number; headers: http.IncomingHttpHeaders; body: Buffer }> {
+/** GET the export over a real socket, calling `onFirstChunk` when its first bytes arrive. No more is taken until what it returns has come. */
+function exportOverSocket(onFirstChunk: () => void | Promise<void>): Promise<{ status: number; headers: http.IncomingHttpHeaders; body: Buffer }> {
   return new Promise((resolve, reject) => {
     http
       .get({ host: '127.0.0.1', port, path: `/api/campaigns/${campaignId}/export`, headers: { Cookie: cookie } }, (res) => {
@@ -102,7 +106,11 @@ function exportOverSocket(onFirstChunk: () => void): Promise<{ status: number; h
         res.on('data', (chunk: Buffer) => {
           if (first) {
             first = false;
-            onFirstChunk();
+            const held = onFirstChunk();
+            if (held) {
+              res.pause();
+              void held.then(() => { res.resume(); });
+            }
           }
           chunks.push(chunk);
         });
@@ -172,7 +180,7 @@ describe('a campaign export', () => {
       });
 
       expect(ended).toBe('cut off');
-      expect(failed.mock.calls.some((call) => (call as unknown[])[0] === 'Campaign export stopped part-way')).toBe(true);
+      expect(failed.mock.calls.some((call) => (call as unknown[])[0] === 'Failed to export campaign')).toBe(true);
       expect((await agent.get('/api/auth/me')).status).toBe(200);
     } finally {
       fs.chmodSync(path.join(UPLOAD_DIR, 'Locked Keep.png'), 0o600);
@@ -192,7 +200,7 @@ describe('a campaign export', () => {
           return false;
         }
       }).length;
-    const failed = jest.spyOn(logger, 'error');
+    const said = jest.spyOn(logger, 'info');
 
     await new Promise<void>((resolve, reject) => {
       const req = http.get({ host: '127.0.0.1', port, path: `/api/campaigns/${campaignId}/export`, headers: { Cookie: cookie } }, (res) => {
@@ -209,7 +217,7 @@ describe('a campaign export', () => {
       req.on('error', () => {});
       req.setTimeout(30_000, () => reject(new Error('the export never got going')));
     });
-    const stopped = () => failed.mock.calls.some((call) => (call as unknown[])[0] === 'Campaign export stopped part-way');
+    const stopped = () => said.mock.calls.some((call) => (call as unknown[])[0] === 'An answer ended part-way: the client went away');
     for (let tries = 0; tries < 100 && (!stopped() || handles() > 0); tries++) await new Promise((resolve) => setTimeout(resolve, 20));
 
     expect(stopped()).toBe(true);
@@ -281,6 +289,38 @@ describe('a campaign export', () => {
         'Without audio it is 2 MB: turn off Include audio assets and export again.'
     );
     // And without audio it goes through.
+    expect((await agent.get(`/api/campaigns/${campaignId}/export`)).status).toBe(200);
+  });
+
+  it('goes on past the time a sign-in lasts with no other request', async () => {
+    await mapWithPicture('Long Hall', 8 * MB);
+    await mapWithPicture('Longer Hall', 8 * MB);
+    jest.replaceProperty(SIGN_IN_ASKED, 'againAfterMs', 0);
+    const lasts = 500;
+    signIns.all((_err, sessions) => {
+      for (const [id, session] of Object.entries(sessions ?? {})) signIns.set(id, { ...session, cookie: Object.assign(session.cookie, { expires: new Date(Date.now() + lasts) }) });
+    });
+    const res = await exportOverSocket(() => new Promise((resolve) => { setTimeout(resolve, 2 * lasts); }));
+    expect(res.status).toBe(200);
+    expect((await readZip(res.body)).filter((e) => e.path.endsWith('.png')).map((e) => e.uncompressedSize)).toEqual([8 * MB, 8 * MB]);
+  });
+
+  it('is refused while the server is at as many exports as it takes, and goes through once it is not', async () => {
+    await mapWithPicture('Waiting Keep', 1000);
+    const { data, waitMs } = EXPORTS;
+    Object.assign(EXPORTS, { data: { ofOwner: 1, inAll: 0 }, waitMs: 50 });
+    try {
+      const res = await agent.get(`/api/campaigns/${campaignId}/export`);
+      expect(res.status).toBe(503);
+      expect(res.headers['content-type']).toMatch(/^application\/json/);
+      expect(res.headers['content-disposition']).toBeUndefined();
+      expect(res.body).toEqual({
+        error: 'Service Unavailable',
+        message: 'The server is busy with other exports, so nothing was exported. Try again in a moment.',
+      });
+    } finally {
+      Object.assign(EXPORTS, { data, waitMs });
+    }
     expect((await agent.get(`/api/campaigns/${campaignId}/export`)).status).toBe(200);
   });
 });

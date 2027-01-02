@@ -12,7 +12,9 @@
 import { describe, it, expect, vi } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import { useMeasureTools } from '../tools/useMeasureTools';
+import { measuredAt } from '../coords';
 import type { PointerAt } from '../tools/types';
+import type { GridType } from '@/utils/rules/mapGrid';
 import type { MapPointer, PointerKind } from '../mapPointer';
 
 type Square = { x: number; y: number };
@@ -37,12 +39,15 @@ function on(square: Square, how: 'mouse' | 'tap' | 'drag' | 'pen'): PointerAt {
   };
 }
 
-function setup(who: 'GM' | 'PLAYER', options: { hasToken?: boolean; movableAt?: Square; holding?: { now: boolean } } = {}) {
+function setup(who: 'GM' | 'PLAYER', options: { hasToken?: boolean; movableAt?: Square; holding?: { now: boolean }; gridType?: GridType } = {}) {
+  const map = { gridType: options.gridType ?? 'square' };
   const view = renderHook(() => useMeasureTools({
     isGM: who === 'GM',
+    cells: { type: map.gridType, cols: 20, rows: 20 },
+    scale: { perCell: 5, unit: 'ft' },
     markDirty: vi.fn(),
     measuresFromToken: () => options.hasToken ?? true,
-    picksUpAt: (s) => options.movableAt !== undefined && s.x === options.movableAt.x && s.y === options.movableAt.y,
+    picksUpAt: ({ gridCoords }) => options.movableAt !== undefined && gridCoords.x === options.movableAt.x && gridCoords.y === options.movableAt.y,
     holdsToken: () => options.holding?.now ?? false,
   }));
   act(() => { view.result.current.handleToggleRuler(); });
@@ -62,7 +67,9 @@ function setup(who: 'GM' | 'PLAYER', options: { hasToken?: boolean; movableAt?: 
     act(() => { tools().tool.up?.(on(to, how)); });
     return took;
   };
-  return { tools, press, drag };
+  /** Another map comes on, or this one's grid is changed. */
+  const turnTo = (gridType: GridType) => { map.gridType = gridType; view.rerender(); };
+  return { tools, press, drag, turnTo };
 }
 
 const ends = (t: { rulerOrigin: Square | null; rulerEnd: Square | null }) => ({ origin: t.rulerOrigin, end: t.rulerEnd });
@@ -209,4 +216,87 @@ describe("the GM's start before its end", () => {
 
     expect(tools().rulerStartByTouch).toBe(false);
   });
+});
+
+// The pointer gives the exact point on a map with no grid, and on one of hexes.
+describe.each(['none', 'hex-rows', 'hex-columns'] as const)('on a map whose positions hold fractions (%s)', (gridType) => {
+  it('measures between the exact points of the presses', () => {
+    const { tools, drag } = setup('GM', { gridType });
+
+    drag({ x: 1.7, y: 1.2 }, { x: 4.05, y: 6.9 });
+
+    expect(ends(tools())).toEqual({ origin: { x: 1.7, y: 1.2 }, end: { x: 4.05, y: 6.9 } });
+  });
+});
+
+describe('a pen on a map with no grid', () => {
+  // A pen's press moves a pixel or two before it lifts: that is a tap.
+  it("takes a press that all but holds still as a tap, and one that moves away as a drag", () => {
+    const { tools, drag } = setup('GM', { gridType: 'none' });
+
+    drag({ x: 1.7, y: 1.2 }, { x: 1.74, y: 1.23 }, 'pen');
+    expect(ends(tools())).toEqual({ origin: { x: 1.7, y: 1.2 }, end: null });
+    drag({ x: 4.5, y: 1.2 }, { x: 4.55, y: 1.2 }, 'pen');
+    expect(ends(tools())).toEqual({ origin: { x: 1.7, y: 1.2 }, end: { x: 4.5, y: 1.2 } });
+
+    drag({ x: 2.1, y: 2.1 }, { x: 2.6, y: 2.4 }, 'pen');
+    expect(ends(tools())).toEqual({ origin: { x: 2.1, y: 2.1 }, end: { x: 2.6, y: 2.4 } });
+  });
+});
+
+// On hexes a pen's press is a tap while it stays in its hex, as in its square
+// on a map of squares, however near or far the map is zoomed.
+describe.each([['hex-rows', { x: 1, y: 0 }], ['hex-columns', { x: 0, y: 1 }]] as const)('a pen on a map of hexes (%s)', (gridType, next) => {
+  const middle = measuredAt({ type: gridType, cols: 20, rows: 20 }, { x: 4.2, y: 6.3 });
+  /** This far from the middle of the hex towards the middle of the next one, 1 cell on. */
+  const towardsNext = (cells: number): Square => ({ x: middle.x + next.x * cells, y: middle.y + next.y * cells });
+
+  it('measures to the second tap where the first slid inside its hex', () => {
+    const { tools, press, drag } = setup('GM', { gridType });
+
+    // 20 pixels of the screen, well past a tap's slop.
+    drag(towardsNext(-0.2), towardsNext(0.2), 'pen');
+    expect(ends(tools())).toEqual({ origin: towardsNext(-0.2), end: null });
+    press(towardsNext(3), 'pen');
+
+    expect(ends(tools())).toEqual({ origin: towardsNext(-0.2), end: towardsNext(3) });
+  });
+
+  it('measures a press that lifts in the next hex, however few pixels it moved', () => {
+    const { tools, drag } = setup('GM', { gridType });
+
+    // 4 pixels of the screen, across the edge between the two.
+    drag(towardsNext(0.46), towardsNext(0.54), 'pen');
+
+    expect(ends(tools())).toEqual({ origin: towardsNext(0.46), end: towardsNext(0.54) });
+    expect(tools().rulerStartByTouch).toBe(false);
+  });
+
+  it("ends a finger's drag where it lifts, inside one hex too", () => {
+    const { tools, drag } = setup('GM', { gridType });
+
+    drag(towardsNext(-0.2), towardsNext(0.2));
+
+    expect(ends(tools())).toEqual({ origin: towardsNext(-0.2), end: towardsNext(0.2) });
+  });
+});
+
+// An exact point is no square, and a square's number no point.
+it("starts again on a map of the other kind, still in hand", () => {
+  const { tools, press, turnTo } = setup('GM', { gridType: 'none' });
+  press({ x: 1.7, y: 1.2 }, 'tap');
+  press({ x: 4.05, y: 6.9 }, 'tap');
+
+  turnTo('square');
+
+  expect(ends(tools())).toEqual({ origin: null, end: null });
+  expect(tools().showRuler).toBe(true);
+});
+
+it('asks for a token to pick up at the exact point pressed', () => {
+  const { tools, press } = setup('PLAYER', { movableAt: { x: 2.5, y: 3.25 }, gridType: 'none' });
+
+  expect(press({ x: 2.5, y: 3.25 }, 'tap')).toBe(false);
+  expect(press({ x: 2.4, y: 3.25 }, 'tap')).toBe(true);
+  expect(tools().rulerEnd).toEqual({ x: 2.4, y: 3.25 });
 });

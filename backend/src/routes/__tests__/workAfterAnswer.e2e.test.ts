@@ -12,6 +12,7 @@
 import request from 'supertest';
 import { createTestApp } from '../../__tests__/helpers/test-app';
 import { endTestFile } from '../../__tests__/helpers/testFileEnd';
+import { createWsTestServer, WsTestServer } from '../../__tests__/helpers/websocket-test-server';
 import { prisma as appPrisma } from '../../config/database';
 import {
   prisma,
@@ -28,6 +29,7 @@ describe('the end of a test file, after a token change', () => {
   let gmId: string;
   let campaignId: string;
   let mapId: string;
+  let server: WsTestServer;
   let gm: ReturnType<typeof request.agent>;
 
   beforeAll(async () => {
@@ -52,9 +54,15 @@ describe('the end of a test file, after a token change', () => {
     gm = request.agent(app);
     const res = await gm.post('/api/auth/login').send({ email: gmUser.email, password: TEST_PASSWORD });
     expect(res.status).toBe(200);
+    // The table is on the map, and there is a socket server to send it by:
+    // without one a re-send ends before it reads anything.
+    await prisma.campaign.update({ where: { id: campaignId }, data: { currentMapId: mapId } });
+    server = await createWsTestServer();
   });
 
   afterAll(async () => {
+    await server.close();
+    await prisma.campaign.update({ where: { id: campaignId }, data: { currentMapId: null } });
     await cleanupCampaigns([campaignId]);
     await cleanupUsers([gmId]);
   });

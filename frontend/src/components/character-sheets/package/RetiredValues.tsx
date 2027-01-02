@@ -32,6 +32,7 @@ import { KeptValuesPanel } from '../KeptValuesPanel';
 import { Anchored, scrollToAnchor } from './SectionLinks';
 import { GmOnlyTag } from './GmOnlyTag';
 import { numberText, ownKeys, storedText } from './sheetValues';
+import { namesApart } from '@/utils/namesApart';
 
 /** Discards for good what a sheet keeps under a part id, and has the host show the sheet the server answers. */
 export type DiscardRetired = (partId: string) => Promise<void>;
@@ -167,7 +168,7 @@ export const RetiredNotice: React.FC<{ sheet: unknown; readerIsGm?: boolean; tar
       <button
         type="button"
         onClick={() => scrollToAnchor(targetId)}
-        className="touch-target text-left font-medium text-brand-ink underline wrap-anywhere focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand rounded-sm"
+        className="touch-target text-left font-medium text-brand-ink underline wrap-anywhere focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand-ink rounded-sm"
       >
         See Values no longer on the sheet
       </button>
@@ -180,6 +181,7 @@ export const RetiredValues: React.FC<RetiredValuesProps> = ({ anchorId, sheet, d
   const [discarding, setDiscarding] = useState(false);
   const entries = visibleEntries(sheet, readerIsGm);
   if (entries.length === 0) return null;
+  const called = namesApart(entries.map(([, entry]) => entry.label));
   const discard = async () => {
     if (asking === null || onDiscard === undefined) return;
     setDiscarding(true);
@@ -196,13 +198,13 @@ export const RetiredValues: React.FC<RetiredValuesProps> = ({ anchorId, sheet, d
       description="The game system was updated, and its new version has no place for these values, so they are kept here as they were. Nothing on the sheet uses them, and they cannot be changed. One goes back into its field if a later version gives the field back."
     >
       <dl className="space-y-3">
-        {entries.map(([id, entry, values]) => {
+        {entries.map(([id, entry, values], at) => {
           return (
             <div key={id} className="space-y-1">
               <dt className="flex items-start justify-between gap-2 wrap-anywhere">
                 <span className="min-w-0 text-xs font-semibold text-ink-secondary uppercase">{entry.label}</span>
                 {onDiscard !== undefined && (
-                  <Button variant="secondary" size="sm" className="shrink-0" aria-label={`Discard ${entry.label}`} onClick={() => setAsking({ id, label: entry.label })}>
+                  <Button variant="secondary" size="sm" className="shrink-0" aria-label={`Discard ${called[at]}`} onClick={() => setAsking({ id, label: called[at] })}>
                     Discard
                   </Button>
                 )}

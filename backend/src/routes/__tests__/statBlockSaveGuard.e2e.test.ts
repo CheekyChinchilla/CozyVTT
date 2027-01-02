@@ -22,6 +22,10 @@
  *   the save names the fingerprint of the stat block it was drawn from
  *   (`drawnFrom`), and only one drawn from the stat block as stored now may
  *   leave out what it holds;
+ * - one whose sender stops being the GM while it waits for the package is
+ *   answered as a player's is, nothing written;
+ * - one that waits while a backup is restored writes nothing in the
+ *   restored database;
  * - a wait for the package's row that runs out, and a deadlock, answer that
  *   the game system is busy, nothing written.
  *
@@ -35,14 +39,19 @@ import { randomBytes } from 'crypto';
 import request from 'supertest';
 import { createTestApp } from '../../__tests__/helpers/test-app';
 import { prisma, createTestUser, cleanupUsers, TEST_PASSWORD } from '../../__tests__/helpers/db';
+import { askedWhileHeld, sessionOf, untilBlockedBy } from '../../__tests__/helpers/lockWaits';
 import { installPackage, uninstallPackage } from '../../__tests__/helpers/installedPackage';
+import { restored } from '../../__tests__/helpers/restored';
 import { withCreature } from '../../__tests__/helpers/creaturePackage';
 import { push, put } from '../../validators/systemPackage/__fixtures__/refused/cases';
 import { readTokens, toJson } from '../../utils/prisma-json';
 import { statBlockFingerprint } from '../../utils/rules/statBlockFingerprint';
 import * as statBlockInCampaign from '../../services/statBlockInCampaign';
+import { changesWaiting } from '../../services/changeThatWaits';
+import { RESTORING_MESSAGE } from '../../services/restoreState';
 import { withMapsLocked } from '../../utils/mapTokens';
 import { prisma as appPrisma } from '../../config/database';
+import { GM_ROLE_NEEDED_MESSAGE } from '../../utils/refused';
 
 jest.setTimeout(60000);
 
@@ -347,7 +356,7 @@ describe('a token placed with values the package refuses now', () => {
     const campaignId = await campaignOn(ID);
     const written = await place(campaignId, { statBlock: overBounds, systemChecksum: loaded }, before());
     expect(written.status).toBe(400);
-    expect(written.body.message).toMatch(/^Invalid token statBlock \(values\.knack\): /);
+    expect(written.body.message).toMatch(/^Token stat block values knack /);
   });
 });
 
@@ -396,51 +405,165 @@ describe('a save naming the definition loaded now', () => {
 
 /**
  * Runs `during` while another transaction holds the package's row against
- * the share lock a write takes, as an update holds it, for `holdMs`. (An
- * update's lock also holds back a row naming the package, which a writer
- * here makes before its request.)
+ * the share lock a write takes, as an update holds it, until `during` lets it
+ * go or is over. (An update's lock also holds back a row naming the package,
+ * which a writer here makes before its request.)
  */
-async function rowHeldDuring<T>(holdMs: number, during: () => Promise<T>): Promise<T> {
+async function rowHeldUntil<T>(during: (letGo: () => void) => Promise<T>): Promise<T> {
+  let letGo: () => void = () => {};
+  const isLetGo = new Promise<void>((resolve) => { letGo = resolve; });
   let taken: () => void = () => {};
   const isTaken = new Promise<void>((resolve) => { taken = resolve; });
   const held = prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT "id" FROM "InstalledGameSystem" WHERE "id" = ${ID} FOR NO KEY UPDATE`;
     taken();
-    await new Promise((resolve) => { setTimeout(resolve, holdMs); });
-  }, { timeout: holdMs + 10_000 });
+    await isLetGo;
+  }, { timeout: 60_000 });
   await isTaken;
   try {
-    return await during();
+    return await during(letGo);
   } finally {
+    letGo();
     await held;
   }
 }
 
+/** rowHeldUntil for `holdMs`, however soon `during` is over. */
+const rowHeldDuring = <T>(holdMs: number, during: () => Promise<T>): Promise<T> => rowHeldUntil(async (letGo) => {
+  const over = new Promise<void>((resolve) => { setTimeout(resolve, holdMs); }).then(letGo);
+  try {
+    return await during();
+  } finally {
+    await over;
+  }
+});
+
 /** Settles once a write in this process has met a change of the package holding its row, and waits for it to let go. */
 async function waitingForPackageRow(): Promise<void> {
   for (let tries = 0; tries < 200; tries += 1) {
-    if (statBlockInCampaign.writesWaitingForPackage() > 0) return;
+    if (changesWaiting() > 0) return;
     await new Promise((resolve) => { setTimeout(resolve, 25); });
   }
   throw new Error('No write waited for the package row');
 }
 
+describe('a save whose sender stops being the GM while it waits for the package', () => {
+  const NOT_THE_GM = { status: 403, message: GM_ROLE_NEEDED_MESSAGE };
+  const roleIn = (campaignId: string, role: 'GM' | 'PLAYER') => prisma.campaignMembership.updateMany({ where: { campaignId, userId: gmId }, data: { role } });
+
+  /** Send a save while the package's row is held, and take the seat in `campaignId` away once it waits for the row. */
+  const demotedWhileWaiting = <T>(campaignId: string, send: () => Promise<T>): Promise<T> => rowHeldUntil(async (letGo) => {
+    const saving = send();
+    await waitingForPackageRow();
+    await roleIn(campaignId, 'PLAYER');
+    letGo();
+    return saving;
+  });
+
+  it.each(WRITERS)('%s: is refused, nothing written', async (_name, write) => {
+    const campaignId = await campaignOn(ID);
+    const held = before();
+    const written = await demotedWhileWaiting(campaignId, () => write(campaignId, { statBlock: blockOf(ID, { values: { grit: 70, knack: 42 } }), systemChecksum: loaded }, held));
+    // The map is not the one the table is on, which is all a player is told of it.
+    expect({ status: written.status, message: written.body.message }).toEqual(_name === 'token update' ? { status: 404, message: 'Map not found' } : NOT_THE_GM);
+    expect(await written.stored()).toEqual(UPDATES.some(([name]) => name === _name) ? held : undefined);
+  });
+
+  it.each(CREATES.filter(([name]) => name !== 'token create'))('%s: is refused where it is the campaign it waits for, once it holds the package', async (_name, write) => {
+    const campaignId = await campaignOn(ID);
+    const written = await askedWhileHeld(prisma, {
+      lock: (tx) => tx.$queryRaw`SELECT id FROM "Campaign" WHERE id = ${campaignId} FOR UPDATE`,
+      ask: () => write(campaignId, { statBlock: blockOf(ID, { values: { grit: 70, knack: 42 } }), systemChecksum: loaded }, before()),
+      meanwhile: () => roleIn(campaignId, 'PLAYER'),
+    });
+    expect({ status: written.status, message: written.body.message }).toEqual(NOT_THE_GM);
+    expect(await written.stored()).toBeUndefined();
+  });
+
+  it.each(CREATES.filter(([name]) => name !== 'token create'))('%s: writes nothing in a database restored while it waits for the campaign, holding the package', async (_name, write) => {
+    const campaignId = await campaignOn(ID);
+    const written = await askedWhileHeld(prisma, {
+      lock: (tx) => tx.$queryRaw`SELECT id FROM "Campaign" WHERE id = ${campaignId} FOR UPDATE`,
+      ask: () => write(campaignId, { statBlock: blockOf(ID, { values: { grit: 70, knack: 42 } }), systemChecksum: loaded }, before()),
+      meanwhile: async () => { await restored(); await roleIn(campaignId, 'PLAYER'); },
+    });
+    expect({ status: written.status, message: written.body.message }).toEqual({ status: 503, message: RESTORING_MESSAGE });
+    expect(await written.stored()).toBeUndefined();
+  });
+
+  it('a copy is refused, by the role in either campaign', async () => {
+    const campaignId = await campaignOn(ID);
+    const target = await campaignOn(ID);
+    const creature = await prisma.creatureTemplate.create({ data: { name: 'Harbour eel', gameSystem: ID, source: 'custom', statBlock: toJson(before()), campaignId, createdById: gmId } });
+    const template = await prisma.tokenTemplate.create({ data: { name: 'Harbour eel', type: 'npc', statBlock: toJson(before()), campaignId, createdById: gmId } });
+    const copy = async () => gm.post(`/api/campaigns/${campaignId}/token-templates/${template.id}/copy-to/${target}`).send({});
+    const answers = [await demotedWhileWaiting(campaignId, async () => gm.post(`/api/campaigns/${campaignId}/creatures/${creature.id}/duplicate`).send({}))];
+    await roleIn(campaignId, 'GM');
+    answers.push(await demotedWhileWaiting(campaignId, copy));
+    await roleIn(campaignId, 'GM');
+    answers.push(await demotedWhileWaiting(target, copy));
+    expect(answers.map((res) => ({ status: res.status, message: res.body.message }))).toEqual([
+      NOT_THE_GM, NOT_THE_GM, { status: 403, message: 'You must be a GM in the target campaign to copy templates there' },
+    ]);
+    expect(await prisma.creatureTemplate.count({ where: { campaignId } })).toBe(1);
+    expect(await prisma.tokenTemplate.count({ where: { campaignId: target } })).toBe(0);
+  });
+
+  it('a deletion that waits for a change of what it deletes is refused, and it stays', async () => {
+    const campaignId = await campaignOn(ID);
+    const creature = await prisma.creatureTemplate.create({ data: { name: 'Harbour eel', gameSystem: ID, source: 'custom', statBlock: toJson(before()), campaignId, createdById: gmId } });
+    const template = await prisma.tokenTemplate.create({ data: { name: 'Harbour eel', type: 'npc', statBlock: toJson(before()), campaignId, createdById: gmId } });
+    for (const path of [`creatures/${creature.id}`, `token-templates/${template.id}`]) {
+      const answer = await prisma.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM "CreatureTemplate" WHERE id = ${creature.id} FOR UPDATE`;
+        await tx.$queryRaw`SELECT id FROM "TokenTemplate" WHERE id = ${template.id} FOR UPDATE`;
+        const deleting = gm.delete(`/api/campaigns/${campaignId}/${path}`).then((res) => res);
+        await untilBlockedBy(prisma, await sessionOf(tx), 'the deletion');
+        await roleIn(campaignId, 'PLAYER');
+        return { deleting };
+      }, { timeout: 15_000 });
+      const res = await answer.deleting;
+      expect({ status: res.status, message: res.body.message }).toEqual(NOT_THE_GM);
+      await roleIn(campaignId, 'GM');
+    }
+    expect(await prisma.creatureTemplate.count({ where: { campaignId } })).toBe(1);
+    expect(await prisma.tokenTemplate.count({ where: { campaignId } })).toBe(1);
+  });
+});
+
 describe('a save meeting a change of the package being made', () => {
+  const { waitMs } = statBlockInCampaign.PACKAGE_ROW;
+  /** Has a write wait so long and no longer for the package, or for a row or a map after it. */
+  const waitsFor = (ms: number) => { jest.replaceProperty(statBlockInCampaign.PACKAGE_ROW, 'waitMs', ms); };
+  afterEach(() => { jest.restoreAllMocks(); });
+
+  it('waits four seconds for it', () => { expect(waitMs).toBe(4_000); });
+
   it.each(WRITERS)('%s: answers busy where its wait for the package runs out, nothing written', async (_name, write) => {
     const campaignId = await campaignOn(ID);
     const held = before();
-    const written = await rowHeldDuring(statBlockInCampaign.PACKAGE_ROW_WAIT_MS + 2_000, () => write(campaignId, { statBlock: blockOf(ID, { values: { grit: 70, knack: 42 } }), systemChecksum: loaded }, held));
+    waitsFor(300);
+    // The row is held for as long as the answer takes: it comes of the wait running out.
+    const written = await rowHeldUntil(() => write(campaignId, { statBlock: blockOf(ID, { values: { grit: 70, knack: 42 } }), systemChecksum: loaded }, held));
     expect({ status: written.status, message: written.body.message }).toEqual(BUSY);
     expect(await written.stored()).toEqual(UPDATES.some(([name]) => name === _name) ? held : undefined);
   });
 
-  it.each(WRITERS)('%s: answers busy where the database ends its wait as a deadlock, nothing written', async (_name, write) => {
+  // A write to a map is asked for again by itself (withMapsLocked).
+  const madeAgain = new Map([['token create', 201], ['token update', 200]]);
+  it.each(WRITERS)('%s: is made again, or answers busy with nothing written, where the database ends its wait as a deadlock', async (_name, write) => {
     const campaignId = await campaignOn(ID);
     const held = before();
     const deadlock = Object.assign(new Error('Raw query failed. Code: `40P01`. Message: `deadlock detected`'), { code: 'P2010', meta: { code: '40P01', message: 'deadlock detected' } });
     // The database's answer to the write's transaction, as it ends a wait as a deadlock.
     jest.spyOn(appPrisma, '$transaction').mockRejectedValueOnce(deadlock);
-    const written = await write(campaignId, { statBlock: blockOf(ID, { values: { grit: 70, knack: 42 } }), systemChecksum: loaded }, held);
+    const sent = blockOf(ID, { values: { grit: 70, knack: 42 } });
+    const written = await write(campaignId, { statBlock: sent, systemChecksum: loaded }, held);
+    if (madeAgain.has(_name)) {
+      expect(written.status).toBe(madeAgain.get(_name));
+      expect(await written.stored()).toMatchObject({ values: { grit: 70, knack: 42 } });
+      return;
+    }
     expect({ status: written.status, message: written.body.message }).toEqual(BUSY);
     expect(await written.stored()).toEqual(UPDATES.some(([name]) => name === _name) ? held : undefined);
   });
@@ -502,34 +625,38 @@ describe('a save meeting a change of the package being made', () => {
   /**
    * A creature update that waits for the package's row for most of a wait,
    * and then for the creature's row, which another write holds until
-   * `rowHeldMs` after both start: what it answers, and the stat block stored.
+   * `rowHeldMs` after both start, or for as long as the answer takes: what it
+   * answers, and the stat block stored.
    */
-  async function twoWaits(rowHeldMs: number) {
+  async function twoWaits(packageHeldMs: number, rowHeldMs?: number) {
     const campaignId = await campaignOn(ID);
     const held = before();
     const row = await prisma.creatureTemplate.create({ data: { name: 'Harbour eel', gameSystem: ID, source: 'custom', statBlock: toJson(held), campaignId, createdById: gmId } });
-    let rowTaken: () => void = () => {};
+    let [rowTaken, letGo]: Array<() => void> = [() => {}, () => {}];
+    const isAnswered = new Promise<void>((resolve) => { letGo = resolve; });
     const isRowTaken = new Promise<void>((resolve) => { rowTaken = resolve; });
     const rowHolder = prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM "CreatureTemplate" WHERE id = ${row.id} FOR UPDATE`;
       rowTaken();
-      await new Promise((resolve) => { setTimeout(resolve, rowHeldMs); });
+      await (rowHeldMs === undefined ? isAnswered : new Promise((resolve) => { setTimeout(resolve, rowHeldMs); }));
     }, { timeout: 60_000 });
     await isRowTaken;
-    const res = await rowHeldDuring(statBlockInCampaign.PACKAGE_ROW_WAIT_MS - 1_000, () => gm.put(`/api/campaigns/${campaignId}/creatures/${row.id}`)
-      .send({ statBlock: blockOf(ID, { values: { grit: 70, knack: 42 } }), systemChecksum: loaded }).then((answer) => answer));
+    const res = await rowHeldDuring(packageHeldMs, () => gm.put(`/api/campaigns/${campaignId}/creatures/${row.id}`)
+      .send({ statBlock: blockOf(ID, { values: { grit: 70, knack: 42 } }), systemChecksum: loaded }).then((answer) => answer)).finally(letGo);
     await rowHolder;
     return { res, held, stored: (await prisma.creatureTemplate.findUniqueOrThrow({ where: { id: row.id } })).statBlock };
   }
 
   it('is saved where it waits for the package and then for its creature, each within a wait, however long the two take together', async () => {
-    const { res, stored } = await twoWaits(2 * (statBlockInCampaign.PACKAGE_ROW_WAIT_MS - 1_000));
+    waitsFor(2_000);
+    const { res, stored } = await twoWaits(1_300, 2_600);
     expect(res.status).toBe(200);
     expect(stored).toMatchObject({ values: { grit: 70, knack: 42 } });
   });
 
   it('answers busy, never a fault, where the second of those waits runs out', async () => {
-    const { res, held, stored } = await twoWaits(2 * statBlockInCampaign.PACKAGE_ROW_WAIT_MS + 2_000);
+    waitsFor(1_000);
+    const { res, held, stored } = await twoWaits(500);
     expect({ status: res.status, message: res.body.message }).toEqual(BUSY);
     expect(stored).toEqual(held);
   });
@@ -539,7 +666,8 @@ describe('a save meeting a change of the package being made', () => {
     const campaignId = await campaignOn(null);
     const from = await mapIn(campaignId, [tokenOf('eel-1', before())]);
     const to = await mapIn(campaignId);
-    const res = await rowHeldDuring(statBlockInCampaign.PACKAGE_ROW_WAIT_MS + 2_000, () => gm.post(`/api/campaigns/${campaignId}/maps/${from}/tokens/move`)
+    waitsFor(300);
+    const res = await rowHeldUntil(() => gm.post(`/api/campaigns/${campaignId}/maps/${from}/tokens/move`)
       .send({ tokenIds: ['eel-1'], targetMapId: to }).then((answer) => answer));
     expect({ status: res.status, message: res.body.message }).toEqual(BUSY);
     expect(await tokenBlock(from)).toEqual(before());
@@ -553,7 +681,8 @@ describe('a save meeting a change of the package being made', () => {
     const template = await prisma.tokenTemplate.create({ data: { name: 'Harbour eel', type: 'npc', statBlock: toJson(before()), campaignId, createdById: gmId } });
     const from = await mapIn(campaignId, [tokenOf('eel-1', before())]);
     const to = await mapIn(campaignId);
-    const answers = await rowHeldDuring(3 * statBlockInCampaign.PACKAGE_ROW_WAIT_MS + 4_000, async () => [
+    waitsFor(300);
+    const answers = await rowHeldUntil(async () => [
       await gm.post(`/api/campaigns/${campaignId}/creatures/${creature.id}/duplicate`).send({}),
       await gm.post(`/api/campaigns/${campaignId}/token-templates/${template.id}/copy-to/${target}`).send({}),
       await gm.post(`/api/campaigns/${campaignId}/maps/${from}/tokens/move`).send({ tokenIds: ['eel-1'], targetMapId: to }),
@@ -672,15 +801,11 @@ describe('a stat block of a system CozyVTT ships, or of none', () => {
     }
   });
 
-  it.each(CREATES.concat(UPDATES).filter(([name]) => name !== 'token create' && name !== 'token update'))('%s: is written with no transaction or lock of the package\'s, in a campaign on the package too', async (_name, write) => {
+  it.each(CREATES.concat(UPDATES).filter(([name]) => name !== 'token create' && name !== 'token update'))('%s: is written while a change of the package holds its row, in a campaign on the package too', async (_name, write) => {
     for (const [system, block] of [['FIFTH_EDITION', fifth()], [ID, unlabelled()]] as const) {
       const campaignId = await campaignOn(system);
-      const transactions = jest.spyOn(appPrisma, '$transaction');
-      const holds = jest.spyOn(statBlockInCampaign, 'holdToPackage');
-      const written = await write(campaignId, { statBlock: { ...block, ac: 16 }, systemChecksum: 'nope' }, block);
+      const written = await rowHeldUntil(() => write(campaignId, { statBlock: { ...block, ac: 16 }, systemChecksum: 'nope' }, block));
       expect(written.status).toBeLessThan(300);
-      expect({ transactions: transactions.mock.calls.length, holds: holds.mock.calls.length }).toEqual({ transactions: 0, holds: 0 });
-      jest.restoreAllMocks();
     }
   });
 

@@ -42,9 +42,13 @@ describe('canDraw', () => {
 describe('drawRefusal', () => {
   it('says why, one reason at a time', () => {
     expect(drawRefusal('SPECTATOR', { status: 'ACTIVE', playersMayDraw: true })).toBe(DRAW_SPECTATOR_REFUSAL);
-    expect(drawRefusal('PLAYER', { status: 'PAUSED', playersMayDraw: false })).toBe(DRAW_SETTING_REFUSAL);
+    expect(drawRefusal('PLAYER', { status: 'ACTIVE', playersMayDraw: false })).toBe(DRAW_SETTING_REFUSAL);
     expect(drawRefusal('PLAYER', { status: 'PAUSED', playersMayDraw: true })).toBe(DRAW_PAUSED_REFUSAL);
     expect(drawRefusal('PLAYER', { status: 'INACTIVE', playersMayDraw: true })).toBe(DRAW_PAUSED_REFUSAL);
+  });
+
+  it('gives the session first where the setting stands in the way too', () => {
+    for (const status of ['PAUSED', 'INACTIVE']) expect(drawRefusal('PLAYER', { status, playersMayDraw: false })).toBe(DRAW_PAUSED_REFUSAL);
   });
 
   it('words a pause as the move rule does', () => {

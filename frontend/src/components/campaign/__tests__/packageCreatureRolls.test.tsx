@@ -120,7 +120,7 @@ describe("a package creature's roll modes", () => {
   it('change only a roll that starts with one d20, where the package allows advantage', () => {
     hold((definition) => { definition.dice = { ...definition.dice, advantage: true }; });
     const onRoll = openPicker(creature(FILLED));
-    fireEvent.click(screen.getByRole('button', { name: 'Normal' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Roll mode: Normal' }));
     fireEvent.click(screen.getByRole('button', { name: 'Advantage' }));
     fireEvent.click(screen.getByRole('button', { name: 'Nerve (1d20 + 4)' }));
     expect(onRoll).toHaveBeenLastCalledWith('2d20kh1 + 4', 'Nerve (Advantage)', 'Dock Crab');
@@ -134,7 +134,7 @@ describe("a package creature's roll modes", () => {
     });
     // Knack 15 is 1 in tens.
     const onRoll = openPicker(creature({ ...FILLED, knack: 15 }));
-    fireEvent.click(screen.getByRole('button', { name: 'Normal' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Roll mode: Normal' }));
     fireEvent.click(screen.getByRole('button', { name: 'Advantage' }));
     fireEvent.click(screen.getByRole('button', { name: 'Nerve (1d20 + 3)' }));
     expect(onRoll).toHaveBeenLastCalledWith('1d20 + 3', 'Nerve', 'Dock Crab');
@@ -151,7 +151,7 @@ describe("a package creature's roll modes", () => {
       if (nerve?.type === 'group' && nerve.fields[2].type === 'number') nerve.fields[2].roll = { dice };
     });
     const onRoll = openPicker(creature({ ...FILLED, knack: 45 }));
-    fireEvent.click(screen.getByRole('button', { name: 'Normal' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Roll mode: Normal' }));
     fireEvent.click(screen.getByRole('button', { name: 'Advantage' }));
     fireEvent.click(screen.getByRole('button', { name: button }));
     expect(onRoll).toHaveBeenLastCalledWith(expression, 'Nerve', 'Dock Crab');
@@ -165,7 +165,7 @@ describe("a package creature's roll modes", () => {
     });
     // Knack 5 is 0 in tens.
     const onRoll = openPicker(creature({ ...FILLED, knack: 5 }));
-    fireEvent.click(screen.getByRole('button', { name: 'Normal' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Roll mode: Normal' }));
     fireEvent.click(screen.getByRole('button', { name: 'Advantage' }));
     fireEvent.click(screen.getByRole('button', { name: 'Nerve (2d6kl1)' }));
     expect(onRoll).toHaveBeenLastCalledWith('2d6kl1', 'Nerve', 'Dock Crab');
@@ -174,7 +174,7 @@ describe("a package creature's roll modes", () => {
   it('leave a d100 roll as it is in any mode', () => {
     hold((definition) => { definition.dice = { ...definition.dice, advantage: true }; });
     const onRoll = openPicker(creature(FILLED));
-    fireEvent.click(screen.getByRole('button', { name: 'Normal' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Roll mode: Normal' }));
     fireEvent.click(screen.getByRole('button', { name: 'Disadvantage' }));
     fireEvent.click(screen.getByRole('button', { name: 'Grit (1d100, target: 60)' }));
     expect(onRoll).toHaveBeenLastCalledWith('1d100', 'Grit - target: 60', 'Dock Crab');

@@ -7,13 +7,13 @@
 // in step with the server.
 // ============================================
 
-import { useEffect, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from 'react';
+import { useCallback, useEffect, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from 'react';
 import type { LightSource } from '@/types/walls';
 import type { LightToolMode, LightPlacementDefaults } from '@/components/campaign/GmLightControls';
 import { randomId } from '@/utils/uuid';
 import { TOO_MANY_LIGHTS_MESSAGE } from '@/constants/mapLimits';
-import type { OwnEdits } from '../ownEdits';
-import { answeredWithin, atLightCap, refusalIn, WALL_LIGHT_ANSWER_TIMEOUT_MS } from '../wallLightCaps';
+import type { MapEdits } from '../useMapEdits';
+import { atLightCap } from '../wallLightCaps';
 import type { MapLayer } from '../useRenderLoop';
 import type { MapControls, MapTool, PointerAt, ToolSocketSource } from './types';
 
@@ -29,7 +29,7 @@ interface UseLightToolArgs {
   /** The lights as they are now, for the release that ends a drag. */
   lightSourcesRef: RefObject<LightSource[]>;
   socket: ToolSocketSource | null | undefined;
-  ownEdits: OwnEdits;
+  edits: MapEdits;
   mapControls: MapControls;
   /** Set while the right button pans the map under a GM tool. */
   rightPanActiveRef: RefObject<boolean>;
@@ -40,7 +40,7 @@ interface UseLightToolArgs {
 
 export function useLightTool({
   isGM, previewing, mapId, lightMode, setLightMode, lightSources, setLightSources, lightSourcesRef,
-  socket, ownEdits, mapControls, rightPanActiveRef, markDirty, refuse,
+  socket, edits, mapControls, rightPanActiveRef, markDirty, refuse,
 }: UseLightToolArgs) {
   const [selectedLightId, setSelectedLightId] = useState<string | null>(null);
   const [lightPlacementDefaults, setLightPlacementDefaults] = useState<LightPlacementDefaults>({
@@ -58,6 +58,49 @@ export function useLightTool({
     setSelectedLightId(null);
     draggingLightRef.current = null;
   }, [mapId]);
+
+  /**
+   * Send a change of the lights `ids` that is drawn already. One the server
+   * refuses is told of, and the lights are shown as they are stored once those
+   * come (useMapEdits). A light that was `added` is taken back at once.
+   */
+  const send = useCallback((event: string, payload: object, ids: string[], added = false) => {
+    if (!socket?.getSocket() || !mapId) return;
+    edits.send('lights', event, { mapId, ...payload }, (why) => {
+      if (mapIdRef.current !== mapId) return true;
+      if (why === null || !added) return false;
+      setLightSources((prev) => prev.filter((light) => !ids.includes(light.id)));
+      setSelectedLightId((selected) => (selected !== null && ids.includes(selected) ? null : selected));
+      refuse(why);
+      return true;
+    }, ids);
+  }, [socket, mapId, edits, setLightSources, refuse]);
+
+  /** Someone else changed a light, or took it away (null): a cancelled drag leaves it as they did. */
+  const hearLight = useCallback((id: string, now: LightSource | null) => {
+    edits.heard('lights', id);
+    const drag = draggingLightRef.current;
+    if (now && drag?.id === id) Object.assign(drag, { startX: now.x, startY: now.y });
+  }, [edits]);
+
+  /** Change a light from the panel, for everyone. */
+  const updateLight = (light: LightSource) => {
+    if (!edits.canSend()) return;
+    setLightSources((prev) => prev.map((l) => (l.id === light.id ? light : l)));
+    send('light:update', { light }, [light.id]);
+  };
+  const deleteSelectedLight = () => {
+    if (selectedLightId === null || !edits.canSend()) return;
+    setSelectedLightId(null);
+    setLightSources((prev) => prev.filter((l) => l.id !== selectedLightId));
+    send('light:remove', { lightId: selectedLightId }, [selectedLightId]);
+  };
+  const clearLights = () => {
+    if (!edits.canSend()) return;
+    setLightSources([]);
+    setSelectedLightId(null);
+    send('lights:replace', { lights: [] }, lightSources.map((light) => light.id));
+  };
 
   const tool: MapTool = {
     // Light tool: place or select/drag
@@ -80,16 +123,7 @@ export function useLightTool({
         // Drawn at once and sent; a refusal takes it back and says why.
         setLightSources((prev) => [...prev, newLight]);
         setSelectedLightId(newLight.id);
-        const socketInstance = socket?.getSocket();
-        if (socketInstance && mapId) {
-          socketInstance.emit('light:add', ownEdits.tag({ mapId, light: newLight }), answeredWithin(WALL_LIGHT_ANSWER_TIMEOUT_MS, (reply) => {
-            const why = refusalIn(reply);
-            if (why === null || mapIdRef.current !== mapId) return;
-            setLightSources((prev) => prev.filter((l) => l.id !== newLight.id));
-            setSelectedLightId((selected) => (selected === newLight.id ? null : selected));
-            refuse(why);
-          }));
-        }
+        send('light:add', { light: newLight }, [newLight.id], true);
         return true;
       }
       // Placing a light while previewing shows its effect as a player sees it;
@@ -129,16 +163,12 @@ export function useLightTool({
     },
     // Commit light drag-to-move
     up() {
-      if (!draggingLightRef.current) return;
-      const dragId = draggingLightRef.current.id;
+      const drag = draggingLightRef.current;
+      if (!drag) return;
+      if (!edits.canSend()) { tool.cancel?.(); return; }
       draggingLightRef.current = null;
-      const movedLight = lightSourcesRef.current.find((l) => l.id === dragId);
-      if (movedLight) {
-        const socketInstance = socket?.getSocket();
-        if (socketInstance && mapId) {
-          socketInstance.emit('light:update', ownEdits.tag({ mapId, light: movedLight }));
-        }
-      }
+      const movedLight = lightSourcesRef.current.find((l) => l.id === drag.id);
+      if (movedLight) send('light:update', { light: movedLight }, [drag.id]);
     },
     // A cancelled drag puts the light back where it was; nothing was sent.
     cancel() {
@@ -159,6 +189,7 @@ export function useLightTool({
   return {
     tool,
     selectedLightId, setSelectedLightId,
+    updateLight, deleteSelectedLight, clearLights, hearLight,
     lightPlacementDefaults, setLightPlacementDefaults,
     draggingLightRef,
   };

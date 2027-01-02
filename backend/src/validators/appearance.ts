@@ -45,11 +45,13 @@ export const FONT_IDS = [
 
 const HEX_COLOR_REGEX = /^#[0-9a-fA-F]{6}$/;
 
+const NOT_A_COLOUR = 'Must be a colour written as #RRGGBB';
+
 export const CustomThemeColorsSchema = z.object({
-  primary: z.string().regex(HEX_COLOR_REGEX, 'primary must be #RRGGBB'),
-  accent: z.string().regex(HEX_COLOR_REGEX, 'accent must be #RRGGBB'),
-  background: z.string().regex(HEX_COLOR_REGEX, 'background must be #RRGGBB'),
-  text: z.string().regex(HEX_COLOR_REGEX, 'text must be #RRGGBB'),
+  primary: z.string().regex(HEX_COLOR_REGEX, NOT_A_COLOUR),
+  accent: z.string().regex(HEX_COLOR_REGEX, NOT_A_COLOUR),
+  background: z.string().regex(HEX_COLOR_REGEX, NOT_A_COLOUR),
+  text: z.string().regex(HEX_COLOR_REGEX, NOT_A_COLOUR),
 }).strict();
 
 export type CustomThemeColors = z.infer<typeof CustomThemeColorsSchema>;

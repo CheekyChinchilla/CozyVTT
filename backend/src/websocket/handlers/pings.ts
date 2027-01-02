@@ -17,6 +17,7 @@ import { AuthenticatedSocket } from '../auth';
 import logger from '../../utils/logger';
 import { emitToMapReaders } from '../utils';
 import { pingLimiter } from '../shared';
+import { roleIn } from '../mapAccess';
 import { prisma } from '../../config/database';
 import { canReadMap } from '../../services/permissions';
 import { CoordinateSchema } from '../../validators/maps';
@@ -53,16 +54,18 @@ export function registerPingHandlers(io: Server, socket: AuthenticatedSocket): v
       // A map of this campaign the sender may read, as every other map event
       // checks: a ping naming another campaign's map, or a player's on a map
       // the GM is preparing, is dropped like one over the limit.
-      const map = await prisma.map.findUnique({ where: { id: mapId }, select: { campaignId: true, campaign: { select: { currentMapId: true } } } });
-      if (!map || map.campaignId !== socket.campaignId || !canReadMap(socket.role, mapId, map.campaign.currentMapId)) return;
+      const { campaignId, userId } = socket;
+      const map = await prisma.map.findUnique({ where: { id: mapId, campaignId }, select: { campaignId: true, campaign: { select: { currentMapId: true } } } });
+      const role = roleIn(socket, campaignId);
+      if (!map || map.campaignId !== campaignId || role === undefined || !canReadMap(role, mapId, map.campaign.currentMapId)) return;
 
       // The sender included, so they see their own ping as well; a ping on
       // a map the GM is preparing reaches only the GM.
-      await emitToMapReaders(io, socket.campaignId, mapId, 'map.pinged', {
+      await emitToMapReaders(io, campaignId, mapId, 'map.pinged', {
         mapId,
         x,
         y,
-        userId: socket.userId,
+        userId,
       });
     } catch (error) {
       logger.error('map.ping failed', { err: error, userId: socket.userId });

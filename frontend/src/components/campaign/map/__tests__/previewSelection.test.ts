@@ -155,6 +155,12 @@ describe('tokensShownInPreview', () => {
     expect(tokensShownInPreview(placed, own, canSee, viewport, 'material').map((t) => t.id)).toEqual(['goblin', 'hero']);
   });
 
+  it("never a token with no place on the map, the viewer's own included", () => {
+    const lost = ['{"x":"0","y":0}', '{"x":null,"y":0}', '{}'].map((position) => ({ ...hero, position: JSON.parse(position) }));
+    expect(tokensShownInPreview(lost, own, null, viewport, 'material')).toEqual([]);
+    expect(tokensShownInPreview(lost, own, () => true, viewport, 'material')).toEqual([]);
+  });
+
   it('never a hidden or off-plane token, even one the rule could see', () => {
     expect(tokensShownInPreview(withUnseen, own, () => true, viewport, 'material').map((t) => t.id)).toEqual(['goblin', 'hero', 'chest', 'wizard', 'orphan']);
   });

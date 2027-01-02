@@ -500,6 +500,15 @@ Tests live in `backend/src/**/__tests__/`, or beside the code as `name.test.ts`.
 > does before it listens. A test that makes a schema of its own with
 > `createIsolatedSchema` and needs the rows calls it with its own client.
 
+> **A test sets the instance's settings it needs.** `SystemSettings` and
+> `SignInSettings` hold one row for the whole instance, which every test file
+> of a run shares and an empty database does not have. A file that needs
+> personal API keys turned on, say, does it itself
+> (`turnApiKeysOn`, `src/__tests__/helpers/instanceSettings.ts`): what another
+> file left there is gone in a different part of CI's run. A file that turns
+> something off, or compares a setting before and after, runs in a schema of
+> its own (`src/__tests__/helpers/onOwnSchema.ts`).
+
 > **A push that stops for data loss.** `db push` stops, changing nothing,
 > when the schema drops a column that holds values. It does on a test
 > database last pushed from a branch older than 1.8.0's migration, for
@@ -536,7 +545,15 @@ Tests live in `backend/src/**/__tests__/`, or beside the code as `name.test.ts`.
 > running without coverage; on CI (`CI=true`) or with the backend's
 > `--coverage`, both slower, it is four times as long. A bound that must stay under a time
 > something else sets, such as a lock held for a known time or one of the
-> app's timeouts, keeps its plain number.
+> app's timeouts, keeps its plain number. Work that must end inside one of the
+> app's timeouts and should leave room in it takes
+> `timeBudgetWithin(share, timeout)`: the share in a local run, and up to the
+> timeout in a slow one.
+
+> **A test may take 30 seconds** (`testTimeout` in `jest.config.js`), hooks
+> included. That limit is for a test that hangs. A file whose tests need
+> longer says so with `jest.setTimeout(…)`; one that does not need longer
+> leaves the line out.
 
 ### Frontend Tests (Vitest)
 
@@ -551,6 +568,13 @@ workers a run starts with `npx vitest run --maxWorkers=2`; Vitest 5 has no
 `--minWorkers` option and stops with "Unknown option" if given one.
 
 Tests live alongside the components they test in `__tests__/` subdirectories or as `.test.tsx` files.
+
+`npm run test:walks` is a sweep to run before a release or after a change to a
+shared component. It draws the whole app over a stand-in server, presses every
+control on every page and in every window, with the server answering and
+refusing, and fails where a press leaves the keyboard on nothing, two controls
+have one name, or typed words are lost. It takes several minutes, so neither
+`npx vitest run` nor CI includes it. The walks are in `src/test/walks/`.
 
 ### Browser smoke tests (Playwright)
 
@@ -699,6 +723,18 @@ Some of those deserve a note:
   seconds after that. Work asked for while fake timers are on starts only if
   the test advances them past it: switching them off in an `afterEach` does
   not start it, and the file fails.
+- **What somebody is not sent is asked once the server is quiet, never after
+  a pause.** `quiet()` of the test server
+  (`src/__tests__/helpers/websocket-test-server.ts`) returns once the server
+  has done everything the clients sent it, has no such work, no database query
+  and no timer due soon left (`atRest.ts` beside it), and every client has
+  answered a question sent to it after everything else.
+  `server.silent(client, 'event')` listens and answers with the function that
+  waits for that and fails if the event came; `settled()` and `told()` of
+  `foggedTable.ts` wait the same way. A test that holds the server up, by a
+  lock or a read, waits with `atAStandstill()` or `settledWhileHeldUp()`
+  until it lets go: `quiet()` would wait for as long as the server lets
+  anything be held.
 - **A test that needs the server to survive a request runs it as a process of
   its own.** An uncaught exception inside Jest fails the test and nothing
   else, so it cannot show that a request would end the real server.
@@ -714,6 +750,16 @@ Some of those deserve a note:
   end. The file sets `DATABASE_URL` to that schema before it loads the app,
   with `require` (see TypeScript below), because the app's database client
   reads it once.
+- **A test that does something to a whole table gets one too.** A trigger put
+  on `Campaign` or `Character` waits for every transaction using the table and
+  holds up all that come after it, so the files running beside it wait or
+  fail. The same goes for `ALTER TABLE`, `LOCK TABLE` and `TRUNCATE`, and for
+  a setting of the whole instance turned off for a moment. Such a file imports
+  `dropOwnSchema` from `src/__tests__/helpers/onOwnSchema.ts` before anything
+  else, which puts the whole file in a schema of its own with the built-in game
+  systems in it, and calls it at the end of its last `afterAll`. The import
+  has to come first because the database clients read `DATABASE_URL` as they
+  load; the tests fail and say so if it does not.
 - **A game system is named only by its registry.** `backend/src/__tests__/keepInStep.test.ts`
   reads every source file of both projects and fails for one that writes a
   system's identifier outside the two `game-systems/` folders,
@@ -752,9 +798,9 @@ Some of those deserve a note:
   (`backend/src/validators/statBlockLimits.ts`, copied as
   `frontend/src/constants/statBlockLimits.ts` for the Creature Library, Token
   Templates and stat block editor) differs between the two, when the token
-  condition limits file (`backend/src/validators/tokenLimits.ts`, copied as
+  limits file (`backend/src/validators/tokenLimits.ts`, copied as
   `frontend/src/constants/tokenLimits.ts` for the token editor's condition
-  box) differs between the two, when the campaign limits file
+  box and the size a token may be given) differs between the two, when the campaign limits file
   (`backend/src/validators/campaignLimits.ts`, copied as
   `frontend/src/constants/campaignLimits.ts` for the campaign dialogs)
   differs between the two, when the chat limit file
@@ -802,7 +848,7 @@ Some of those deserve a note:
   lists in `backend/src/utils/spirit-layer.ts` that decide who is sent it, or
   the frontend's `CampaignMap` or the API document's `Map` schema differ from
   what a member is sent,
-  when `tokenCentre.ts` differs between them, when a `SESSION_SECRET=`
+  when `tokenCentre.ts` or `storedGeometry.ts` differs between them, when a `SESSION_SECRET=`
   example in an example file or a guide would start a production server,
   when the themes and fonts the server accepts differ from those the app
   offers, when the `DATABASE_URL` block differs between
@@ -925,17 +971,30 @@ pull request into `dev` (a push to any other branch runs nothing). A pull
 request into `main` starts no run of its own. It comes from one of those
 branches, whose push has already run, and the checks `main` requires are read
 from that run. `scripts/tests/test_ci_workflow.py` holds the triggers. It
-also does what self-hosters run and a developer usually does not:
+also does what self-hosters run and a developer usually does not.
+
+The backend is checked by three kinds of job. `Backend checks` runs what is
+not a test, once: the schema compared with the migrations, the type check and
+lint. `Backend tests, part 1 of 4` to `part 4 of 4` run the Jest suite at the
+same time, each with a PostgreSQL of its own; Jest puts every test file in
+exactly one part. `Backend` runs last and passes only when the checks and
+every part succeeded, so one that failed, was cancelled, ran out of time or
+was skipped fails it. To run the files of one part yourself, add its number to
+the backend command: `npx jest --shard=2/4`. To change the number of parts,
+change it everywhere the `backend-tests` job writes it, and here;
+`scripts/tests/test_ci_workflow.py` fails when the parts do not cover the
+suite, this guide gives another number or `Backend` does not wait for them
+all.
+
+What CI adds to the commands above:
 
 - **Compares `schema.prisma` with the migrations** (`prisma migrate diff
   --exit-code`, against an empty shadow database), so a schema change with no
-  migration fails, then applies the migrations to an empty database before
-  the backend tests. To run the comparison yourself, give it a database of
+  migration fails, and applies the migrations to an empty database before
+  each part of the backend tests. To run the comparison yourself, give it a database of
   its own, which Prisma empties: the command is in the workflow, and the
   scratch database is the one "Running Migrations" above creates, named by
   `SHADOW_DATABASE_URL`.
-- **Collects test coverage** in both projects and shows it in the job
-  summary, per folder under `src/`. A report only: no threshold fails yet.
 - **Builds the three production images** with `docker compose build`, after
   reading `docker-compose.yml` with the example settings and planting a file
   in `nginx/certs` and in `nginx/conf.d`, which the proxy image must not
@@ -980,7 +1039,17 @@ also does what self-hosters run and a developer usually does not:
   for 8.21 and the advisory against it: remove that override once a release
   of `engine.io-client` asks for 8.23 or newer.
 
-Every action the workflow uses is pinned to a commit, with its version in a
+Test coverage is measured by a workflow of its own,
+`.github/workflows/coverage.yml`, since counting every line slows the tests
+and no threshold fails on the result. It runs both whole suites once a week,
+and shows a table for each project in the run's summary, per folder under
+`src/`. GitHub runs a schedule on the default branch only, so the weekly
+numbers are `main`'s; for another branch, start **Coverage** from the
+repository's Actions tab, which lists it once `main` has the file, and pick
+the branch. No pull request waits for it.
+`npm run test:coverage` in either project measures it here.
+
+Every action the workflows use is pinned to a commit, with its version in a
 comment, and `.github/dependabot.yml` asks for a weekly pull request into
 `dev` for each project's minor and patch updates (grouped), the actions and
 the Docker base images. For actions Dependabot reads `.github/workflows`
@@ -1001,9 +1070,12 @@ Dependabot alerts for published advisories are on. Its automatic security pull r
 turned on in the repository's settings, are opened against `main` whatever
 `target-branch` says.
 
-A pull request into `main` cannot merge until the Frontend, Backend, Docs,
-Dependency advisories, and Production images, nginx and smoke tests jobs pass
-(a ruleset in the repository's settings). Pushes to `dev` are not blocked: CI
+A pull request into `main` cannot merge until six jobs pass: Frontend,
+Backend, Docs, Dependency advisories, Production images, nginx and smoke
+tests, and Production images, nginx and smoke tests (arm64). A ruleset in the
+repository's settings lists them by name, so a job renamed here has to be
+renamed there. The backend's checks and test parts are not on the list:
+`Backend` passes when they all have. Pushes to `dev` are not blocked: CI
 reports there. Two things follow from a pull request into `main` starting no
 run. Its branch must be this repository's `dev`, or be named `release/…` or
 `hotfix/…` here, or no checks are reported and it cannot merge: a fork's

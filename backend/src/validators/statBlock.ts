@@ -129,7 +129,7 @@ const bonusRecordOf = (value: z.ZodNumber) =>
   z
     .record(z.string().trim().min(1).max(MAX_KEY_LENGTH), value)
     .refine((record) => Object.keys(record).length <= MAX_BONUS_ENTRIES, {
-      message: `At most ${MAX_BONUS_ENTRIES} entries are allowed`,
+      message: `Can hold at most ${MAX_BONUS_ENTRIES} entries`,
     });
 
 const bonusRecordSchema = bonusRecordOf(z.number().int().min(MIN_STORED_BONUS).max(MAX_STORED_BONUS));
@@ -172,7 +172,7 @@ export const ProficiencyLevelSchema = z.enum(['none', 'proficient', 'expertise',
 const proficiencyLevelRecordSchema = z
   .record(z.string().trim().min(1).max(MAX_KEY_LENGTH), ProficiencyLevelSchema)
   .refine((record) => Object.keys(record).length <= MAX_BONUS_ENTRIES, {
-    message: `At most ${MAX_BONUS_ENTRIES} entries are allowed`,
+    message: `Can hold at most ${MAX_BONUS_ENTRIES} entries`,
   });
 
 /**
@@ -268,7 +268,7 @@ export function createNpcStatBlockSchema(options: StatBlockSchemaOptions) {
     // by the ids of the package's creature parts. Taken as an object here and
     // held to the package after (below): never read as a record, which would
     // copy every key the request sent into a new object.
-    values: z.custom<Record<string, unknown>>(isPlainObject, { message: 'Values must be an object.' }).optional(),
+    values: z.custom<Record<string, unknown>>(isPlainObject, { message: 'Must be an object' }).optional(),
   };
   const named = new Set(Object.keys(shape));
 

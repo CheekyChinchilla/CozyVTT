@@ -19,7 +19,7 @@
  * written (useCreatureRollNumbers). Left alone, the picker rolls as it did.
  */
 
-import React, { useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useState } from 'react';
+import React, { useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Dices, X, ChevronDown } from 'lucide-react';
 import type { Token } from '@/types';
 import type { RollOption, CharacterRolls } from '@/utils/characterRolls';
@@ -43,6 +43,7 @@ import { RollNumberControl } from '@/components/character-sheets/package/RollNum
 import { useRollNumbersOffered } from '@/components/character-sheets/package/rollNumbers';
 import { isSheetObject, ownKeys } from '@/components/character-sheets/package/sheetValues';
 import { useCreatureRollNumbers } from './npc-stat-blocks/useCreatureRollNumbers';
+import { useSmallMenu } from '@/hooks/useSmallMenu';
 
 // ---------------------------------------------------------------------------
 // Props
@@ -137,6 +138,10 @@ export default function NpcRollPicker({
 
   const [mode, setMode] = useState<RollMode>('normal');
   const [modeOpen, setModeOpen] = useState(false);
+  const modeMenuId = useId();
+  const modeMenuRef = useRef<HTMLDivElement>(null);
+  const modeButtonRef = useRef<HTMLButtonElement>(null);
+  useSmallMenu({ open: modeOpen, menuRef: modeMenuRef, openerRef: modeButtonRef, onClose: () => setModeOpen(false) });
   // Drawn again when the page comes to hold an installed package's
   // definition, which its creature's rolls and roll modes wait for.
   const installed = useInstalledSystems();
@@ -233,7 +238,11 @@ export default function NpcRollPicker({
           <div className="text-xs text-warm-gray mb-1">Roll mode</div>
           <div className="relative">
             <button
+              ref={modeButtonRef}
               onClick={() => setModeOpen((o) => !o)}
+              aria-label={`Roll mode: ${modeLabels[mode]}`}
+              aria-expanded={modeOpen}
+              aria-controls={modeMenuId}
               className={`w-full flex items-center justify-between px-2 py-1.5 rounded-sm border border-moss-green/30 bg-paper/60 text-sm text-ink-secondary hover:bg-paper/80 transition-colors${compact ? ' min-h-11' : ''}`}
             >
               <span className={mode !== 'normal' ? 'text-warning-ink font-medium' : ''}>
@@ -242,11 +251,12 @@ export default function NpcRollPicker({
               <ChevronDown className="w-3.5 h-3.5 text-warm-gray" />
             </button>
             {modeOpen && (
-              <div className="absolute left-0 right-0 mt-1 bg-paper border border-ink-muted/20 rounded-lg shadow-lg z-10">
+              <div ref={modeMenuRef} id={modeMenuId} className="focus-inside absolute left-0 right-0 mt-1 bg-paper border border-ink-muted/20 rounded-lg shadow-lg z-10">
                 {ROLL_MODES.map((m) => (
                   <button
                     key={m}
                     onClick={() => { setMode(m); setModeOpen(false); }}
+                    aria-pressed={mode === m}
                     className={`w-full text-left px-3 py-2 text-sm hover:bg-moss-green/10 transition-colors first:rounded-t-lg last:rounded-b-lg${compact ? ' min-h-11' : ''} ${
                       mode === m ? 'font-semibold text-brand-ink' : 'text-stone-gray'
                     }`}
@@ -271,7 +281,7 @@ export default function NpcRollPicker({
       )}
 
       {/* Content */}
-      <div className={`flex-1 min-h-0 overflow-y-auto${compact ? ' overscroll-contain' : ''}`}>
+      <div className={`focus-inside flex-1 min-h-0 overflow-y-auto${compact ? ' overscroll-contain' : ''}`}>
         {!hasAnyRolls && (
           <div className="px-3 py-4 text-sm text-warm-gray text-center">
             {token.statBlock ? (
@@ -300,8 +310,10 @@ export default function NpcRollPicker({
       </div>
 
       <CustomRollFooter
+        key={token.id}
         compact={compact}
-        onRoll={(expression, purpose) => { onRoll(expression, purpose, tokenPublicName(token)); onClose(); }}
+        onRoll={(expression, purpose) => onRoll(expression, purpose, tokenPublicName(token))}
+        onRolled={onClose}
       />
     </>
   );

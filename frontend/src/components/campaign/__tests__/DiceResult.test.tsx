@@ -88,6 +88,23 @@ describe('DiceResult', () => {
     expect(screen.queryByTitle(/your GM/)).toBeNull();
   });
 
+  it('says that the players who are sent the token heard the GM\'s roll from it, where only some are', () => {
+    render(<DiceResult roll={{ ...wellFormed(), secret: true, heardBySome: true }} isCurrentUser rollerIsGM />);
+    expect(screen.getByTitle('Shown only to the players who could see this creature')).toBeInTheDocument();
+    expect(screen.queryByTitle('Hidden from the players')).toBeNull();
+  });
+
+  // The GM's seat can go to another member, and the rolls of the one who had it are in the new GM's log.
+  it.each<[string, { heardBySome?: true; rollerIsGM: boolean }, string]>([
+    ['one some players heard, of a GM', { heardBySome: true, rollerIsGM: true }, 'Shown only to the players who could see this creature'],
+    ['one some players heard, of a former GM', { heardBySome: true, rollerIsGM: false }, 'Shown only to the players who could see this creature'],
+    ['one no player heard, of a GM', { rollerIsGM: true }, 'Hidden from the players'],
+    ['one of a player, or of a former GM', { rollerIsGM: false }, 'Rolled secretly; you see it as GM'],
+  ])('tells a GM who reads another\'s secret roll whose eyes it is for: %s', (_which, { rollerIsGM, ...heard }, title) => {
+    render(<DiceResult roll={{ ...wellFormed(), secret: true, ...heard }} isCurrentUser={false} rollerIsGM={rollerIsGM} />);
+    expect(screen.getByText(/Secret/).closest('[title]')).toHaveAttribute('title', title);
+  });
+
   it('marks a natural 20 as a critical', () => {
     const crit = wellFormed();
     crit.breakdown.rolls[0].results = [20];

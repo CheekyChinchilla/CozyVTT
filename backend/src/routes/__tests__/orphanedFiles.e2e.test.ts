@@ -16,6 +16,7 @@
  */
 
 import fs from 'fs';
+import fsPromises from 'fs/promises';
 import os from 'os';
 import path from 'path';
 import { randomUUID } from 'crypto';
@@ -27,7 +28,12 @@ process.env.UPLOAD_DIR = UPLOAD_DIR;
 
 import { createTestApp } from '../../__tests__/helpers/test-app';
 import { prisma, createTestUser, cleanupUsers, TEST_PASSWORD } from '../../__tests__/helpers/db';
+import { NOT_SIGNED_IN, signedIn as signedInAndOut } from '../../__tests__/helpers/signedIn';
+import { SIGN_IN_ASKED } from '../../services/signedIn';
 import * as fileUtils from '../../utils/fileUtils';
+import { NOT_AN_ADMIN_MESSAGE } from '../../services/platformAdmins';
+import { endRestore, startRestore } from '../../services/restoreState';
+import { askedWhileHeld } from '../../__tests__/helpers/lockWaits';
 
 const app = createTestApp();
 const userIds: string[] = [];
@@ -135,6 +141,21 @@ describe('deleting leftover files', () => {
     expect(exists(orphan)).toBe(true);
   });
 
+  it('removes nothing for an administrator who signed out while the folders were read', async () => {
+    jest.replaceProperty(SIGN_IN_ASKED, 'againAfterMs', 0);
+    const { agent, signOut } = await signedInAndOut(app, admin.user.email);
+    const read = fsPromises.readdir;
+    const reading = jest.spyOn(fsPromises, 'readdir').mockImplementationOnce((async (...args: Parameters<typeof read>) => { await signOut(); return read(...args); }) as never);
+    try {
+      const { status, body } = await agent.delete('/api/admin/orphaned-files').send({ paths: [orphan] });
+      expect(reading).toHaveBeenCalled();
+      expect({ status, body: body as unknown }).toEqual(NOT_SIGNED_IN);
+      expect(exists(orphan)).toBe(true);
+    } finally {
+      jest.restoreAllMocks();
+    }
+  });
+
   it('removes only the named files that still have no asset, and says which', async () => {
     const lateOrphan = plant(`audio/global/${randomUUID()}.mp3`);
     // Named by a row by the time the delete arrives.
@@ -151,6 +172,73 @@ describe('deleting leftover files', () => {
 
     expect(exists(orphan)).toBe(false);
     for (const file of [adopted, named, namedThumb, fresh, lateOrphan, 'README.txt']) expect(exists(file)).toBe(true);
+  });
+});
+
+describe('an administrator who is none once the folder has been read', () => {
+  afterEach(() => jest.restoreAllMocks());
+
+  it('is refused, and nothing is removed', async () => {
+    const asker = await signedIn('Keeper', PlatformRole.ADMIN);
+    const left = plant(`audio/global/${randomUUID()}.mp3`);
+    const read = fsPromises.readdir;
+    jest.spyOn(fsPromises, 'readdir').mockImplementationOnce(async (...args) => {
+      await prisma.user.update({ where: { id: asker.user.id }, data: { platformRole: 'USER' } });
+      return read(...args);
+    });
+    const { status, body } = await asker.agent.delete('/api/admin/orphaned-files').send({ paths: [left] });
+    expect({ status, body: body as unknown }).toEqual({ status: 403, body: { error: 'Forbidden', message: NOT_AN_ADMIN_MESSAGE } });
+    expect(exists(left)).toBe(true);
+    fs.unlinkSync(path.join(UPLOAD_DIR, left));
+  });
+});
+
+// The role is asked again on the account's row, which can take a while to
+// come free. A restore can end or begin in that time, and brings back rows.
+describe('a restore between the look through the folder and the delete', () => {
+  afterEach(() => {
+    endRestore();
+    jest.restoreAllMocks();
+  });
+  const remove = (paths: string[]) => admin.agent.delete('/api/admin/orphaned-files').send({ paths });
+
+  it('keeps a file an asset names by then', async () => {
+    const [back, left] = [plant(`maps/global/${randomUUID()}.png`), plant(`maps/global/${randomUUID()}.png`)];
+    const { status, body } = await askedWhileHeld(prisma, {
+      lock: (tx) => tx.$queryRaw`SELECT id FROM "User" WHERE id = ${admin.user.id} FOR UPDATE`,
+      ask: () => remove([back, left]),
+      // Nobody's: a row that names the administrator would wait for theirs.
+      meanwhile: () => assetNaming(back, null, null),
+    });
+    expect({ status, body: body as unknown }).toEqual({ status: 200, body: { deleted: [left], skipped: [back], failed: [], leftForRestore: [] } });
+    expect([exists(back), exists(left)]).toEqual([true, false]);
+  });
+
+  it('deletes nothing while one runs, and says so', async () => {
+    const left = plant(`maps/global/${randomUUID()}.png`);
+    expect(startRestore()).toBe(true);
+    const { status, body } = await remove([left]);
+    expect({ status, body: body as unknown }).toEqual({
+      status: 409, body: { error: 'Conflict', message: 'A restore is running, so nothing was deleted. Check again once it has finished.' },
+    });
+    expect(exists(left)).toBe(true);
+    endRestore();
+    expect((await remove([left])).body).toEqual({ deleted: [left], skipped: [], failed: [], leftForRestore: [] });
+  });
+
+  it('leaves the rest of the files when one starts part way, and says which', async () => {
+    const [first, second] = [plant(`maps/global/${randomUUID()}.png`), plant(`maps/global/${randomUUID()}.png`)];
+    const unlink = fileUtils.deleteFile;
+    jest.spyOn(fileUtils, 'deleteFile').mockImplementationOnce(async (file) => {
+      const gone = await unlink(file);
+      startRestore();
+      return gone;
+    });
+    const { status, body } = await remove([first, second]);
+    expect({ status, body: body as unknown }).toEqual({ status: 200, body: { deleted: [first], skipped: [], failed: [second], leftForRestore: [second] } });
+    expect([exists(first), exists(second)]).toEqual([false, true]);
+    endRestore();
+    expect((await remove([second])).body).toEqual({ deleted: [second], skipped: [], failed: [], leftForRestore: [] });
   });
 });
 

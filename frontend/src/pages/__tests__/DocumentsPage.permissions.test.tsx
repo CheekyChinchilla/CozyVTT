@@ -72,7 +72,7 @@ function renderPage() {
 
 /** Opens the reader on `name` and waits for its text to load. */
 async function openReader(name: string) {
-  await userEvent.click(screen.getByRole('button', { name: 'Read' }));
+  await userEvent.click(screen.getByRole('button', { name: /^Read / }));
   await waitFor(() => expect(screen.getAllByText(name).length).toBeGreaterThan(1));
   await screen.findByText('Notes');
 }

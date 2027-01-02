@@ -50,24 +50,30 @@ export function normalizeAssetUrl(url: string | null | undefined, assetType: 'ma
   return `/api/assets/${assetType}/${url}`;
 }
 
+/** What an asset's address holds: its folder, and the id after it. The database reads one by this too (services/assetUsage.ts). */
+export const ASSET_ADDRESS = '/api/assets/(?:maps|tokens|avatars|audio|documents)/([^/?#]+)';
+const ADDRESS_OF_ASSET = new RegExp(ASSET_ADDRESS);
+
 /**
  * Pull the asset id out of a stored URL.
  *
  * Accepts either form the app stores — a bare UUID or a full
  * `/api/assets/{type}/{uuid}` path — and returns null when the string is
  * neither. Needed wherever the server has to look the asset row up rather than
- * just serve the URL back, e.g. to check its scope.
+ * just serve the URL back, e.g. to check its scope. A token's picture is read
+ * from its map's JSON, which nothing checks as it is read, so anything but
+ * text names no asset either.
  *
  * @example
  * extractAssetId('/api/assets/tokens/bc5f19c0-158b-4330-a5cc-6133666a4fec')
  * // => 'bc5f19c0-158b-4330-a5cc-6133666a4fec'
  */
-export function extractAssetId(url: string | null | undefined): string | null {
-  if (!url) return null;
+export function extractAssetId(url: unknown): string | null {
+  if (typeof url !== 'string') return null;
 
   if (isUUID(url)) return url;
 
-  const match = url.match(/\/api\/assets\/(?:maps|tokens|avatars|audio|documents)\/([^/?#]+)/);
+  const match = url.match(ADDRESS_OF_ASSET);
   if (match && isUUID(match[1])) return match[1];
 
   return null;
@@ -90,6 +96,23 @@ export function isSameOriginPath(url: string): boolean {
  */
 export function mapPictureAddress(assetId: string, version: number): string {
   return `/api/assets/maps/${assetId}?v=${version}`;
+}
+
+/** What follows the `?` of an address, or null for one with none: a map picture's version. */
+const queryOf = (url: string): string | null => (url.includes('?') ? url.slice(url.indexOf('?') + 1) : null);
+
+/**
+ * Whether an address sent for a map's picture names the picture the map has:
+ * the same asset at the same version, in whichever form each address is. An
+ * older map holds the asset's id alone. One sent with no version is that
+ * asset's picture as it is; one sent with a version the map does not hold is
+ * a picture saved over the one before (mapPictureAddress).
+ */
+export function isSamePicture(sent: string, held: string): boolean {
+  if (sent === held) return true;
+  const id = extractAssetId(sent);
+  if (id === null || id !== extractAssetId(held)) return false;
+  return queryOf(sent) === null || queryOf(sent) === queryOf(held);
 }
 
 /** Exactly `/api/assets/{dir}/{uuid}` for one of the asset directories. */

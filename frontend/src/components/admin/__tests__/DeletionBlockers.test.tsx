@@ -34,7 +34,7 @@ describe('DeletionBlockers', () => {
     const onCleared = vi.fn();
     render(<DeletionBlockers campaigns={blockers} onCleared={onCleared} onError={vi.fn()} />);
     fireEvent.change(screen.getByLabelText('New GM for Friday Game'), { target: { value: 'cy' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Make GM' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Make GM of Friday Game' }));
     await waitFor(() => expect(transferGM).toHaveBeenCalledWith('shared', 'cy'));
     expect(onCleared).toHaveBeenCalledWith('shared');
   });
@@ -43,7 +43,7 @@ describe('DeletionBlockers', () => {
     const onCleared = vi.fn();
     render(<DeletionBlockers campaigns={blockers} onCleared={onCleared} onError={vi.fn()} />);
     expect(screen.getByText(/no other members/i)).toBeInTheDocument();
-    fireEvent.click(screen.getAllByRole('button', { name: 'Delete campaign' })[1]);
+    fireEvent.click(screen.getByRole('button', { name: 'Delete campaign Solo Prep' }));
     expect(deleteCampaign).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Delete Solo Prep for good' }));
     await waitFor(() => expect(deleteCampaign).toHaveBeenCalledWith('solo'));
@@ -55,7 +55,7 @@ describe('DeletionBlockers', () => {
     const onCleared = vi.fn();
     const onError = vi.fn();
     render(<DeletionBlockers campaigns={blockers} onCleared={onCleared} onError={onError} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Make GM' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Make GM of Friday Game' }));
     await waitFor(() => expect(onError).toHaveBeenCalledWith('Not a member'));
     expect(onCleared).not.toHaveBeenCalled();
   });

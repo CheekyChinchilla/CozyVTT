@@ -22,6 +22,7 @@ process.env.UPLOAD_DIR = UPLOAD_DIR;
 
 import { createTestApp } from '../../__tests__/helpers/test-app';
 import { prisma, createTestUser, cleanupUsers, TEST_PASSWORD } from '../../__tests__/helpers/db';
+import { removeAvatars } from '../../services/avatars';
 
 const app = createTestApp();
 
@@ -75,6 +76,20 @@ describe('a new avatar', () => {
     expect((await avatarsOf(user.id)).map((a) => a.id)).toEqual([second.id]);
     expect(fs.existsSync(first.filePath)).toBe(false);
     expect(fs.existsSync(second.filePath)).toBe(true);
+  });
+
+  // The removal can go on after the answer, and the next picture come meanwhile.
+  it('is left alone by what removes the ones before an earlier one', async () => {
+    const user = await signedIn();
+    const picture = (minute: number) => prisma.asset.create({
+      data: {
+        type: 'AVATAR', scope: 'USER', uploadedById: user.id, filename: 'a.png', originalName: 'a.png', mimeType: 'image/png', fileSize: 1,
+        filePath: path.join(UPLOAD_DIR, `${user.id}-${minute}.png`), name: 'a.png', createdAt: new Date(2026, 0, 1, 0, minute),
+      },
+    });
+    const [, earlier, newest] = [await picture(1), await picture(2), await picture(3)];
+    expect(await removeAvatars(user.id, earlier)).toBe(1);
+    expect((await avatarsOf(user.id)).map((a) => a.id).sort()).toEqual([earlier.id, newest.id].sort());
   });
 
   it('keeps an earlier picture that something else still uses', async () => {

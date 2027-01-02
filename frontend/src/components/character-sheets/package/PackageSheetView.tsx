@@ -63,6 +63,8 @@ interface PackageSheetViewProps {
   entry: PackageSystemEntry;
   /** Opens the editor; absent for a reader who may not edit. */
   onEdit?: () => void;
+  /** The Edit button, which has the keyboard once the editor closes. */
+  editRef?: React.Ref<HTMLButtonElement>;
   /** Rolls at the table; absent where the reader may not roll or there is no table. */
   onRoll?: SheetRollHandler;
   /** The roll mode chosen in the window's header. */
@@ -104,7 +106,7 @@ function sectionOf(section: PackageSection, reading: SheetReading) {
   }
 }
 
-export const PackageSheetView: React.FC<PackageSheetViewProps> = ({ character, entry, onEdit, onRoll, rollMode, readerIsGm = false, showRetiredValues = false, onDiscardRetired, afterRoll }) => {
+export const PackageSheetView: React.FC<PackageSheetViewProps> = ({ character, entry, onEdit, editRef, onRoll, rollMode, readerIsGm = false, showRetiredValues = false, onDiscardRetired, afterRoll }) => {
   const { definition, sheet } = entry;
   const { roll, rollTest, rootProps, menu } = useSheetRolls(onRoll, entry.id, rollMode);
   const linkPrefix = useId();
@@ -166,7 +168,7 @@ export const PackageSheetView: React.FC<PackageSheetViewProps> = ({ character, e
           </div>
         </div>
         {onEdit && (
-          <Button onClick={onEdit} icon={Edit}>
+          <Button ref={editRef} onClick={onEdit} icon={Edit}>
             Edit
           </Button>
         )}

@@ -6,10 +6,11 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { TokenTemplate } from '@/types';
 import { TokenType, TokenDisposition } from '@/types';
+import { watchRowDraws } from '@/test/rowDraws';
 import TokenTemplateLibrary from '../TokenTemplateLibrary';
 
 vi.mock('@/contexts/CampaignContext', () => ({
@@ -67,4 +68,21 @@ describe('deleting a token template', () => {
     await waitFor(() => expect(api.deleteTokenTemplate).toHaveBeenCalledWith('campaign-1', 'template-1'));
     await waitFor(() => expect(screen.queryByText('Torch Prop')).not.toBeInTheDocument());
   });
+});
+
+it('draws no template again for a letter in the search box, and only the one that opens', async () => {
+  const many = Array.from({ length: 40 }, (_, i): TokenTemplate => ({ ...template, id: `t${i}`, name: `Prop ${i}` }));
+  const drawn = watchRowDraws(many, 'notes');
+  api.listTokenTemplates.mockResolvedValue({ templates: many, total: 40, limit: 100, offset: 0 });
+  render(<TokenTemplateLibrary isOpen onClose={() => {}} />);
+  await screen.findByText('Prop 39');
+  await waitFor(() => expect(api.listCampaigns).toHaveBeenCalled());
+  drawn();
+
+  fireEvent.change(screen.getByPlaceholderText('Search templates...'), { target: { value: 'o' } });
+  expect(drawn()).toBe(0);
+
+  fireEvent.click(screen.getByText('Prop 7'));
+  expect(screen.getByRole('button', { name: 'Delete Prop 7' })).toBeInTheDocument();
+  expect(drawn()).toBe(1);
 });

@@ -5,11 +5,13 @@
  * `items[3]`, and applies no ceiling to them unless asked. A name such as
  * `a[4294967294]` makes an array with four billion slots, and the next field
  * called `a[b]` makes the server walk every one of them before it can answer
- * anyone else, and a field's value may otherwise be a megabyte. No route here
- * reads anything but plain names (`type`, `scope`, `campaignName`, `confirm`,
- * and so on, at most a dozen to a request) with short values, so these are
- * far above anything a real client sends. A body that exceeds one is
- * refused with a 400 before it is parsed any further.
+ * anyone else, and a field's value may otherwise be a megabyte. A form is in
+ * memory until its request is answered, which is after its picture's thumbnail
+ * is made, and in none of the sums in memoryLimits.test.ts: by these it comes
+ * to 0.7 MB at most. No route here reads anything but plain names (`type`,
+ * `scope`, `campaignName`, `confirm`, and so on, six at most to a request)
+ * with short values. A body that exceeds one is refused with a 400 before it
+ * is parsed any further.
  *
  * Spread into the `limits` of each multer instance; keep them in one place so
  * a new upload route cannot be added without them.
@@ -17,12 +19,10 @@
 export const MULTIPART_FIELD_LIMITS = {
   /** Longest field name, in bytes. The longest real one is eighteen. */
   fieldNameSize: 100,
-  /** Deepest bracket nesting in a name. Real names have none. */
-  fieldNestingDepth: 5,
-  /** Highest number allowed between brackets. Real names have none. */
-  fieldArrayIndexLimit: 1000,
-  /** Most text fields in one request. Real requests have about ten. */
-  fields: 100,
+  /** Brackets in a name, of which real names have none: each makes a list of as many places as the number in it says. */
+  fieldNestingDepth: 0,
+  /** Most text fields in one request. Real requests have six at most. */
+  fields: 20,
   /**
    * Longest text field, in bytes. The longest real one is an asset's
    * description of up to 1,000 characters, or its tags, up to 50 of 50

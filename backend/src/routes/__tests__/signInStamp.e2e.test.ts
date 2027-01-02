@@ -203,7 +203,7 @@ describe('an account already in use with no stamp', () => {
 
   it('still gets its user when the stamp cannot be written, and is stamped by a later read', async () => {
     const { user, agent } = await inUseUnstamped('Stamp in use failing');
-    jest.spyOn(appPrisma.user, 'updateMany').mockRejectedValueOnce(new Error('the database stopped answering'));
+    jest.spyOn(appPrisma, '$transaction').mockRejectedValueOnce(new Error('the database stopped answering'));
 
     const res = await agent.get('/api/auth/me');
 
@@ -219,11 +219,11 @@ describe('a stamp that cannot be written at sign-in', () => {
   it('does not stop the sign-in, and the next GET /api/auth/me stamps the account', async () => {
     const user = await createTestUser({ displayName: 'Stamp failing' });
     created.push(user.id);
-    const write = jest.spyOn(appPrisma.user, 'update').mockRejectedValueOnce(new Error('the database stopped answering'));
+    const write = jest.spyOn(appPrisma, '$transaction').mockRejectedValueOnce(new Error('the database stopped answering'));
     const agent = request.agent(app);
 
     expect((await agent.post('/api/auth/login').send({ email: user.email, password: TEST_PASSWORD })).status).toBe(200);
-    expect(write).toHaveBeenCalledWith(expect.objectContaining({ where: { id: user.id }, data: { lastLoginAt: expect.any(Date) } }));
+    expect(write).toHaveBeenCalledTimes(1);
     expect(await stampOf(user.id)).toBeNull();
 
     expect((await agent.get('/api/auth/me')).status).toBe(200);

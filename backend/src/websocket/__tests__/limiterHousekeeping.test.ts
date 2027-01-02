@@ -49,6 +49,23 @@ describe('the limiter housekeeping', () => {
     expect(chatMessageLimiter.check('player:campaign', 1, cooldown)).toBe(false);
   });
 
+  it('gives back the message that was not stored, and none after it', async () => {
+    const { chatMessageLimiter } = await loadShared();
+    const cooldown = 5 * SECOND;
+    const first = Date.now();
+    expect(chatMessageLimiter.check('player:campaign', 1, cooldown, first)).toBe(true);
+    chatMessageLimiter.giveBack('player:campaign', first);
+
+    const second = Date.now();
+    expect(chatMessageLimiter.check('player:campaign', 1, cooldown, second)).toBe(true);
+    jest.advanceTimersByTime(6 * SECOND);
+    // Past the cooldown, and stored; the one before it is given back only now.
+    expect(chatMessageLimiter.check('player:campaign', 1, cooldown)).toBe(true);
+    chatMessageLimiter.giveBack('player:campaign', second);
+
+    expect(chatMessageLimiter.check('player:campaign', 1, cooldown)).toBe(false);
+  });
+
   it('removes state-request entries once their window has passed', async () => {
     const { stateRequestAllowed, stateRequestLimiter } = await loadShared();
 

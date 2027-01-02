@@ -1,11 +1,14 @@
+import type { IncomingMessage } from 'http';
 import { Socket } from 'socket.io';
 import type { SessionData, Store } from 'express-session';
 import type { CampaignRole } from '@prisma/client';
 import { prisma } from '../config/database';
 import logger from '../utils/logger';
-import { sessionIsSignedIn, sessionHasAgedOut } from '../services/signedIn';
+import { within } from '../utils/within';
+import { sessionIsSignedIn, sessionHasAgedOut, SIGN_IN_ASKED, storedSession } from '../services/signedIn';
 import { pastAdminMfaDeadline } from '../services/adminMfaPolicy';
-import { NOT_A_MEMBER_MESSAGE } from '../middleware/rbac';
+import { NOT_A_MEMBER_MESSAGE } from '../utils/refused';
+import { failedTo } from '../utils/failedTo';
 
 /**
  * WebSocket Authentication Middleware
@@ -72,6 +75,40 @@ async function mustSetUpMfaFirst(user: Parameters<typeof pastAdminMfaDeadline>[0
 export type SocketSignIn = 'live' | 'aged-out' | 'ended' | 'unreadable';
 
 /**
+ * Whether the session this socket was opened under is still stored and still
+ * this user's, and within the sign-in limit. A sign-in time found there is
+ * cached on the socket, which is how one from before the field existed gets
+ * its limit. Fails where the store cannot be read.
+ */
+async function storedSignIn(socket: AuthenticatedSocket, now: number): Promise<Exclude<SocketSignIn, 'unreadable'>> {
+  const { sessionStore } = socket.request as { sessionStore?: Store };
+  const sessionId = socket.sessionId;
+  const userId = socket.userId;
+  if (!sessionStore || !sessionId || !userId) return 'ended';
+  const stored = await storedSession(sessionStore, sessionId);
+  if (!sessionIsSignedIn(stored) || stored.userId !== userId) return 'ended';
+  if (typeof stored.signedInAt === 'number') socket.signedInAt = stored.signedInAt;
+  return sessionHasAgedOut(stored, now) ? 'aged-out' : 'live';
+}
+
+/**
+ * Ask, of a live event that has just come, whether its sender is signed in
+ * still: answered without a read until SIGN_IN_ASKED.againAfterMs after they
+ * were last found to be. It is asked of their session, and not of the
+ * connection: the last move of someone who closed the page is made. Fails
+ * where the store cannot be read, or not in time, and the change with it.
+ */
+export function askSignInOf(socket: AuthenticatedSocket): () => Promise<boolean> {
+  let foundAt = performance.now();
+  return async () => {
+    if (performance.now() - foundAt < SIGN_IN_ASKED.againAfterMs) return true;
+    if ((await within(SIGN_IN_ASKED.atMostMs, 'Asking whether the sender of an event is signed in', storedSignIn(socket, Date.now()))) !== 'live') return false;
+    foundAt = performance.now();
+    return true;
+  };
+}
+
+/**
  * Whether the sign-in this socket was opened under still exists in the session
  * store and is still this user's. The handshake checks the session once; a
  * sign-in that ends later (signing out, expiry, a password change elsewhere)
@@ -80,9 +117,7 @@ export type SocketSignIn = 'live' | 'aged-out' | 'ended' | 'unreadable';
  * through the socket's own session store, the one the handshake used. A store
  * error is 'unreadable', handed to `onStoreError`: joining a campaign takes it
  * as ended, and the sweep leaves the socket alone, since a moment's trouble
- * with the store would otherwise sign every player out mid-game. A sign-in
- * time found in the store is cached on the socket, which is how one from
- * before the field existed gets its limit.
+ * with the store would otherwise sign every player out mid-game.
  *
  * The two-factor deadline passes with time, so a socket opened within an
  * administrator's 7 days is stopped here once they are over. A database
@@ -94,25 +129,18 @@ export async function socketSignIn(
   now = Date.now(),
   onStoreError?: (error: unknown) => void
 ): Promise<SocketSignIn> {
-  const { sessionStore } = socket.request as { sessionStore?: Store };
-  const sessionId = socket.sessionId;
-  const userId = socket.userId;
-  if (!sessionStore || !sessionId || !userId) return 'ended';
-  const read = await new Promise<{ ok: true; stored: Partial<SessionData> | null } | { ok: false; error: unknown }>((resolve) => {
-    sessionStore.get(sessionId, (err: unknown, found) => resolve(err ? { ok: false, error: err } : { ok: true, stored: found ?? null }));
-  });
-  if (!read.ok) {
-    onStoreError?.(read.error);
+  let signIn: SocketSignIn;
+  try {
+    signIn = await storedSignIn(socket, now);
+  } catch (error) {
+    onStoreError?.(error);
     return 'unreadable';
   }
-  const { stored } = read;
-  if (!sessionIsSignedIn(stored) || stored.userId !== userId) return 'ended';
-  if (typeof stored.signedInAt === 'number') socket.signedInAt = stored.signedInAt;
-  if (sessionHasAgedOut(stored, now)) return 'aged-out';
+  if (signIn !== 'live') return signIn;
 
   try {
     const user = await prisma.user.findUnique({
-      where: { id: userId },
+      where: { id: socket.userId },
       select: { id: true, platformRole: true, mfaEnabled: true, createdAt: true },
     });
     return user && (await mustSetUpMfaFirst(user)) ? 'ended' : 'live';
@@ -127,11 +155,19 @@ export async function socketSessionIsLive(socket: AuthenticatedSocket): Promise<
   return (await socketSignIn(socket)) === 'live';
 }
 
+/** The sign-in a request to open a connection was made with. */
+export interface SignIn {
+  userId: string;
+  sessionId?: string;
+  signedInAt?: number;
+}
+
 /**
- * Authenticate an incoming WebSocket connection via the shared Express session.
- * Attaches userId to the socket on success.
+ * The sign-in of a request to open a connection, by its Express session, or
+ * null where it has none the live table takes. Asked as the connection opens
+ * (handshake.ts), and once more as it joins (authenticateSocket).
  */
-export async function authenticateSocket(socket: AuthenticatedSocket): Promise<boolean> {
+export async function signInOf(request: IncomingMessage): Promise<SignIn | null> {
   try {
     // express-session attaches `session` to the underlying request, but the
     // socket.io type for `socket.request` is the bare Node IncomingMessage and
@@ -139,14 +175,14 @@ export async function authenticateSocket(socket: AuthenticatedSocket): Promise<b
     //
     // Borrowing the real `SessionData` rather than re-declaring the field:
     // a local `{ userId?: string }` would keep compiling if that field were
-    // renamed, and this socket would then silently reject every connection
-    // while the REST routes failed loudly at build time.
-    const { session, sessionID } = socket.request as { session?: Partial<SessionData>; sessionID?: string };
+    // renamed, and this would then silently reject every connection while the
+    // REST routes failed loudly at build time.
+    const { session, sessionID } = request as { session?: Partial<SessionData>; sessionID?: string };
 
     // The same question the REST guards ask (services/signedIn): a session
     // still at the two-factor step is not signed in, user id or not.
     if (!sessionIsSignedIn(session) || sessionHasAgedOut(session)) {
-      return false;
+      return null;
     }
 
     const user = await prisma.user.findUnique({
@@ -155,7 +191,7 @@ export async function authenticateSocket(socket: AuthenticatedSocket): Promise<b
     });
 
     if (!user) {
-      return false;
+      return null;
     }
 
     // Same gates the REST API applies: an account that still has to replace
@@ -163,21 +199,31 @@ export async function authenticateSocket(socket: AuthenticatedSocket): Promise<b
     // administrator past the two-factor deadline.
     if (user.mustChangePassword) {
       logger.warn('WebSocket rejected: password change required', { userId: user.id });
-      return false;
+      return null;
     }
     if (await mustSetUpMfaFirst(user)) {
-      return false;
+      return null;
     }
 
-    socket.userId = user.id;
-    socket.sessionId = sessionID;
-    socket.signedInAt = session.signedInAt;
-    return true;
+    return { userId: user.id, sessionId: sessionID, signedInAt: session.signedInAt };
   } catch (error) {
     logger.error('WebSocket authentication error', { err: error });
-    return false;
+    return null;
   }
 }
+
+/** Authenticate a connection as it joins the table. Attaches whose it is to the socket on success. */
+export async function authenticateSocket(socket: AuthenticatedSocket): Promise<boolean> {
+  const signIn = await signInOf(socket.request);
+  if (!signIn) return false;
+  socket.userId = signIn.userId;
+  socket.sessionId = signIn.sessionId;
+  socket.signedInAt = signIn.signedInAt;
+  return true;
+}
+
+/** What a join is answered that failed for a reason of the server's own. */
+export const JOIN_FAILED = failedTo('join the campaign', 'Reload the page to try again.');
 
 /**
  * Why `authenticateCampaign` turned a socket away: no such campaign, not a
@@ -238,6 +284,6 @@ export async function authenticateCampaign(
     };
   } catch (error) {
     logger.error('WebSocket campaign authentication error', { err: error });
-    return { success: false, refusal: 'failed', error: 'Internal server error' };
+    return { success: false, refusal: 'failed', error: JOIN_FAILED };
   }
 }

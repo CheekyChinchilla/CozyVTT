@@ -185,7 +185,7 @@ describe('a stat block naming a package the page does not hold', () => {
     render(<StatBlockViewer statBlock={crab(FILLED)} tokenName="Dock Crab" gameSystem={EXAMPLE_ID} />);
     expect(await screen.findByText(/which is not available here/)).toBeTruthy();
     definitionReply.fetch = (id) => Promise.resolve({ id, checksum: EXAMPLE_CHECKSUM, definition: examplePackage() });
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Try again' })); });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /^Try again/ })); });
     expect(await screen.findByRole('region', { name: 'Makings' })).toBeTruthy();
   });
 

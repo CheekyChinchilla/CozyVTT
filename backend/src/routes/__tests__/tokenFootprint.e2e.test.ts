@@ -28,11 +28,11 @@ const token = (over: Record<string, unknown>) => ({
   layer: 'token', visible: true, controlledBy: null, rotation: 0, conditions: [], metadata: {}, ...over,
 });
 
-async function newMap(tokens: unknown[] = []): Promise<string> {
+async function newMap(tokens: unknown[] = [], gridType = 'square'): Promise<string> {
   const map = await prisma.map.create({
     data: {
       campaignId, name: 'Footprint', imageUrl: '/api/assets/maps/x', baseLayerUrl: '/api/assets/maps/x',
-      width: 10, height: 10, gridSize: 50, tokens: toJson(tokens), annotations: [],
+      width: 10, height: 10, gridSize: 50, gridType, tokens: toJson(tokens), annotations: [],
     },
   });
   return map.id;
@@ -120,5 +120,53 @@ describe('PUT /tokens/:tokenId', () => {
     await gm.put(`${tokens(mapId)}/${ogre.id}`).send({ position: { x: 8, y: 8 }, size: { width: 3, height: 3 } });
 
     expect((await storedTokens(mapId))[0].position).toEqual({ x: 7, y: 7 });
+  });
+
+  // A `size` with no `position`: the token stays where it is unless it no longer fits there.
+  it.each([
+    ['square', { x: 9, y: 3 }, { width: 3, height: 3 }, { x: 7, y: 3 }],
+    ['square', { x: 9, y: 9 }, { width: 2, height: 4 }, { x: 8, y: 6 }],
+    ['square', { x: 4, y: 5 }, { width: 3, height: 3 }, { x: 4, y: 5 }],
+    ['square', { x: 4, y: 5 }, { width: 1, height: 1 }, { x: 4, y: 5 }],
+    // Left on a fraction by a version that reads every map as one of squares:
+    // any size sent puts it on a whole one.
+    ['square', { x: 4.5, y: 5.25 }, { width: 1, height: 1 }, { x: 5, y: 5 }],
+    ['square', { x: 8.6, y: 3.4 }, { width: 3, height: 3 }, { x: 7, y: 3 }],
+    ['none', { x: 7.25, y: 3.125 }, { width: 3, height: 3 }, { x: 7, y: 3.125 }],
+    ['none', { x: 4.5, y: 5.25 }, { width: 3, height: 3 }, { x: 4.5, y: 5.25 }],
+  ])('on a %s map, a token at %j made the size %j stands at %j', async (gridType, position, size, at) => {
+    const ogre = token({ position, size: { width: 1, height: 1 } });
+    const beside = token({ position: { x: 9, y: 9 } });
+    const mapId = await newMap([ogre, beside], gridType);
+
+    const res = await gm.put(`${tokens(mapId)}/${ogre.id}`).send({ size });
+
+    expect(res.status).toBe(200);
+    expect(res.body.token).toMatchObject({ position: at, size });
+    expect(await storedTokens(mapId)).toEqual([{ ...ogre, position: at, size }, beside]);
+  });
+
+  // Nobody has said where it stands, so a new size is no word on it either.
+  it.each([
+    ['square', { x: '9', y: 9 }], ['square', { x: null, y: null }], ['none', { y: 9.5 }], ['none', {}],
+  ])('on a %s map, a token whose stored position is %j takes the size and keeps the position as stored', async (gridType, position) => {
+    const ogre = { ...token({}), position };
+    const mapId = await newMap([ogre], gridType);
+
+    const res = await gm.put(`${tokens(mapId)}/${ogre.id}`).send({ size: { width: 3, height: 3 } });
+
+    expect(res.status).toBe(200);
+    expect(await storedTokens(mapId)).toEqual([{ ...ogre, size: { width: 3, height: 3 } }]);
+    // A position sent puts it down, by the size it has now.
+    expect((await gm.put(`${tokens(mapId)}/${ogre.id}`).send({ position: { x: 9, y: 9 } })).body.token.position).toEqual({ x: 7, y: 7 });
+  });
+
+  it('leaves where a token stands alone when its size is not sent', async () => {
+    const ogre = token({ position: { x: 9, y: 9 } });
+    const mapId = await newMap([ogre]);
+
+    expect((await gm.put(`${tokens(mapId)}/${ogre.id}`).send({ name: 'Ogre chief' })).status).toBe(200);
+
+    expect((await storedTokens(mapId))[0].position).toEqual({ x: 9, y: 9 });
   });
 });

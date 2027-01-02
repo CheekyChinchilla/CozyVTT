@@ -26,18 +26,22 @@ import {
 import { useCampaign } from '@/contexts/CampaignContext';
 import { useToast } from '@/contexts/ToastContext';
 import { apiErrorMessage, errorSummary } from '@/utils/errors';
+import { saidByNotice } from '@/utils/signedOut';
 import { conditionKey, conditionsOffered, effectsOffered } from '@/utils/conditions';
 import { TOKEN_LIMITS } from '@/constants/tokenLimits';
+import { STAT_BLOCK_LIMITS } from '@/constants/statBlockLimits';
 import { useInstalledSystems } from '@/hooks/useInstalledSystems';
 import { useWebSocket } from '@/contexts/WebSocketContext';
 import { useTableRoll } from '@/hooks/useTableRoll';
+import { fromToken, secretRoll } from '@/utils/secretRolls';
+import { sightRadiusInCells } from '@/utils/storedGeometry';
 import { tokenPublicName } from '@/utils/tokenDisplayName';
 import { tokenControllerStanding } from '@/utils/tokenCopy';
 import { creatureTemporaryHpShown } from '@/utils/temporaryHp';
 import { creatureHitPointWords } from '@/game-systems/hitPointWords';
 import api from '@/services/api';
 import { useGameStore } from '@/stores/gameStore';
-import type { Token, UpdateTokenRequest, TokenHp, NpcStatBlock, Asset, GameSystemChangedBroadcast } from '@/types';
+import type { Token, UpdateTokenRequest, NpcStatBlock, Asset, GameSystemChangedBroadcast } from '@/types';
 import { queryClient } from '@/lib/queryClient';
 import { refetchGameSystems } from '@/hooks/queries';
 import { isGameSystemChanged } from '@/utils/staleCharacter';
@@ -45,15 +49,25 @@ import { StatBlockReloaded, drawnFields, statBlockDrawnWith, unsavedStatBlockLin
 import { TokenType, TokenDisposition, AssetType, AssetScope } from '@/types';
 import { StatBlockViewer, StatBlockEditor } from './npc-stat-blocks';
 import { blankStatBlock } from './npc-stat-blocks/creatureModel';
+import SignedOutNotice from '@/components/common/SignedOutNotice';
+import { useUnsavedWorkGuard } from '@/hooks/useUnsavedWorkGuard';
 import Button from '@/components/ui/Button';
 import SlideOver, { SlideOverClose, SlideOverTitle } from '@/components/ui/SlideOver';
 import AssetGrid from '@/components/assets/AssetGrid';
 import TokenVisionField from './TokenVisionField';
+import { STARTING_SCALE } from '@/utils/distance';
+import { mapScale } from '@/utils/rules/mapGrid';
 import TokenRotationField from './TokenRotationField';
+import TokenSizeField from './TokenSizeField';
 import RemoveTokenDialog from './RemoveTokenDialog';
 import HpAmountBox from './HpAmountBox';
+import { isHex, mapCells } from './map/coords';
+import { createSizePlaces } from './map/sizePlaces';
+import { createTokenChanges } from './map/tokenChanges';
 import { assetNameFrom } from '@/utils/assetName';
 import { extractAssetId } from '@/utils/assetUrl';
+import { CHOICE, PICTURE_CHOSEN } from '@/components/common/choice';
+import { unlessBusy } from '@/utils/unlessBusy';
 
 /** How long typing in the stat block pauses before it is saved. */
 const STAT_BLOCK_SAVE_DELAY_MS = 750;
@@ -70,27 +84,8 @@ export const STAT_BLOCK_CHANGE_DROPPED = 'The game system was changed while you 
 // unable to mark an NPC Deafened, Grappled or Petrified while a player
 // character could be.
 
-/**
- * One field of the token as a quick control shows it: the table's value, or
- * the GM's change in its place from when it is made until its save is
- * answered, when the table's value is the answer: the change once stored, or
- * what it was if refused. `show` numbers each change, and `drop(change)`
- * clears only that one, so an older save answered late leaves a newer change
- * showing; `drop()` clears whatever is shown.
- */
-function useOwnChange<T>(live: T): [T, (value: T) => number, (change?: number) => void] {
-  const [own, setOwn] = useState<{ value: T; change: number } | null>(null);
-  const changes = useRef(0);
-  const show = useCallback((value: T) => {
-    changes.current += 1;
-    setOwn({ value, change: changes.current });
-    return changes.current;
-  }, []);
-  const drop = useCallback((change?: number) => {
-    setOwn((shown) => (shown && (change === undefined || shown.change === change) ? null : shown));
-  }, []);
-  return [own ? own.value : live, show, drop];
-}
+/** The fields of a token the quick controls change at a press. */
+type QuickChanges = Pick<UpdateTokenRequest, 'hp' | 'showHpBar' | 'disposition' | 'conditions' | 'controlledBy' | 'size' | 'position' | 'rotation' | 'sightRadius'>;
 
 // ============================================
 // Props
@@ -101,12 +96,16 @@ interface NpcQuickEditorProps {
   campaignId: string;
   mapId: string;
   onClose: () => void;
-  onTokenUpdate: (updated: Token) => void;
+  /** The token as the server stored it, and the map it is on. */
+  onTokenUpdate: (updated: Token, mapId: string) => void;
 }
 
 // ============================================
 // Helpers
 // ============================================
+
+/** The conditions of a token with none, the same list at every drawing. */
+const NO_CONDITIONS: string[] = [];
 
 /** What the editor says while a token carries as many conditions as it may. */
 const CONDITIONS_FULL_NOTE = `A token carries at most ${TOKEN_LIMITS.maxConditions} conditions and effects. Take one off to add another.`;
@@ -128,8 +127,8 @@ function OfferedCondition({ name, active, onToggle, full }: {
       onClick={() => onToggle(name)}
       className={`min-w-0 wrap-anywhere px-2 py-1 text-xs rounded-cozy border transition-all disabled:opacity-50 disabled:cursor-not-allowed ${
         active
-          ? 'border-warning/50 bg-warning/15 text-warning-ink'
-          : 'border-moss-green/20 hover:border-moss-green/40 text-stone-gray'
+          ? 'border-warning-ink bg-warning/15 text-warning-ink'
+          : CHOICE
       }`}
     >
       {name}
@@ -169,18 +168,64 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
   const liveToken = useGameStore((s) => s.tokens[token.id]);
   const current = liveToken ?? token;
 
+  // What a refused change says and where a stored one goes; a ref, so the
+  // queue made once keeps the newest, also after the editor closes.
+  const answered = useRef({ onTokenUpdate, showToast });
+  answered.current = { onTokenUpdate, showToast };
+  const tellRefused = useCallback((err: unknown) => {
+    // Say why, or the edit stays in the field looking saved. A token from
+    // an earlier release can hold more than the server now accepts (notes
+    // past 5,000 characters, a name past 200), and the reason names the field.
+    console.error('NpcQuickEditor: failed to update token', errorSummary(err));
+    if (!saidByNotice(err)) answered.current.showToast(apiErrorMessage(err) || 'Could not save that change to the token. Try again.', 'error');
+  }, []);
+
   // Each quick control shows the GM's change at once, in place of the
   // table's value, until its save is answered: then the table's value again,
-  // which is the change once stored, or what it was if refused.
-  const [hp, showOwnHp, dropOwnHp] = useOwnChange<TokenHp | null>(current.hp ?? null);
-  const [showHpBar, showOwnHpBar, dropOwnHpBar] = useOwnChange(current.showHpBar ?? false);
-  const [disposition, showOwnDisposition, dropOwnDisposition] = useOwnChange<TokenDisposition | null>(current.disposition ?? null);
-  const [conditions, showOwnConditions, dropOwnConditions] = useOwnChange<string[]>(current.conditions ?? []);
-  const [controlledBy, showOwnController, dropOwnController] = useOwnChange<string | null>(current.controlledBy ?? null);
+  // which is the change once stored, or what it was if refused. By token, so
+  // a change still on its way is not shown on the next token opened. A
+  // token's changes go one request at a time (map/tokenChanges.ts), so the
+  // last press is the one stored.
+  const [own, setOwn] = useState<Record<string, QuickChanges>>({});
+  const [quickChanges] = useState(() => createTokenChanges<QuickChanges>({
+    send: async (target, changes) => {
+      const result = await api.updateToken(target.campaignId, target.mapId, target.tokenId, changes);
+      // The GM, the only one this editor opens for, always gets the token back.
+      if (result.token) answered.current.onTokenUpdate(result.token, target.mapId);
+    },
+    show: ({ tokenId }, changes) => setOwn((all) => ({ ...all, [tokenId]: { ...all[tokenId], ...changes } })),
+    settled: ({ tokenId }, fields) => setOwn((all) => {
+      const left = { ...all[tokenId] };
+      for (const field of fields) delete left[field];
+      return { ...all, [tokenId]: left };
+    }),
+    refused: tellRefused,
+  }));
+  const quickChange = useCallback((changes: QuickChanges) => {
+    quickChanges.change({ campaignId, mapId, tokenId: token.id }, changes);
+  }, [quickChanges, campaignId, mapId, token.id]);
+  const shown = { ...current, ...own[token.id] };
+  // A place goes with a new size where the page alone knows where that size
+  // can stand (resizedPosition in map/coords.ts): the one it had at that size
+  // since the editor opened, if it has not been moved since.
+  const [placeForSize] = useState(createSizePlaces);
+  const tokensMap = viewedMap?.id === mapId ? viewedMap : null;
+  const onHexes = tokensMap !== null && isHex(tokensMap.gridType);
+  const resize = (size: Token['size']) => {
+    const position = tokensMap && placeForSize(mapCells(tokensMap), shown, size);
+    quickChange(position ? { size, position } : { size });
+  };
+  const hp = shown.hp ?? null;
+  const showHpBar = shown.showHpBar ?? false;
+  const disposition = shown.disposition ?? null;
+  const conditions = shown.conditions ?? NO_CONDITIONS;
+  const controlledBy = shown.controlledBy ?? null;
   const controller = tokenControllerStanding(controlledBy, campaign?.memberships);
 
   // Typed text is the GM's from the first key until it is saved, and stays
-  // in the box when the save is refused, with the reason shown.
+  // in the box when the save is refused, with the reason shown. Text the
+  // token has already, as another screen may have saved it, is no change to
+  // it: the box follows the token again, or its text would go over a later one.
   const [nameDraft, setNameDraft] = useState<string | null>(null);
   const name = nameDraft ?? current.name;
   const liveInitiative = current.initiative !== null && current.initiative !== undefined ? String(current.initiative) : '';
@@ -188,13 +233,16 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
   const initiative = initiativeDraft ?? liveInitiative;
   const [notesDraft, setNotesDraft] = useState<string | null>(null);
   const notes = notesDraft ?? (current.notes ?? '');
+  if (nameDraft === current.name) setNameDraft(null);
+  if (initiativeDraft === liveInitiative) setInitiativeDraft(null);
+  if (notesDraft === (current.notes ?? '')) setNotesDraft(null);
 
   // A roll from the stat block's buttons (a package creature's), as the
-  // map's Roll... makes one: under the name the table may see, and to the
-  // GM alone on a map the table is not on.
+  // map's Roll... makes one: under the name the table may see, to the players
+  // who are sent the token, and to the GM alone on a map the table is not on.
   // Resolves true for a roll made, which the stat block waits for to set a number back to its own.
   const rollFromStatBlock = (expression: string, purpose: string) =>
-    tableRoll({ expression, purpose, characterName: tokenPublicName(current), ...(isPreparing ? { secret: true } : {}) });
+    tableRoll({ expression, purpose, characterName: tokenPublicName(current), ...fromToken(current.id, mapId), ...secretRoll(isPreparing, false) });
 
   // A condition of the GM's own, as typed.
   const [customCondition, setCustomCondition] = useState('');
@@ -207,8 +255,16 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
   const offeredConditions = conditionsOffered(campaign?.gameSystem);
   const offeredEffects = effectsOffered(campaign?.gameSystem);
   const effectsHeadingId = useId();
+  const hitPointsHeadingId = useId();
+  const dispositionHeadingId = useId();
+  const initiativeHeadingId = useId();
+  const sizeHeadingId = useId();
+  const sizeHintId = useId();
   const conditionsFullId = useId();
+  const notesHeadingId = useId();
+  const actionsHeadingId = useId();
   const conditionCarriedId = useId();
+  const duplicateNameId = useId();
   // Hidden and obscured are shown from the table alone, never ahead of it: a
   // button saying "hidden" while every player still saw the token was worse
   // than one that waits for the save.
@@ -278,7 +334,7 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
     try {
       const result = await api.updateToken(campaignId, mapId, token.id, changes);
       // The GM, the only one this editor opens for, always gets the token back.
-      if (result.token) onTokenUpdate(result.token);
+      if (result.token) onTokenUpdate(result.token, mapId);
       return true;
     } catch (err) {
       if (changes.statBlock !== undefined && isGameSystemChanged(err)) {
@@ -293,53 +349,28 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
         void refreshCurrentMap();
         return false;
       }
-      // Say why, or the edit stays in the field looking saved. A token from
-      // an earlier release can hold more than the server now accepts (notes
-      // past 5,000 characters, a name past 200), and the reason names the field.
-      console.error('NpcQuickEditor: failed to update token', errorSummary(err));
-      showToast(apiErrorMessage(err) || 'Could not save that change to the token', 'error');
+      tellRefused(err);
       return false;
     }
-  }, [campaignId, mapId, token.id, onTokenUpdate, showToast, refreshCurrentMap]);
+  }, [campaignId, mapId, token.id, onTokenUpdate, tellRefused, refreshCurrentMap]);
 
   // ── HP adjustment ──
-  // Each quick control shows its change at once and goes back to what it was
-  // when the save is refused.
-  const adjustHp = useCallback(async (delta: number) => {
-    if (!hp) return;
+  const adjustHp = useCallback((delta: number) => {
     // Damage takes temporary hit points first, as a character's does.
-    const newHp = applyHitPointChange(hp, delta);
-    const shown = showOwnHp(newHp);
-    await saveUpdate({ hp: newHp });
-    dropOwnHp(shown);
-  }, [hp, saveUpdate, showOwnHp, dropOwnHp]);
+    if (hp) quickChange({ hp: applyHitPointChange(hp, delta) });
+  }, [hp, quickChange]);
 
-  const setTempHp = useCallback(async (val: number) => {
-    if (!hp) return;
-    const newHp = { ...hp, temp: Math.max(0, val) };
-    const shown = showOwnHp(newHp);
-    await saveUpdate({ hp: newHp });
-    dropOwnHp(shown);
-  }, [hp, saveUpdate, showOwnHp, dropOwnHp]);
+  const setTempHp = useCallback((val: number) => {
+    if (hp) quickChange({ hp: { ...hp, temp: Math.max(0, val) } });
+  }, [hp, quickChange]);
 
-  const toggleShowHpBar = useCallback(async () => {
-    const shown = showOwnHpBar(!showHpBar);
-    await saveUpdate({ showHpBar: !showHpBar });
-    dropOwnHpBar(shown);
-  }, [showHpBar, saveUpdate, showOwnHpBar, dropOwnHpBar]);
-
-  const enableHpTracking = useCallback(async () => {
+  const enableHpTracking = useCallback(() => {
     const max = parseInt(newHpMax, 10);
     if (!max || max <= 0) return;
-    const newHp: TokenHp = { current: max, max, temp: 0 };
-    const shownHp = showOwnHp(newHp);
-    const shownBar = showOwnHpBar(true);
     setEnableHpPrompt(false);
     setNewHpMax('');
-    await saveUpdate({ hp: newHp, showHpBar: true });
-    dropOwnHp(shownHp);
-    dropOwnHpBar(shownBar);
-  }, [newHpMax, saveUpdate, showOwnHp, dropOwnHp, showOwnHpBar, dropOwnHpBar]);
+    quickChange({ hp: { current: max, max, temp: 0 }, showHpBar: true });
+  }, [newHpMax, quickChange]);
 
   // ── Stat block ──
   // Typed into a field at a time, so it is saved once typing pauses, or at
@@ -444,10 +475,6 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
     setShowImagePicker(true);
   }, []);
 
-  const handlePictureLoadError = useCallback((err: unknown) => {
-    showToast(apiErrorMessage(err) || 'Could not load your token pictures', 'error');
-  }, [showToast]);
-
   const handleSelectImage = useCallback(async (assetId: string) => {
     await saveUpdate({ imageUrl: assetId });
     setShowImagePicker(false);
@@ -478,7 +505,7 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
       await saveUpdate({ imageUrl: asset.id });
       setShowImagePicker(false);
     } catch (err) {
-      showToast(apiErrorMessage(err) || 'Could not upload that picture', 'error');
+      showToast(apiErrorMessage(err) || 'Could not upload that picture. Try again.', 'error');
     } finally {
       setIsUploadingImage(false);
     }
@@ -497,7 +524,7 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
     } catch (err: unknown) {
       const status = (err as { response?: { status?: number } })?.response?.status;
       if (status !== 403) {
-        showToast(apiErrorMessage(err) || 'Could not save the picture to the creature', 'error');
+        showToast(apiErrorMessage(err) || 'Could not save the picture to the creature. Try again.', 'error');
         setIsSavingToCreature(false);
         return;
       }
@@ -549,38 +576,25 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
       setDuplicateWarning(null);
       setShowImagePicker(false);
     } catch (err) {
-      showToast(apiErrorMessage(err) || 'Could not make a custom copy of the creature', 'error');
+      showToast(apiErrorMessage(err) || 'Could not make a custom copy of the creature. Try again.', 'error');
     } finally {
       setIsSavingToCreature(false);
     }
   }, [campaign, current.creatureTemplateId, current.imageUrl, duplicateName, saveUpdate, showToast]);
 
-  // ── Disposition ──
-  const setTokenDisposition = useCallback(async (d: TokenDisposition) => {
-    const shown = showOwnDisposition(d);
-    await saveUpdate({ disposition: d });
-    dropOwnDisposition(shown);
-  }, [saveUpdate, showOwnDisposition, dropOwnDisposition]);
-
   // ── Conditions ──
-  const saveConditions = useCallback(async (newConditions: string[]) => {
-    const shown = showOwnConditions(newConditions);
-    await saveUpdate({ conditions: newConditions });
-    dropOwnConditions(shown);
-  }, [saveUpdate, showOwnConditions, dropOwnConditions]);
-
-  const toggleCondition = useCallback((condition: string) => saveConditions(
-    conditions.includes(condition) ? conditions.filter((c) => c !== condition) : [...conditions, condition]
-  ), [conditions, saveConditions]);
+  const toggleCondition = useCallback((condition: string) => quickChange({
+    conditions: conditions.includes(condition) ? conditions.filter((c) => c !== condition) : [...conditions, condition],
+  }), [conditions, quickChange]);
 
   // A listed condition or effect is on while the token carries it in any
   // spelling (conditionKey): one typed in other capitals before it was
   // listed, or with a curly apostrophe. Pressing it takes every such
   // spelling off, so no copy is left behind.
   const carries = useCallback((name: string) => conditions.some((c) => conditionKey(c) === conditionKey(name)), [conditions]);
-  const toggleListed = useCallback((name: string) => saveConditions(
-    carries(name) ? conditions.filter((c) => conditionKey(c) !== conditionKey(name)) : [...conditions, name]
-  ), [conditions, carries, saveConditions]);
+  const toggleListed = useCallback((name: string) => quickChange({
+    conditions: carries(name) ? conditions.filter((c) => conditionKey(c) !== conditionKey(name)) : [...conditions, name],
+  }), [conditions, carries, quickChange]);
 
   // At the most a token may carry, the server refuses one more: nothing adds
   // one, and a note says why.
@@ -596,7 +610,7 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
     if (!canAddCondition) return;
     const same = (c: string) => conditionKey(c) === conditionKey(typedCondition);
     setCustomCondition('');
-    void toggleCondition(offeredConditions.find(same) ?? offeredEffects.find(same) ?? typedCondition);
+    toggleCondition(offeredConditions.find(same) ?? offeredEffects.find(same) ?? typedCondition);
   }, [canAddCondition, typedCondition, offeredConditions, offeredEffects, toggleCondition]);
 
   // ── Name save on blur ──
@@ -622,6 +636,23 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
     setNotesDraft(null);
   }, [notesDraft, current.notes, saveUpdate]);
 
+  // ── Signed out while typing ──
+  // What is typed and not stored keeps the page where it is, and is saved
+  // once the browser is signed in again.
+  const signedOut = useUnsavedWorkGuard(
+    nameDraft !== null || initiativeDraft !== null || notesDraft !== null || statBlockDraft !== null, { ofCampaign: true },
+  );
+  const wasSignedOut = useRef(signedOut);
+  useEffect(() => {
+    if (wasSignedOut.current && !signedOut) {
+      void handleNameBlur();
+      void handleInitiativeBlur();
+      void handleNotesBlur();
+      if (statBlockDraft?.value && pendingStatBlock.current === null) handleStatBlockChange(statBlockDraft.value);
+    }
+    wasSignedOut.current = signedOut;
+  }, [signedOut, handleNameBlur, handleInitiativeBlur, handleNotesBlur, handleStatBlockChange, statBlockDraft]);
+
   // ── Visibility toggle ──
   // Shown from the store, so the button changes when the save is stored and
   // not before; it waits meanwhile.
@@ -638,13 +669,6 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
     setSavingVisibility(false);
   }, [obscured, saveUpdate]);
 
-  // ── Controller change ──
-  const handleControllerChange = useCallback(async (userId: string | null) => {
-    const shown = showOwnController(userId);
-    await saveUpdate({ controlledBy: userId });
-    dropOwnController(shown);
-  }, [saveUpdate, showOwnController, dropOwnController]);
-
   // ── Remove token ──
   const handleRemove = useCallback(async () => {
     if (isRemoving) return;
@@ -654,7 +678,7 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
       await api.deleteToken(campaignId, mapId, token.id);
       onClose();
     } catch (err) {
-      showToast(apiErrorMessage(err) || 'Failed to remove the token', 'error');
+      showToast(apiErrorMessage(err) || 'Failed to remove the token. Try again.', 'error');
       setIsRemoving(false);
     }
   }, [campaignId, mapId, token.id, onClose, isRemoving, showToast]);
@@ -668,11 +692,6 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
     setNameDraft(null);
     setInitiativeDraft(null);
     setNotesDraft(null);
-    dropOwnHp();
-    dropOwnHpBar();
-    dropOwnDisposition();
-    dropOwnConditions();
-    dropOwnController();
     setStatBlockDraft(null);
     setEditingStatBlock(false);
     setShowCreateStatBlock(false);
@@ -680,7 +699,7 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
     setDuplicateWarning(null);
     setShowDuplicateNamePrompt(false);
     setDuplicateName('');
-  }, [token.id, dropOwnHp, dropOwnHpBar, dropOwnDisposition, dropOwnConditions, dropOwnController]);
+  }, [token.id]);
 
   return (
     <>
@@ -719,11 +738,11 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
             // read as "favourite" and gave no hint that the avatar is a
             // button that opens the image picker.
             <div className="w-14 h-14 rounded-full bg-stone-gray/10 border border-dashed border-stone-gray/30 flex items-center justify-center">
-              <Upload className="w-5 h-5 text-stone-gray/50" />
+              <Upload className="w-5 h-5 text-stone-gray" />
             </div>
           )}
-          <div className="absolute inset-0 rounded-full bg-forest-shadow/0 group-hover:bg-forest-shadow/40 transition-colors flex items-center justify-center">
-            <ImageIcon className="w-5 h-5 text-paper-white opacity-0 group-hover:opacity-100 transition-opacity" />
+          <div className="absolute inset-0 rounded-full bg-black/0 group-hover:bg-black/50 transition-colors flex items-center justify-center">
+            <ImageIcon className="w-5 h-5 text-white opacity-0 group-hover:opacity-100 transition-opacity" />
           </div>
         </button>
 
@@ -734,13 +753,14 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
         <input
           type="text"
           value={name}
+          maxLength={TOKEN_LIMITS.maxNameLength}
           aria-label="Token name"
           onChange={(e) => setNameDraft(e.target.value)}
           onBlur={handleNameBlur}
           // min-w-0 is load-bearing: a flex child defaults to min-width:auto,
           // and an <input>'s intrinsic minimum is wide enough that a long
           // token name pushed the badge and close button off the panel edge.
-          className="flex-1 min-w-0 text-base font-bold text-brand-ink bg-transparent border-b border-transparent hover:border-moss-green/30 focus:border-moss-green focus:outline-hidden px-0"
+          className="flex-1 min-w-0 text-base font-bold text-brand-ink bg-transparent field-line px-0"
         />
 
         {/* Badge */}
@@ -757,7 +777,14 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
       </div>
 
       {/* ── Body ── */}
-      <div className="flex-1 overflow-y-auto p-5 space-y-5">
+      <div data-panel-end="" className="flex-1 overflow-y-auto p-5 space-y-5">
+        {signedOut && (
+          <SignedOutNotice
+            className="mb-0"
+            kept="What you typed is still here, but it can't be saved until you sign in again."
+            then="then come back. It is saved by itself."
+          />
+        )}
 
         {/* ── Token Image Picker ── */}
         {showImagePicker && (
@@ -770,7 +797,7 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
                 <button
                   onClick={() => imageFileRef.current?.click()}
                   disabled={isUploadingImage}
-                  className="flex items-center gap-1 text-[10px] text-brand-ink hover:text-brand-ink/80 disabled:opacity-40 transition-colors"
+                  className="flex items-center gap-1 text-[10px] text-brand-ink hover:text-ink disabled:opacity-40 transition-colors"
                 >
                   {isUploadingImage ? (
                     <Loader2 className="w-3 h-3 animate-spin" />
@@ -782,7 +809,8 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
                 <span className="text-ink-muted">·</span>
                 <button
                   onClick={() => setShowImagePicker(false)}
-                  className="text-[10px] text-stone-gray hover:text-stone-gray/80 transition-colors"
+                  aria-label="Cancel choosing a token image"
+                  className="text-[10px] text-stone-gray hover:text-ink transition-colors"
                 >
                   Cancel
                 </button>
@@ -801,7 +829,6 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
               type={AssetType.TOKEN}
               search={pictureSearch}
               prepend={uploadedPictures}
-              onLoadError={handlePictureLoadError}
               // imageUrl may hold a bare id or a full /api/assets path.
               selectedId={extractAssetId(current.imageUrl)}
               onSelect={(asset) => (asset ? handleSelectImage(asset.id) : handleClearImage())}
@@ -811,12 +838,13 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
               leadingItem={
                 <button
                   type="button"
+                  aria-pressed={!current.imageUrl}
                   onClick={handleClearImage}
                   title="Use colored-letter placeholder"
                   className={`relative rounded-cozy overflow-hidden border-2 aspect-square transition-all flex items-center justify-center ${
                     !current.imageUrl
-                      ? 'border-moss-green ring-1 ring-moss-green/30 bg-ink-muted/25'
-                      : 'border-transparent hover:border-moss-green/40 bg-ink-muted/20'
+                      ? `${PICTURE_CHOSEN} bg-ink/10`
+                      : 'border-field-edge hover:border-brand-ink bg-ink/5'
                   }`}
                 >
                   <span className="text-sm font-bold text-ink-secondary">?</span>
@@ -839,12 +867,14 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
                       </p>
                     )}
                     <div>
-                      <label className="text-[10px] text-stone-gray block mb-0.5">
+                      <label htmlFor={duplicateNameId} className="text-[10px] text-stone-gray block mb-0.5">
                         Name for the custom creature:
                       </label>
                       <input
+                        id={duplicateNameId}
                         type="text"
                         value={duplicateName}
+                        maxLength={STAT_BLOCK_LIMITS.maxNameLength}
                         onChange={(e) => setDuplicateName(e.target.value)}
                         placeholder="e.g. Goblin (Forest Variant)"
                         className="input-cozy w-full text-xs"
@@ -853,8 +883,9 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
                     </div>
                     <div className="flex gap-2">
                       <button
-                        onClick={handleConfirmDuplicate}
-                        disabled={isSavingToCreature || !duplicateName.trim()}
+                        onClick={unlessBusy(isSavingToCreature, handleConfirmDuplicate)}
+                        aria-disabled={isSavingToCreature}
+                        disabled={!duplicateName.trim()}
                         className="flex-1 py-1.5 text-[10px] rounded-cozy bg-moss-green/10 border border-moss-green/30 hover:bg-moss-green/15 text-brand-ink transition-colors font-medium disabled:opacity-40"
                       >
                         {isSavingToCreature ? (
@@ -867,6 +898,7 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
                       </button>
                       <button
                         onClick={() => { setShowDuplicateNamePrompt(false); setDuplicateWarning(null); }}
+                        aria-label="Cancel naming the copy"
                         className="px-3 py-1.5 text-[10px] rounded-cozy border border-moss-green/20 hover:bg-moss-green/5 text-stone-gray transition-colors"
                       >
                         Cancel
@@ -875,8 +907,8 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
                   </div>
                 ) : (
                   <button
-                    onClick={handleSaveImageToCreature}
-                    disabled={isSavingToCreature}
+                    onClick={unlessBusy(isSavingToCreature, handleSaveImageToCreature)}
+                    aria-disabled={isSavingToCreature}
                     className="w-full flex items-center justify-center gap-1.5 py-1.5 text-xs rounded-cozy border border-moss-green/30 hover:bg-moss-green/10 text-brand-ink transition-colors"
                   >
                     {isSavingToCreature ? (
@@ -895,7 +927,7 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
         {/* ── HP Section (NPC only) ── */}
         {isNpc && (
           <section>
-            <h3 className="text-xs font-semibold text-stone-gray uppercase tracking-wide mb-2 wrap-anywhere">
+            <h3 id={hitPointsHeadingId} className="text-xs font-semibold text-stone-gray uppercase tracking-wide mb-2 wrap-anywhere">
               {hpWords.title}
             </h3>
             {hp && hp.max > 0 ? (
@@ -926,7 +958,7 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
                 </div>
 
                 {/* HP buttons */}
-                <div className="flex gap-1 mb-2">
+                <div role="group" aria-labelledby={hitPointsHeadingId} className="flex gap-1 mb-2">
                   {([-10, -5, -1] as const).map((d) => (
                     <button
                       key={d}
@@ -948,7 +980,7 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
                 </div>
 
                 {/* A typed amount, applied as the buttons' change is */}
-                <HpAmountBox label={token.name} words={hpWords} onApply={(delta) => { void adjustHp(delta); }} className="mb-2" />
+                <HpAmountBox label={token.name} words={hpWords} onApply={adjustHp} className="mb-2" />
 
                 {/* Temp HP, where the creature's stat block keeps temporary hit points */}
                 {(heldTemporaryHp || creatureTemporaryHpShown(campaign?.gameSystem, statBlock, hp)) && (
@@ -970,7 +1002,7 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
                   <input
                     type="checkbox"
                     checked={showHpBar}
-                    onChange={toggleShowHpBar}
+                    onChange={() => quickChange({ showHpBar: !showHpBar })}
                     className="rounded-sm"
                   />
                   <span className="text-xs text-stone-gray wrap-anywhere">Show {hpWords.short} bar to players</span>
@@ -978,7 +1010,7 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
               </>
             ) : (
               <div className="glass-panel p-3">
-                <p className="text-sm text-stone-gray/70 italic mb-2 wrap-anywhere">No {hpWords.short} tracking</p>
+                <p className="text-sm text-ink italic mb-2 wrap-anywhere">No {hpWords.short} tracking</p>
                 {enableHpPrompt ? (
                   <div className="flex gap-2 items-center">
                     <input
@@ -986,6 +1018,7 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
                       min={1}
                       value={newHpMax}
                       onChange={(e) => setNewHpMax(e.target.value)}
+                      aria-label={`Max ${hpWords.short}`}
                       placeholder={`Max ${hpWords.short}`}
                       className="input-cozy input-cozy-number text-sm w-24"
                     />
@@ -997,6 +1030,7 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
                     </Button>
                     <Button
                       onClick={() => { setEnableHpPrompt(false); setNewHpMax(''); }}
+                      aria-label="Cancel adding hit points"
                       variant="secondary" className="text-xs py-1 px-2"
                     >
                       Cancel
@@ -1029,13 +1063,14 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
                       flushStatBlock();
                       setEditingStatBlock(!editingStatBlock);
                     }}
-                    className="text-[10px] text-brand-ink hover:text-brand-ink/80 transition-colors"
+                    className="text-[10px] text-brand-ink hover:text-ink transition-colors"
                   >
                     {editingStatBlock ? 'View' : 'Edit'}
                   </button>
                   <span className="text-ink-muted">·</span>
                   <button
                     onClick={handleRemoveStatBlock}
+                    aria-label="Remove stat block"
                     className="text-[10px] text-danger-ink hover:text-danger-ink transition-colors"
                   >
                     Remove
@@ -1044,7 +1079,7 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
               )}
             </div>
 
-            {reloadedLines !== null && <div className="mb-2"><StatBlockReloaded lines={reloadedLines} onDismiss={() => setReloadedLines(null)} /></div>}
+            <StatBlockReloaded lines={reloadedLines} onDismiss={() => setReloadedLines(null)} className="mb-2" />
             {statBlock ? (
               editingStatBlock ? (
                 <div
@@ -1084,6 +1119,7 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
                     </Button>
                     <Button
                       onClick={() => setShowCreateStatBlock(false)}
+                      aria-label="Cancel adding a stat block"
                       variant="secondary" className="text-xs py-1 px-2"
                     >
                       Cancel
@@ -1091,7 +1127,7 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
                   </div>
                 ) : (
                   <>
-                    <p className="text-sm text-stone-gray/70 italic mb-2">No stat block</p>
+                    <p className="text-sm text-ink italic mb-2">No stat block</p>
                     <Button
                       onClick={() => setShowCreateStatBlock(true)}
                       variant="secondary" className="text-xs"
@@ -1108,10 +1144,10 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
         {/* ── Disposition (NPC only) ── */}
         {isNpc && (
           <section>
-            <h3 className="text-xs font-semibold text-stone-gray uppercase tracking-wide mb-2">
+            <h3 id={dispositionHeadingId} className="text-xs font-semibold text-stone-gray uppercase tracking-wide mb-2">
               Disposition
             </h3>
-            <div className="flex gap-2">
+            <div role="group" aria-labelledby={dispositionHeadingId} className="flex gap-2">
               {([
                 { d: TokenDisposition.FRIENDLY, label: 'Friendly', activeClass: DISPOSITION_PICKED.friendly },
                 { d: TokenDisposition.NEUTRAL,  label: 'Neutral',  activeClass: DISPOSITION_PICKED.neutral },
@@ -1119,12 +1155,12 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
               ] as const).map(({ d, label, activeClass }) => (
                 <button
                   key={d}
-                  onClick={() => setTokenDisposition(d)}
+                  onClick={() => quickChange({ disposition: d })}
                   aria-pressed={disposition === d}
                   className={`flex-1 py-1.5 text-xs rounded-cozy border transition-all ${
                     disposition === d
                       ? activeClass
-                      : 'border-moss-green/20 hover:border-moss-green/40 text-stone-gray'
+                      : CHOICE
                   }`}
                 >
                   {label}
@@ -1136,11 +1172,12 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
 
         {/* ── Initiative ── */}
         <section>
-          <h3 className="text-xs font-semibold text-stone-gray uppercase tracking-wide mb-2">
-            Initiative <span className="font-normal normal-case opacity-60">(optional)</span>
+          <h3 id={initiativeHeadingId} className="text-xs font-semibold text-stone-gray uppercase tracking-wide mb-2">
+            Initiative <span className="font-normal normal-case">(optional)</span>
           </h3>
           <input
             type="number"
+            aria-labelledby={initiativeHeadingId}
             value={initiative}
             onChange={(e) => setInitiativeDraft(e.target.value)}
             onBlur={handleInitiativeBlur}
@@ -1154,19 +1191,42 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
           <section>
             <h3 className="text-xs font-semibold text-stone-gray uppercase tracking-wide mb-2">Sight</h3>
             <TokenVisionField
-              value={current.sightRadius ?? 0}
-              onCommit={(squares) => { void saveUpdate({ sightRadius: squares }); }}
-              feetPerSquare={viewedMap?.feetPerSquare ?? 5}
+              key={token.id}
+              value={sightRadiusInCells(shown.sightRadius)}
+              onCommit={(squares) => quickChange({ sightRadius: squares })}
+              scale={viewedMap ? mapScale(viewedMap) : STARTING_SCALE}
             />
           </section>
         )}
+
+        {/* ── Size ── */}
+        <section>
+          <h3 id={sizeHeadingId} className="text-xs font-semibold text-stone-gray uppercase tracking-wide mb-2">
+            Size <span className="font-normal normal-case">(grid cells)</span>
+          </h3>
+          {/* Keyed, so a size of one token's own is not offered to the next, as the boxes that keep what is typed are. */}
+          <TokenSizeField
+            key={token.id}
+            value={shown.size}
+            onChange={resize}
+            labelledBy={sizeHeadingId}
+            describedBy={sizeHintId}
+            savesAtOnce
+          />
+          <p id={sizeHintId} className="text-[10px] text-stone-gray mt-1">
+            {onHexes
+              ? 'The token stays where it stood as nearly as its new size allows, and is kept inside the map.'
+              : 'The token grows up and to the right from its bottom left corner, and is kept inside the map.'}
+          </p>
+        </section>
 
         {/* ── Facing ── */}
         <section>
           <h3 className="text-xs font-semibold text-stone-gray uppercase tracking-wide mb-2">Facing</h3>
           <TokenRotationField
-            value={current.rotation}
-            onCommit={(degrees) => { void saveUpdate({ rotation: degrees }); }}
+            key={token.id}
+            value={shown.rotation}
+            onCommit={(degrees) => quickChange({ rotation: degrees })}
           />
         </section>
 
@@ -1178,7 +1238,7 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
 
           {/* Active conditions */}
           {conditions.length > 0 && (
-            <div className="flex flex-wrap gap-1.5 mb-2">
+            <div role="group" aria-label="Conditions on this token" className="flex flex-wrap gap-1.5 mb-2">
               {conditions.map((c) => (
                 <button
                   key={c}
@@ -1254,11 +1314,13 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
 
         {/* ── GM Notes ── */}
         <section>
-          <h3 className="text-xs font-semibold text-stone-gray uppercase tracking-wide mb-2">
-            GM Notes <span className="font-normal normal-case opacity-60">(not shown to players)</span>
+          <h3 id={notesHeadingId} className="text-xs font-semibold text-stone-gray uppercase tracking-wide mb-2">
+            GM Notes <span className="font-normal normal-case">(not shown to players)</span>
           </h3>
           <textarea
+            aria-labelledby={notesHeadingId}
             value={notes}
+            maxLength={TOKEN_LIMITS.maxNotesLength}
             onChange={(e) => setNotesDraft(e.target.value)}
             onBlur={handleNotesBlur}
             placeholder="Guard post, special abilities, loot…"
@@ -1275,7 +1337,7 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
           <select
             aria-label="Controlled By"
             value={controlledBy ?? 'none'}
-            onChange={(e) => handleControllerChange(e.target.value === 'none' ? null : e.target.value)}
+            onChange={(e) => quickChange({ controlledBy: e.target.value === 'none' ? null : e.target.value })}
             className="input-cozy w-full text-sm"
           >
             <option value="none">Nobody (GM controls)</option>
@@ -1295,7 +1357,7 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
               ))}
           </select>
           {controller.kind === 'player' && (
-            <p className="text-[10px] text-stone-gray/60 mt-1">
+            <p className="text-[10px] text-stone-gray mt-1">
               This player can move the token on the map.
             </p>
           )}
@@ -1308,14 +1370,14 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
 
         {/* ── Quick Actions ── */}
         <section>
-          <h3 className="text-xs font-semibold text-stone-gray uppercase tracking-wide mb-2">
+          <h3 id={actionsHeadingId} className="text-xs font-semibold text-stone-gray uppercase tracking-wide mb-2">
             Quick Actions
           </h3>
 
-          <div className="flex gap-2">
+          <div role="group" aria-labelledby={actionsHeadingId} className="flex gap-2">
             <button
-              onClick={toggleVisible}
-              disabled={savingVisibility}
+              onClick={unlessBusy(savingVisibility, toggleVisible)}
+              aria-disabled={savingVisibility}
               className={`flex-1 flex items-center justify-center gap-1.5 py-2 text-xs rounded-cozy border transition-all ${
                 visible
                   ? 'border-stone-gray/30 hover:border-stone-gray/50 text-stone-gray'
@@ -1327,8 +1389,8 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
             </button>
 
             <button
-              onClick={toggleObscured}
-              disabled={savingVisibility}
+              onClick={unlessBusy(savingVisibility, toggleObscured)}
+              aria-disabled={savingVisibility}
               className={`flex-1 flex items-center justify-center gap-1.5 py-2 text-xs rounded-cozy border transition-all ${
                 obscured
                   ? 'border-moss-green/40 bg-moss-green/10 text-brand-ink font-semibold'
@@ -1340,8 +1402,8 @@ export default function NpcQuickEditor({ token, campaignId, mapId, onClose, onTo
             </button>
 
             <button
-              onClick={() => setConfirmingRemove(true)}
-              disabled={isRemoving}
+              onClick={unlessBusy(isRemoving, () => setConfirmingRemove(true))}
+              aria-disabled={isRemoving}
               className="flex items-center justify-center gap-1.5 px-3 py-2 text-xs rounded-cozy border border-danger/30 hover:bg-danger/10 text-danger-ink transition-colors"
             >
               <Trash2 className="w-3.5 h-3.5" />

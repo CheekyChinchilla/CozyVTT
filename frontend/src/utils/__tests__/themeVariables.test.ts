@@ -1,6 +1,7 @@
 /**
  * The theme's colors pass through three lists that must agree: the channels
- * applyThemeColors sets on the page (`--rgb-brand: 74 93 78`), their
+ * applyThemeColors sets on the page (`--rgb-brand: 74 93 78`, with a part
+ * after them where the colour is see-through: `255 255 255 / 10%`), their
  * first-paint defaults in index.css, and the @theme keys that give Tailwind
  * each one as a color (`--color-brand: rgb(var(--rgb-brand))`).
  *
@@ -47,7 +48,7 @@ describe('the theme variables', () => {
   });
 
   it('each have a first-paint default in index.css', () => {
-    const missing = setOnPage().filter((name) => !new RegExp(`^\\s*${name}:\\s*\\d+ \\d+ \\d+;`, 'm').test(rootDefaults));
+    const missing = setOnPage().filter((name) => !new RegExp(`^\\s*${name}:\\s*\\d+ \\d+ \\d+(?: / \\d+%)?;`, 'm').test(rootDefaults));
     expect(missing).toEqual([]);
   });
 

@@ -1,52 +1,25 @@
 /**
  * Flexible Character Sheet
+ *
+ * Switches between the read-only view and the editor.
  */
 
-import React, { useEffect, useEffectEvent, useState } from 'react';
-import { CharacterSheetProps } from './types';
-import type { CharacterData } from '../../types';
+import React from 'react';
+import type { CharacterSheetProps } from './types';
+import { useSheetMode } from './useSheetMode';
 import { FlexibleCharacterSheetView } from './flexible/FlexibleCharacterSheetView';
 import { FlexibleCharacterSheetEdit } from './flexible/FlexibleCharacterSheetEdit';
 
 export const FlexibleCharacterSheet: React.FC<CharacterSheetProps> = (props) => {
-  const { mode, character, onSave, onDirtyChange, onEditStart, allowTokenPicture } = props;
-  const [currentMode, setCurrentMode] = useState<'view' | 'edit'>(mode);
-
-  // Each time the editor opens, its form is made from the character passed now.
-  const editStarted = useEffectEvent(() => onEditStart?.());
-  useEffect(() => {
-    if (currentMode === 'edit') editStarted();
-  }, [currentMode]);
-
-  const handleCancel = () => {
-    setCurrentMode('view');
-  };
-
-  // Saving leaves edit mode only through the editor's onDone, so what was
-  // typed while the save was in flight is not thrown away.
-  const handleSave = async (data: CharacterData, showToast?: boolean, tokenImageUrl?: string) => {
-    if (onSave) {
-      await onSave(data, showToast, tokenImageUrl);
-    }
-  };
-
-  if (currentMode === 'edit') {
-    return (
-      <FlexibleCharacterSheetEdit
-        character={character}
-        onSave={handleSave}
-        onCancel={handleCancel}
-        onDirtyChange={onDirtyChange}
-        onDone={() => setCurrentMode('view')}
-        allowTokenPicture={allowTokenPicture}
-      />
-    );
-  }
+  const { character, allowTokenPicture } = props;
+  const { editing, edit, editRef, editor, question } = useSheetMode(props);
 
   return (
-    <FlexibleCharacterSheetView
-      character={character}
-      onEdit={() => setCurrentMode('edit')}
-    />
+    <>
+      {editing
+        ? <FlexibleCharacterSheetEdit character={character} {...editor} allowTokenPicture={allowTokenPicture} />
+        : <FlexibleCharacterSheetView character={character} onEdit={edit} editRef={editRef} />}
+      {question}
+    </>
   );
 };

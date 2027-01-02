@@ -21,7 +21,7 @@ export default function PortraitNotes({ error, personal, errorClassName, noteCla
   if (!error && !personal) return null;
   return (
     <div>
-      {error && <div className={`mt-1 text-xs ${errorClassName}`}>{error}</div>}
+      {error && <div role="alert" className={`mt-1 text-xs ${errorClassName}`}>{error}</div>}
       {personal && <div className={`mt-1 text-xs ${noteClassName}`}>Saves as personal token</div>}
     </div>
   );

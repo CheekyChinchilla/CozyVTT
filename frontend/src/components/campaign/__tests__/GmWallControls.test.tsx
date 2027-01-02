@@ -18,6 +18,7 @@ it('is a button that says whether the panel is open, and folds it', () => {
       onCollapse={onCollapse}
       wallType="wall"
       onWallTypeChange={vi.fn()}
+      canSnapToGrid
       snapToGrid
       onSnapToGridChange={vi.fn()}
       snapToEndpoint

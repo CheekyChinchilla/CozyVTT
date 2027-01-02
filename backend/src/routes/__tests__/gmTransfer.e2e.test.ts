@@ -27,6 +27,7 @@ import {
   cleanupCampaigns,
   TEST_PASSWORD,
 } from '../../__tests__/helpers/db';
+import { askedWhileHeld } from '../../__tests__/helpers/lockWaits';
 
 const app = createTestApp();
 
@@ -203,6 +204,45 @@ describe('PUT /api/campaigns/:campaignId/gm', () => {
         .put(`/api/campaigns/${campaignId}/gm`)
         .send({ userId: playerId });
       expect(res.status).toBe(401);
+    });
+  });
+
+  describe('an admin who stops being one while the hand-over waits', () => {
+    /** Ask as the admin while someone has the sitting GM's membership, and take the admin role away before it is let go. */
+    const answerOnceDemoted = async () => {
+      const agent = await login(emails.admin);
+      return askedWhileHeld(prisma, {
+        lock: (tx) => tx.$queryRaw`SELECT id FROM "CampaignMembership" WHERE "campaignId" = ${campaignId} AND "userId" = ${gmId} FOR UPDATE`,
+        ask: () => agent.put(`/api/campaigns/${campaignId}/gm`).send({ userId: playerId }),
+        meanwhile: () => prisma.user.update({ where: { id: adminId }, data: { platformRole: 'USER' } }),
+      });
+    };
+    const forbidden = { status: 403, message: 'Only the GM, the campaign owner, or an admin can transfer the GM role' };
+
+    afterEach(async () => {
+      await prisma.user.update({ where: { id: adminId }, data: { platformRole: 'ADMIN' } });
+      await prisma.campaign.update({ where: { id: campaignId }, data: { ownerId } });
+    });
+
+    it('is answered as anyone outside the campaign is, and the seat stays where it was', async () => {
+      const before = await rolesById();
+      const { status, body } = await answerOnceDemoted();
+      expect({ status, message: (body as { message: string }).message }).toEqual({ status: 404, message: 'Campaign not found' });
+      expect(await rolesById()).toEqual(before);
+    });
+
+    it('is refused as the player they are', async () => {
+      await prisma.campaignMembership.create({ data: { userId: adminId, campaignId, role: 'PLAYER', characterIds: [] } });
+      const before = await rolesById();
+      const { status, body } = await answerOnceDemoted();
+      expect({ status, message: (body as { message: string }).message }).toEqual(forbidden);
+      expect(await rolesById()).toEqual(before);
+    });
+
+    it('still hands over the seat of a campaign that is theirs', async () => {
+      await prisma.campaign.update({ where: { id: campaignId }, data: { ownerId: adminId } });
+      expect((await answerOnceDemoted()).status).toBe(200);
+      expect((await rolesById())[playerId]).toBe('GM');
     });
   });
 

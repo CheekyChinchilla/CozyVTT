@@ -10,6 +10,7 @@
 // grid, a stamp's middle is where it was clicked.
 // ============================================
 
+import { gridLineWithin, squareCentreWithin } from '../coords';
 import type { PaintPoint } from './paintStroke';
 
 export type StampKind =
@@ -63,9 +64,8 @@ export interface StampPlace {
 export function stampCentre(kind: StampKind, turn: StampTurn, point: PaintPoint, gridSize: number, mapWidth: number, mapHeight: number, snap: boolean, size = 1): [number, number] {
   const keep = (value: number, limit: number) => Math.min(Math.max(value, 0), limit);
   if (!snap) return [keep(point[0], mapWidth), keep(point[1], mapHeight)];
-  const g = gridSize;
-  const middle = (value: number, limit: number) => Math.min(Math.max(Math.floor(value / g), 0), Math.max(Math.ceil(limit / g) - 1, 0)) * g + g / 2;
-  const line = (value: number, limit: number) => keep(Math.round(value / g) * g, limit);
+  const middle = (value: number, limit: number) => squareCentreWithin(value, gridSize, limit);
+  const line = (value: number, limit: number) => gridLineWithin(value, gridSize, limit);
   // Across `squares` squares: an odd number (or less than one) sits in the
   // middle of the square clicked, an even number on the nearest corner.
   const span = (value: number, limit: number, squares: number) => (squares < 1 || Math.round(squares) % 2 === 1 ? middle(value, limit) : line(value, limit));

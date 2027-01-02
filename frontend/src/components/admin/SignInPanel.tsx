@@ -10,15 +10,21 @@ import { useEffect, useId, useState } from 'react';
 import { Loader2, LogIn } from 'lucide-react';
 import { api } from '@/services/api';
 import { apiErrorMessage } from '@/utils/errors';
+import { saidByNotice } from '@/utils/signedOut';
+import ErrorLine from '@/components/common/ErrorLine';
+import SignInAgain from '@/components/common/SignInAgain';
 import Button from '@/components/ui/Button';
+import KeptWhileSignedOut from '@/components/common/KeptWhileSignedOut';
 import Field from '@/components/ui/Field';
 import { Input } from '@/components/ui/Input';
 import CurrentPasswordInput from '@/components/profile/CurrentPasswordInput';
 import CurrentPasswordLabel from '@/components/profile/CurrentPasswordLabel';
 import type { AdminSignIn, SignInSettings } from '@/types';
+import { SIGN_IN_TEXT_LIMITS } from '@/constants/signInLimits';
+import { fieldInWords } from '@/utils/rules/fieldInWords';
 
 type Key = keyof SignInSettings;
-type TextKey = { [K in Key]: SignInSettings[K] extends string ? K : never }[Key];
+type TextKey = { [K in Key]: SignInSettings[K] extends string ? K : never }[Key] & keyof typeof SIGN_IN_TEXT_LIMITS;
 type FlagKey = { [K in Key]: SignInSettings[K] extends boolean ? K : never }[Key];
 
 const PINNED = 'Set by an environment variable.';
@@ -50,10 +56,13 @@ const LABELS: Record<Key | 'clientSecret' | 'currentPassword', string> = {
 /** The settings in the Endpoints section, which Autopopulate opens when it fills one. */
 const ENDPOINT_KEYS: Key[] = ['tokenIssuer', 'authorizationEndpoint', 'tokenEndpoint', 'userinfoEndpoint', 'jwksUri'];
 
-/** A refusal that begins with a setting's key, as the server names it, said by the setting's label. */
+/** A refusal that begins with a setting as the server names it, said by the setting's label. */
 function byLabel(message: string): string {
-  const [key, ...rest] = message.split(': ');
-  return rest.length > 0 && Object.prototype.hasOwnProperty.call(LABELS, key) ? `${LABELS[key as keyof typeof LABELS]}: ${rest.join(': ')}` : message;
+  for (const [key, label] of Object.entries(LABELS)) {
+    const named = fieldInWords(key);
+    if (message.startsWith(`${named} `)) return `${label}${message.slice(named.length)}`;
+  }
+  return message;
 }
 
 export default function SignInPanel() {
@@ -75,7 +84,7 @@ export default function SignInPanel() {
       try {
         setData(await api.getAdminSignIn());
       } catch (err) {
-        setError(apiErrorMessage(err) || 'Failed to load the sign-in settings');
+        setError(apiErrorMessage(err) || 'Failed to load the sign-in settings. Reload the page to try again.');
       }
     };
     void load();
@@ -100,6 +109,7 @@ export default function SignInPanel() {
     try {
       await work();
     } catch (err) {
+      if (saidByNotice(err)) return;
       setError(byLabel(apiErrorMessage(err) ?? '') || failed);
     } finally {
       setWorking(false);
@@ -117,7 +127,7 @@ export default function SignInPanel() {
     setPassword('');
     setDiscovered(null);
     setSaved(true);
-  }, 'Failed to save the sign-in settings');
+  }, 'Failed to save the sign-in settings. Try again.');
 
   const autopopulate = async () => {
     setWorking(true);
@@ -132,7 +142,8 @@ export default function SignInPanel() {
       setDiscovered({ filled: labels.join(', ') });
       if (ENDPOINT_KEYS.some((key) => key in changed)) setEndpointsOpen(true);
     } catch (err) {
-      setDiscovered({ failed: byLabel(apiErrorMessage(err) ?? '') || 'Failed to read the provider\'s settings' });
+      if (saidByNotice(err)) return;
+      setDiscovered({ failed: byLabel(apiErrorMessage(err) ?? '') || 'Failed to read the provider\'s settings. Try again.' });
     } finally {
       setWorking(false);
     }
@@ -140,7 +151,7 @@ export default function SignInPanel() {
 
   const text = (key: TextKey, hint?: string, placeholder?: string) => (
     <Field label={LABELS[key]} hint={pinned(key) ? PINNED : hint}>
-      {(props) => <Input {...props} value={form[key]} placeholder={placeholder} disabled={pinned(key)} onChange={(e) => set({ [key]: e.target.value })} />}
+      {(props) => <Input {...props} maxLength={SIGN_IN_TEXT_LIMITS[key]} value={form[key]} placeholder={placeholder} disabled={pinned(key)} onChange={(e) => set({ [key]: e.target.value })} />}
     </Field>
   );
   const flag = (key: FlagKey, hint: string, locked = false) => (
@@ -179,19 +190,18 @@ export default function SignInPanel() {
           <fieldset className="space-y-4 border-t border-warm-gray/20 pt-4">
             <legend className="text-sm font-semibold text-brand-ink">Provider</legend>
             {text('issuerUrl', 'Or the whole address of its discovery document.', 'https://id.example.com')}
-            <Button type="button" variant="secondary" disabled={working || form.issuerUrl === ''} onClick={() => void autopopulate()}>Autopopulate</Button>
+            <Button type="button" variant="secondary" busy={working} disabled={form.issuerUrl === ''} onClick={() => void autopopulate()}>Autopopulate</Button>
             {discovered && 'failed' in discovered && <p role="alert" className="text-sm text-danger-ink">{discovered.failed}</p>}
-            {discovered && 'filled' in discovered && (
-              <p role="status" className="text-sm text-success-ink">
-                {discovered.filled === ''
-                  ? 'Your provider gave nothing that is not already filled in.'
-                  : `Filled in from your provider: ${discovered.filled}. Check them, then save to keep them.`}
-              </p>
-            )}
+            {/* Always in the page, out of sight while empty, so that a screen reader reads what comes into it. */}
+            <p role="status" className={discovered && 'filled' in discovered ? 'text-sm text-success-ink' : 'empty:no-room'}>
+              {discovered && 'filled' in discovered && (discovered.filled === ''
+                ? 'Your provider gave nothing that is not already filled in.'
+                : `Filled in from your provider: ${discovered.filled}. Check them, then save to keep them.`)}
+            </p>
             {text('clientId')}
             <Field label={LABELS.clientSecret} hint={pinned('clientSecret') ? PINNED : data.clientSecretSet ? 'Saved. Enter a new one to replace it.' : 'Stored encrypted.'}>
               {(props) => (
-                <Input {...props} type="password" autoComplete="off" value={clientSecret} disabled={pinned('clientSecret')} onChange={(e) => setClientSecret(e.target.value)} />
+                <Input {...props} maxLength={SIGN_IN_TEXT_LIMITS.clientSecret} type="password" autoComplete="off" value={clientSecret} disabled={pinned('clientSecret')} onChange={(e) => setClientSecret(e.target.value)} />
               )}
             </Field>
             {text('buttonText', 'What the button on the sign-in page says.', 'Sign in with your provider')}
@@ -259,9 +269,10 @@ export default function SignInPanel() {
           <CurrentPasswordInput id={passwordId} value={password} onValue={setPassword} className="input-cozy w-full" disabled={working} />
         </div>
       )}
-      {error && <p role="alert" className="text-sm text-danger-ink">{error}</p>}
-      {saved && <p role="status" className="text-sm text-success-ink">Sign-in settings saved.</p>}
-      <Button type="submit" disabled={working || nothing || password === ''}>Save sign-in settings</Button>
+      <KeptWhileSignedOut typed={!nothing || password !== ''} then="then come back and press Save sign-in settings." />
+      {error && <ErrorLine className="text-sm text-danger-ink has-[.notice-target]:py-3">{error}<SignInAgain /></ErrorLine>}
+      <p role="status" className={saved ? 'text-sm text-success-ink' : 'empty:no-room'}>{saved && 'Sign-in settings saved.'}</p>
+      <Button type="submit" busy={working} disabled={nothing || password === ''}>Save sign-in settings</Button>
     </form>
   );
 }

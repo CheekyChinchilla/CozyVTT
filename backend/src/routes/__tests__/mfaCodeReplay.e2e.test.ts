@@ -25,9 +25,6 @@ import type { Request, Response, NextFunction } from 'express';
 import { createTestApp } from '../../__tests__/helpers/test-app';
 import { prisma, createTestUser, cleanupUsers, TEST_PASSWORD } from '../../__tests__/helpers/db';
 
-// A test may wait up to six seconds for a fresh step before it starts.
-jest.setTimeout(30_000);
-
 const app = createTestApp();
 const stamp = `${Date.now()}${Math.random().toString(36).slice(2, 8)}`;
 const created: string[] = [];

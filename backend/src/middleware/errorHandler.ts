@@ -10,6 +10,11 @@
 import type express from 'express';
 import { STATUS_CODES } from 'http';
 import logger from '../utils/logger';
+import { Refused } from '../utils/refused';
+import { sendFailure, sendRefusal } from './route';
+
+/** What a body past its limit answers, with 413, and one that would take more than there is ever room for (utils/underWay.ts). */
+const TOO_LARGE_MESSAGE = 'That is too large to send in one request.';
 
 /**
  * Anything a route throws or rejects with reaches this, an Error or not:
@@ -21,6 +26,11 @@ export function errorHandler(
   res: express.Response,
   next: express.NextFunction
 ): void {
+  if (err instanceof Refused && !res.headersSent) {
+    sendRefusal(res, err.refusal);
+    return;
+  }
+
   // Body-parser reports an oversized body as 413 and malformed JSON as 400.
   // Reporting those as 500 blamed the server for something the caller could fix
   // and told them nothing useful — a note too large to save looked like a crash.
@@ -71,7 +81,7 @@ export function errorHandler(
   if (tooLarge) {
     res.status(413).json({
       error: 'Payload Too Large',
-      message: 'That is too large to send in one request.',
+      message: TOO_LARGE_MESSAGE,
     });
     return;
   }
@@ -89,8 +99,5 @@ export function errorHandler(
     return;
   }
 
-  res.status(500).json({
-    error: 'Internal Server Error',
-    message: process.env.NODE_ENV === 'development' ? message : 'An unexpected error occurred',
-  });
+  sendFailure(res, err, process.env.NODE_ENV === 'development' ? message : 'An unexpected error occurred. Try again in a moment.');
 }

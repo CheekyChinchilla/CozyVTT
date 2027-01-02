@@ -22,6 +22,8 @@ export interface OwnEdits {
   tag<T extends object>(payload: T): T & { opId: string };
   /** Whether an event is the echo of an edit this page sent. Each id matches once. */
   isOwn(event: { opId?: unknown }): boolean;
+  /** An edit the server refused or never answered: made after all, its echo is news here. */
+  forget(edit: { opId: string }): void;
 }
 
 /**
@@ -44,6 +46,9 @@ export function createOwnEdits(makeId: () => string = randomId): OwnEdits {
     },
     isOwn(event) {
       return typeof event.opId === 'string' && sent.delete(event.opId);
+    },
+    forget({ opId }) {
+      sent.delete(opId);
     },
   };
 }

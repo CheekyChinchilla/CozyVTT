@@ -58,6 +58,19 @@ describe('NewDocumentDialog', () => {
     expect(screen.getByRole('button', { name: /^create$/i })).toBeDisabled();
   });
 
+  it('says that a text is too long before sending it, with its size and the limit, and keeps it', () => {
+    render(<NewDocumentDialog isOpen onClose={vi.fn()} onCreated={vi.fn()} />);
+    fireEvent.change(screen.getByLabelText('Document name'), { target: { value: 'Tome' } });
+    // Two bytes to a letter: as many letters as the limit has bytes would be twice too long.
+    const tome = 'é'.repeat(500 * 1024);
+    fireEvent.change(screen.getByLabelText('Document content'), { target: { value: tome } });
+    fireEvent.click(screen.getByRole('button', { name: /^create$/i }));
+
+    expect(createDocument).not.toHaveBeenCalled();
+    expect(screen.getByText('This is about 1,000 KB of text, and a document written here holds up to 900 KB. Shorten it, or upload it as a file instead.')).toBeInTheDocument();
+    expect((screen.getByLabelText('Document content') as HTMLTextAreaElement).value).toHaveLength(tome.length);
+  });
+
   it('switches to plain text', async () => {
     createDocument.mockResolvedValue({ asset: { id: 'a2', name: 'Notes' } });
     render(<NewDocumentDialog isOpen onClose={vi.fn()} onCreated={vi.fn()} />);

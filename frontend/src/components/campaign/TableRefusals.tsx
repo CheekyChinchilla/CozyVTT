@@ -5,6 +5,7 @@
 import { useEffect, useRef } from 'react';
 import { useWebSocket } from '@/contexts/WebSocketContext';
 import { useToast } from '@/contexts/ToastContext';
+import { NOT_SENT_SHOWN_MS, notSentWords } from '@/utils/offTable';
 
 /** The same refusal again within this long is not shown twice. */
 const REPEAT_WINDOW_MS = 5000;
@@ -17,11 +18,24 @@ const REPEAT_WINDOW_MS = 5000;
  * for their own answer (chat messages, dice rolls) are answered where they
  * were made, and send nothing here. A refusal before the page has joined
  * the campaign is the connection's, which the connection status reports.
+ *
+ * It says too that something was not sent, for want of a connection or of a
+ * sign-in: once while it is on the screen, whatever and however much was
+ * tried.
  */
 export default function TableRefusals() {
   const { socket } = useWebSocket();
   const { showToast } = useToast();
   const lastShown = useRef(new Map<string, number>());
+  const lastNotSent = useRef({ words: '', at: -Infinity });
+
+  useEffect(() => socket?.onNotSent(() => {
+    const words = notSentWords();
+    const now = Date.now();
+    if (words === lastNotSent.current.words && now - lastNotSent.current.at < NOT_SENT_SHOWN_MS) return;
+    lastNotSent.current = { words, at: now };
+    showToast(words, 'error', NOT_SENT_SHOWN_MS);
+  }), [socket, showToast]);
 
   useEffect(() => {
     if (!socket) return;

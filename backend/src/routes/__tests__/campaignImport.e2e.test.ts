@@ -24,6 +24,9 @@ import { createTestApp } from '../../__tests__/helpers/test-app';
 import { prisma, createTestUser, createTestCampaign, cleanupUsers, TEST_PASSWORD } from '../../__tests__/helpers/db';
 import { writeZip, renameEntry, claimZip64Field } from '../../__tests__/helpers/zipFixtures';
 import * as importContent from '../../services/campaignImportContent';
+import * as importer from '../../services/campaignImporter';
+import { IMPORTS, inTurnToRead } from '../../services/importsAtOnce';
+import { Refused } from '../../utils/refused';
 
 const app = createTestApp();
 const PNG = Buffer.from(
@@ -337,6 +340,18 @@ describe('POST /api/campaigns/import', () => {
     expect(tempFiles()).toEqual([]);
   });
 
+  it('passes on what a failed import left behind', async () => {
+    const file = path.join(SCRATCH, 'left-behind.cozyvtt');
+    await writeZip(file, [{ name: 'manifest.json', data: manifest }, { name: 'campaign.json', data: '{"name":"Crafted"}' }]);
+    const left = jest.spyOn(importer, 'importCampaign').mockRejectedValue(new Refused({ status: 500, error: 'Import Failed', message: 'It is among your campaigns as "Crafted".' }));
+    try {
+      const { status, body } = await player.post('/api/campaigns/import').attach('file', file);
+      expect({ status, body: body as unknown }).toEqual({ status: 500, body: { error: 'Import Failed', message: 'It is among your campaigns as "Crafted".' } });
+    } finally {
+      left.mockRestore();
+    }
+  });
+
   it('refuses an archive whose data cannot be unpacked, saying it is damaged', async () => {
     const file = path.join(SCRATCH, 'damaged.cozyvtt');
     await writeZip(file, [
@@ -373,5 +388,39 @@ describe('POST /api/campaigns/import', () => {
     expect(res.body.message).toBe('The file is not a ZIP archive, or it is damaged.');
     expect(await prisma.campaign.count({ where: { ownerId: playerId } })).toBe(before);
     expect(tempFiles()).toEqual([]);
+  });
+});
+
+describe('one archive at a time', () => {
+  const { inAll, waitMs } = IMPORTS;
+  afterEach(() => { Object.assign(IMPORTS, { inAll, waitMs }); });
+  const BUSY = {
+    error: 'Service Unavailable',
+    message: 'The server is busy with another campaign archive, so nothing was imported. Try again in a few minutes.',
+  };
+
+  it('is read after the one before it', async () => {
+    let done: () => void = () => {};
+    const other = inTurnToRead('somebody-else', () => new Promise<void>((resolve) => { done = resolve; }));
+    let isAnswered = false;
+    const imported = player.post('/api/campaigns/import').attach('file', exported).then((res) => { isAnswered = true; return res; });
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    expect(isAnswered).toBe(false);
+    done();
+    await other;
+    expect((await imported).status).toBe(201);
+  });
+
+  it.each(['/api/campaigns/import', '/api/campaigns/import/preview'])('is refused by %s where its turn does not come, and nothing of it is kept', async (route) => {
+    Object.assign(IMPORTS, { inAll: 0, waitMs: 50 });
+    const before = await prisma.campaign.count({ where: { ownerId: playerId } });
+    const res = await player.post(route).attach('file', exported);
+    expect(res.status).toBe(503);
+    expect(res.body).toEqual(BUSY);
+    expect(tempFiles()).toEqual([]);
+    expect(await prisma.campaign.count({ where: { ownerId: playerId } })).toBe(before);
+    // And the same person may ask again at once.
+    Object.assign(IMPORTS, { inAll, waitMs });
+    expect((await player.post(route).attach('file', exported)).status).toBeLessThan(300);
   });
 });

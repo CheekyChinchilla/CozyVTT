@@ -6,6 +6,8 @@ import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import type { PoolConfig } from 'pg';
 import logger from '../utils/logger';
+import { noteDone } from '../utils/whoseWork';
+import { SharedPool } from './sharedPool';
 
 /**
  * Query parameters a Prisma database address may carry that the pg driver
@@ -27,6 +29,19 @@ export const PRISMA_ONLY_PARAMETERS: readonly string[] = [
 
 /** How long a new database connection may take before the query fails. */
 export const CONNECT_TIMEOUT_MS = 5000;
+
+/**
+ * What every connection is given beside its address. After 30 seconds without
+ * a word from the database the system asks whether it is still there, so a
+ * query that reached a database which then vanished without closing the
+ * connection (a machine that lost power, a network that dropped) fails within
+ * a minute instead of waiting for as long as the server runs. One that never
+ * reached it fails when the system stops sending it again, some 15 minutes on
+ * Linux. There is no limit on how long a query may take: a campaign imported
+ * or deleted, or an update of a game system, is given minutes by its own
+ * transaction.
+ */
+const CONNECTION = { connectionTimeoutMillis: CONNECT_TIMEOUT_MS, keepAlive: true, keepAliveInitialDelayMillis: 30_000 };
 
 export interface DatabaseConnectionSettings {
   /** What the pg pool is given. */
@@ -53,7 +68,7 @@ export function databaseConnectionSettings(url: string): DatabaseConnectionSetti
   } catch {
     // Not something URL can read; pg gets it as written, and says what is wrong.
     return {
-      pool: { connectionString: url, connectionTimeoutMillis: CONNECT_TIMEOUT_MS, options: '-c search_path="public"' },
+      pool: { connectionString: url, ...CONNECTION, options: '-c search_path="public"' },
       schema: 'public',
     };
   }
@@ -70,7 +85,7 @@ export function databaseConnectionSettings(url: string): DatabaseConnectionSetti
     pool: {
       // An address with nothing to remove reaches pg exactly as written.
       connectionString: hadPrismaParameters ? address.toString() : url,
-      connectionTimeoutMillis: CONNECT_TIMEOUT_MS,
+      ...CONNECTION,
       options: `-c search_path=${quoted}`,
       ...(Number.isInteger(limit) && limit > 0 ? { max: limit } : {}),
     },
@@ -91,17 +106,67 @@ class MissingDatabaseUrl extends PrismaPg {
   }
 }
 
+type Driver = Awaited<ReturnType<PrismaPg['connect']>>;
+type Statements = Pick<Driver, 'queryRaw' | 'executeRaw'>;
+type Statement = Parameters<Statements['queryRaw']>[0];
+
+/**
+ * `asked` with a copy of each statement in its place, emptied once it is made.
+ *
+ * The driver keeps the last hundred it was given, for a report of what came
+ * before a failure, with all their values: of a hundred saves of a long sheet,
+ * or of a map's tokens, that was every one of them, for as long as nothing
+ * else was asked.
+ */
+function lettingGo<Asked extends Statements>(asked: Asked): Asked {
+  const [queryRaw, executeRaw] = [asked.queryRaw.bind(asked), asked.executeRaw.bind(asked)];
+  const emptied = async <Answer>(statement: Statement, ask: (statement: Statement) => Promise<Answer>): Promise<Answer> => {
+    const kept = { ...statement };
+    try {
+      return await ask(kept);
+    } finally {
+      Object.assign(kept, { sql: '', args: [], argTypes: [] });
+    }
+  };
+  return Object.assign(asked, {
+    queryRaw: (statement: Statement) => emptied(statement, queryRaw),
+    executeRaw: (statement: Statement) => emptied(statement, executeRaw),
+  });
+}
+
+/** The driver, on a pool that shares its connections out between people (config/sharedPool.ts), with nothing kept of what it was asked. */
+class SharingConnections extends PrismaPg {
+  constructor(private readonly pool: PoolConfig, private readonly settings: ConstructorParameters<typeof PrismaPg>[1]) {
+    super(pool, settings);
+  }
+
+  /** A client that is used again after it has disconnected connects again, on a pool of its own each time. */
+  override async connect(): Promise<Driver> {
+    const driver = lettingGo(await new PrismaPg(new SharedPool(this.pool, CONNECT_TIMEOUT_MS), { ...this.settings, disposeExternalPool: true }).connect());
+    const startTransaction = driver.startTransaction.bind(driver);
+    return Object.assign(driver, {
+      startTransaction: async (...asked: Parameters<Driver['startTransaction']>) => {
+        const transaction = lettingGo(await startTransaction(...asked));
+        noteDone();
+        return transaction;
+      },
+    });
+  }
+}
+
 /**
  * PostgreSQL refusing a transaction for overlapping another, as Prisma
  * reports it: 40001 (a serialization failure) or 40P01 (a deadlock) from a
- * raw statement, and P2034's message from a query Prisma built.
+ * raw statement, and P2034's message from a query Prisma built; and 55P03,
+ * a lock that was asked for with a time limit and not had in it.
  */
-const CONFLICT_REPORT = /Code: `40001`|Code: `40P01`|Transaction failed due to a write conflict or a deadlock/;
+const CONFLICT_REPORT = /Code: `40001`|Code: `40P01`|Code: `55P03`|Transaction failed due to a write conflict or a deadlock/;
 
 /**
  * The level Prisma's error report `message` is logged at. A conflict is run
- * again by utils/serializable.ts, which logs if the runs are used up, so each
- * one is debug; anything else is an error.
+ * again (utils/serializable.ts, services/changeThatWaits.ts), and who runs it
+ * logs or answers that it gave up, so each one is debug; anything else is an
+ * error.
  */
 export function prismaErrorLevel(message: string): 'error' | 'debug' {
   return CONFLICT_REPORT.test(message) ? 'debug' : 'error';
@@ -123,7 +188,7 @@ export function createPrismaClient(url: string | undefined = process.env.DATABAS
   let adapter: PrismaPg;
   if (url) {
     const { pool, schema } = databaseConnectionSettings(url);
-    adapter = new PrismaPg(pool, {
+    adapter = new SharingConnections(pool, {
       schema,
       // An idle connection is dropped whenever PostgreSQL stops or restarts;
       // the pool opens a new one for the next query.

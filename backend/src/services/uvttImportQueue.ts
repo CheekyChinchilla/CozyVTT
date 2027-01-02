@@ -1,10 +1,10 @@
 /**
  * The queue Universal VTT imports wait in.
  *
- * Reading an import holds the file and its decoded picture in memory, well
- * over 50 MB for the largest; several at once took the backend near its
- * memory limit. So imports are read one at a time across the server, each
- * waiting its turn with its upload on disk.
+ * An import has the text of its file in memory, all but the picture, and takes
+ * every place maps are read in to make something of it (services/uvttScan.ts,
+ * inEveryPlaceToRead). So imports are read one at a time across the server,
+ * each waiting its turn with its upload on disk.
  *
  * The queue always moves on. An import that runs past its time limit is
  * stopped at its next step, removes what it saved, and the next one starts.

@@ -3,6 +3,8 @@ import { prisma } from '../config/database';
 import logger from '../utils/logger';
 import { pastAdminMfaDeadline } from '../services/adminMfaPolicy';
 import { sessionIsSignedIn } from '../services/signedIn';
+import { notSignedIn } from './auth';
+import { sendRefusal } from './route';
 import { PASSWORD_GATE_ALLOWED_PATHS } from './passwordChange';
 
 /**
@@ -60,8 +62,9 @@ export async function requireAdminMfa(req: Request, res: Response, next: NextFun
   }
 
   if (!user) {
+    // No noteDone: the answer says that the sign-in is ended.
     req.session.destroy(() => {
-      res.status(401).json({ error: 'Unauthorized', message: 'User not found' });
+      sendRefusal(res, notSignedIn(null, 'User not found'));
     });
     return;
   }

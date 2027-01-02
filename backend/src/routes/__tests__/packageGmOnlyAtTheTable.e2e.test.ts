@@ -35,8 +35,6 @@ import { reloadInstalledSystem } from '../../services/loadedGameSystems';
 import { extractCharacterHp } from '../../utils/characterHp';
 import { toJson } from '../../utils/prisma-json';
 
-jest.setTimeout(30000);
-
 const entry = gmOnlyPackageEntry('gm-only-table-e2e');
 const SYSTEM = entry.id;
 const app = createTestApp();
@@ -94,7 +92,7 @@ async function packageCharacter(data: Sheet = tableSheet()) {
   const map = await prisma.map.create({
     data: {
       campaignId, name: 'Quay', imageUrl: '/api/assets/maps/placeholder', baseLayerUrl: '/api/assets/maps/placeholder',
-      width: 30, height: 30, gridSize: 50, annotations: toJson([]), wallSegments: toJson([]),
+      width: 30, height: 30, gridSize: 50, fogEnabled: false, annotations: toJson([]), wallSegments: toJson([]),
       tokens: toJson([{
         id: tokenId, name: 'Maren', imageUrl: '', position: { x: 5, y: 5 }, size: { width: 1, height: 1 }, rotation: 0, layer: 'token',
         visible: true, locked: false, conditions: [], controlledBy: owner.id, characterId: character.id, type: 'pc',
@@ -287,11 +285,11 @@ describe('the live table', () => {
     await packageCharacter();
     const stranger = ioc(server.url, { transports: ['websocket'], forceNew: true, reconnection: false, timeout: 5000 });
     const heard = record(stranger);
-    const refused = waitForEvent<{ message: string }>(stranger, 'error');
+    const refused = new Promise<void>((resolve) => { stranger.once('connect_error', () => resolve()); });
     stranger.emit('authenticate', { campaignId });
-    expect((await refused).message).toBe('Unauthorized');
-    await new Promise<void>((resolve) => (stranger.connected ? stranger.once('disconnect', () => resolve()) : resolve()));
-    expect(heard.map(([event]) => event)).toEqual(['error']);
+    await refused;
+    expect(stranger.connected).toBe(false);
+    expect(heard).toEqual([]);
     stranger.close();
   });
 });

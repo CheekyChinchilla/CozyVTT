@@ -12,7 +12,11 @@ import { randomUUID } from 'crypto';
 import { normalizeSkillKey } from '../utils/rules/fifthEdition';
 import { NpcStatBlockSchema } from '../validators/statBlock';
 import { toJson } from '../utils/prisma-json';
+import { refuseWhereARestoreOvertook, waitAtMost } from './changeThatWaits';
+import { holdToAdmin, type Asker } from './platformAdmins';
 import logger from '../utils/logger';
+import { inBatches } from '../utils/writeBatches';
+import { firstIssueMessage } from '../validators/issueMessages';
 
 // ─── Open5e API Types ───────────────────────────────────────────
 
@@ -189,6 +193,8 @@ export class SeedSourceError extends Error {
 export interface SeedOptions {
   /** The pause between pages; tests set 0. */
   pageDelayMs?: number;
+  /** Who asked for it as an administrator: the seed is kept only if they still are one once it is written, and signed in (holdToAdmin). The command-line script has none. */
+  admin?: Asker;
 }
 
 function isTimeout(error: unknown): boolean {
@@ -279,9 +285,15 @@ export interface SeedResult {
  * ones written, so two seeds at once cannot both add the same creature. The
  * fetch from Open5e happens before it, so the lock is held for a moment.
  */
-const SEED_LOCK_KEY = 703_118_2026;
+export const SEED_LOCK_KEY = 703_118_2026;
 /** Long enough for a second seed to wait out the first one's writes. */
 const SEED_WRITE_TIMEOUT_MS = 120_000;
+/**
+ * How long a seed waits for each lock, the other seed's included: the
+ * database would go on waiting for one after the time above is over. Only an
+ * administrator starts one, one at a time, so it may keep its connection.
+ */
+export const SEED_WAIT = { lockMs: 60_000 };
 
 /**
  * Fill in hit points on a stat block that predates HP tracking.
@@ -331,7 +343,7 @@ export async function seedSrdCreatures(prisma: PrismaClient, options: SeedOption
       const checked = NpcStatBlockSchema.safeParse(data.statBlock);
       if (!checked.success) {
         rejected++;
-        logger.warn(`Left out SRD creature "${monster.name}": ${checked.error.issues[0]?.message ?? 'invalid stat block'}`);
+        logger.warn(`Left out SRD creature "${monster.name}": ${firstIssueMessage(checked.error, 'invalid stat block')}`);
         continue;
       }
       if (!ready.has(data.name)) ready.set(data.name, { monster, data: { ...data, statBlock: checked.data } });
@@ -342,11 +354,14 @@ export async function seedSrdCreatures(prisma: PrismaClient, options: SeedOption
   }
 
   return prisma.$transaction(async (tx: Prisma.TransactionClient): Promise<SeedResult> => {
+    await waitAtMost(tx, SEED_WAIT.lockMs);
+    refuseWhereARestoreOvertook();
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(${SEED_LOCK_KEY})`;
 
     // Which SRD creatures already exist (and whether they carry HP)
     const existing = await tx.creatureTemplate.findMany({
       where: { source: 'srd' },
+      orderBy: { id: 'asc' },
       select: { id: true, name: true, statBlock: true },
     });
     const existingByName = new Map(existing.map((e) => [e.name, e]));
@@ -390,11 +405,14 @@ export async function seedSrdCreatures(prisma: PrismaClient, options: SeedOption
       });
     }
 
-    if (toCreate.length > 0) await tx.creatureTemplate.createMany({ data: toCreate });
+    const created = await inBatches(toCreate, (row) => row, (data) => tx.creatureTemplate.createMany({ data }));
+    // Again, now that it has waited for all it waits for.
+    refuseWhereARestoreOvertook();
+    if (options.admin !== undefined) await holdToAdmin(tx, options.admin);
 
     return {
       fetched: monsters.length,
-      created: toCreate.length,
+      created,
       updated,
       skipped,
       alreadyExisted: existingByName.size,

@@ -3,8 +3,9 @@
  * with its noun, and a list of things in words.
  */
 
-/** A number with its noun, the one form for 1 and the other for any other number. */
-export const count = (n: number, one: string, many: string): string => `${n.toLocaleString()} ${n === 1 ? one : many}`;
+import { counted as count } from '@/utils/format';
+
+export { count };
 
 /** The entries as one phrase: "a", "a and b", "a, b and c". */
 export function joinAnd(entries: readonly string[]): string {

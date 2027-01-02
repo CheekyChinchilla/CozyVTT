@@ -4,10 +4,11 @@
 // Multi-step wizard with form validation
 // ============================================
 
-import { useState, useEffect, FormEvent } from 'react';
+import { useState, useEffect, type FormEvent } from 'react';
 import { useNavigate } from 'react-router';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useMotionExit } from '@/utils/motion';
+import { useOnceSeen } from '@/hooks/useOnceSeen';
 import { Shield, Settings, CheckCircle, ArrowRight, ArrowLeft, Loader2 } from 'lucide-react';
 import { useTheme } from '@/contexts/ThemeContext';
 import { setupService } from '@/services/setup.service';
@@ -15,13 +16,15 @@ import { useAuth } from '@/contexts/AuthContext';
 import {
   isValidEmail,
   isStrongPassword,
+  MAX_EMAIL_LENGTH,
   getPasswordStrength,
   type PasswordStrength,
 } from '@/utils/validation';
+import ErrorLine from '@/components/common/ErrorLine';
 import Button from '@/components/ui/Button';
 import PasswordStrengthIndicator from '@/components/PasswordStrengthIndicator';
 import { apiErrorMessage, apiErrorStatus, apiErrorText, errorSummary } from '@/utils/errors';
-import { DISPLAY_NAME_MIN_LENGTH, DISPLAY_NAME_MAX_LENGTH } from '@/constants/accountLimits';
+import { DISPLAY_NAME_MIN_LENGTH, DISPLAY_NAME_MAX_LENGTH, INSTANCE_NAME_MAX_LENGTH } from '@/constants/accountLimits';
 
 // ============================================
 // Types
@@ -43,6 +46,7 @@ interface SystemConfigData {
 // Main Component
 // ============================================
 
+// Not kept here: nobody is signed in here, and a refusal loads no other page (utils/publicRoutes).
 export default function SetupWizardPage() {
   const navigate = useNavigate();
   const { adoptSession } = useAuth();
@@ -183,6 +187,9 @@ export default function SetupWizardPage() {
     }
   };
 
+  /** The form of the step shown, which the button under the steps submits, as Enter in one of its boxes does. */
+  const stepFormId = `setup-step-${currentStep}`;
+
   const handleBack = () => {
     setError(null);
     setFieldErrors({});
@@ -195,8 +202,7 @@ export default function SetupWizardPage() {
   // Submit
   // ============================================
 
-  const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
+  const handleSubmit = async () => {
     setError(null);
     setLoading(true);
 
@@ -221,8 +227,8 @@ export default function SetupWizardPage() {
       // used to hit the route guard and bounce the new admin to the login page.
       adoptSession(user);
 
-      // Redirect to dashboard
-      navigate('/dashboard');
+      // In place of the wizard, which sends anyone who comes back to it on.
+      navigate('/dashboard', { replace: true });
     } catch (err) {
       console.error('Setup error:', errorSummary(err));
 
@@ -237,6 +243,18 @@ export default function SetupWizardPage() {
     } finally {
       setLoading(false);
     }
+  };
+
+  /**
+   * A step comes by a press on the same button that goes on from it, so it takes
+   * none until there has been time to see it: the second press of two would act
+   * on a step nobody has seen. The first is there as the page opens, by no press.
+   */
+  const [formOnPage, setFormOnPage] = useState<HTMLFormElement | null>(null);
+  const onceSeen = useOnceSeen(currentStep > 1 && formOnPage ? formOnPage.id : null);
+  const handleStep = (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    onceSeen(currentStep < totalSteps ? handleNext : handleSubmit);
   };
 
   // ============================================
@@ -280,19 +298,20 @@ export default function SetupWizardPage() {
   // Don't flash the wizard while we confirm this is actually a fresh install.
   if (checkingStatus) {
     return (
-      <div
+      <main
+        id="main-content"
         className="min-h-page flex items-center justify-center bg-linear-to-br/srgb from-soft-cream via-parchment to-warm-amber/20"
         aria-live="polite"
         aria-label="Checking setup status"
       >
         <Loader2 className="w-8 h-8 text-brand-ink animate-spin" aria-hidden="true" />
-      </div>
+      </main>
     );
   }
 
   return (
     <div className="min-h-page flex items-center justify-center bg-linear-to-br/srgb from-soft-cream via-parchment to-warm-amber/20 px-4 py-8">
-      <div className="glass-panel max-w-3xl w-full p-8 space-y-6">
+      <main id="main-content" className="glass-panel max-w-3xl w-full p-8 space-y-6">
         {/* Header */}
         <div className="text-center">
           <div className="flex justify-center mb-4">
@@ -324,9 +343,9 @@ export default function SetupWizardPage() {
 
         {/* Error Alert */}
         {error && (
-          <div className="bg-spirit-red/10 border border-spirit-red/30 rounded-lg p-4">
+          <ErrorLine className="bg-spirit-red/10 border border-spirit-red/30 rounded-lg p-4">
             <p className="text-sm text-danger-ink font-medium">{error}</p>
-          </div>
+          </ErrorLine>
         )}
 
         {/* Step Content */}
@@ -338,7 +357,11 @@ export default function SetupWizardPage() {
             exit={stepExit}
             transition={{ duration: 0.3 }}
           >
-            {renderStep()}
+            {/* Within what moves: a step on its way out keeps its own handler,
+                so a key held down cannot go on from the step after it. */}
+            <form ref={setFormOnPage} id={stepFormId} onSubmit={handleStep} noValidate>
+              {renderStep()}
+            </form>
           </motion.div>
         </AnimatePresence>
 
@@ -356,58 +379,52 @@ export default function SetupWizardPage() {
             Back
           </Button>
 
-          {currentStep < totalSteps ? (
-            <Button
-              type="button"
-              onClick={handleNext}
-              disabled={loading}
-              className="flex items-center gap-2"
-            >
-              Next
-              <ArrowRight className="w-4 h-4" />
-            </Button>
-          ) : (
-            <form onSubmit={handleSubmit} className="inline">
-              <Button
-                type="submit"
-                disabled={loading}
-                className="flex items-center gap-2"
-              >
-                {loading ? (
-                  <>
-                    <svg
-                      className="animate-spin h-4 w-4"
-                      xmlns="http://www.w3.org/2000/svg"
-                      fill="none"
-                      viewBox="0 0 24 24"
-                    >
-                      <circle
-                        className="opacity-25"
-                        cx="12"
-                        cy="12"
-                        r="10"
-                        stroke="currentColor"
-                        strokeWidth="4"
-                      ></circle>
-                      <path
-                        className="opacity-75"
-                        fill="currentColor"
-                        d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
-                      ></path>
-                    </svg>
-                    Completing Setup...
-                  </>
-                ) : (
-                  <>
-                    Complete Setup
-                    <CheckCircle className="w-4 h-4" />
-                  </>
-                )}
-              </Button>
-            </form>
-          )}
+          {/* One place for Next and Complete Setup, so what a second press does is for the step's form to say. */}
+          <Button
+            type="submit"
+            form={stepFormId}
+            busy={loading}
+            onKeyDown={(event) => { if (event.key === 'Enter' && event.repeat) event.preventDefault(); }}
+            className="flex items-center gap-2"
+          >
+            {currentStep < totalSteps ? (
+              <>
+                Next
+                <ArrowRight className="w-4 h-4" />
+              </>
+            ) : loading ? (
+              <>
+                <svg
+                  className="animate-spin h-4 w-4"
+                  xmlns="http://www.w3.org/2000/svg"
+                  fill="none"
+                  viewBox="0 0 24 24"
+                >
+                  <circle
+                    className="opacity-25"
+                    cx="12"
+                    cy="12"
+                    r="10"
+                    stroke="currentColor"
+                    strokeWidth="4"
+                  ></circle>
+                  <path
+                    className="opacity-75"
+                    fill="currentColor"
+                    d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
+                  ></path>
+                </svg>
+                Completing Setup...
+              </>
+            ) : (
+              <>
+                Complete Setup
+                <CheckCircle className="w-4 h-4" />
+              </>
+            )}
+          </Button>
         </div>
-      </div>
+      </main>
     </div>
   );
 }
@@ -491,13 +508,14 @@ function Step2AdminAccount({ data, setData, setupToken, setSetupToken, fieldErro
             Setup token
           </label>
           <input
+            // No shared limit: it is the token from the server log.
             id="setupToken"
+            aria-invalid={!!fieldErrors.setupToken}
+            aria-describedby={fieldErrors.setupToken ? 'setupToken-error' : undefined}
             type="text"
             value={setupToken}
             onChange={(e) => setSetupToken(e.target.value)}
-            className={`input-cozy w-full font-mono ${
-              fieldErrors.setupToken ? 'border-spirit-red' : ''
-            }`}
+            className="input-cozy w-full font-mono"
             placeholder="Paste the token from the backend log"
             autoComplete="off"
             spellCheck={false}
@@ -508,7 +526,7 @@ function Step2AdminAccount({ data, setData, setupToken, setSetupToken, fieldErro
             the server. If you set SETUP_TOKEN in your .env file, enter that value instead.
           </p>
           {fieldErrors.setupToken && (
-            <p className="mt-1 text-xs text-danger-ink">{fieldErrors.setupToken}</p>
+            <p id="setupToken-error" role="alert" className="mt-1 text-xs text-danger-ink">{fieldErrors.setupToken}</p>
           )}
         </div>
 
@@ -519,17 +537,17 @@ function Step2AdminAccount({ data, setData, setupToken, setSetupToken, fieldErro
           </label>
           <input
             id="displayName"
+            aria-invalid={!!fieldErrors.displayName}
+            aria-describedby={fieldErrors.displayName ? 'displayName-error' : undefined}
             type="text"
             value={data.displayName}
             onChange={(e) => setData({ ...data, displayName: e.target.value })}
-            className={`input-cozy w-full ${
-              fieldErrors.displayName ? 'border-spirit-red' : ''
-            }`}
+            className="input-cozy w-full"
             placeholder="Your name"
             maxLength={DISPLAY_NAME_MAX_LENGTH}
           />
           {fieldErrors.displayName && (
-            <p className="mt-1 text-xs text-danger-ink">{fieldErrors.displayName}</p>
+            <p id="displayName-error" role="alert" className="mt-1 text-xs text-danger-ink">{fieldErrors.displayName}</p>
           )}
         </div>
 
@@ -540,16 +558,17 @@ function Step2AdminAccount({ data, setData, setupToken, setSetupToken, fieldErro
           </label>
           <input
             id="email"
+            aria-invalid={!!fieldErrors.email}
+            aria-describedby={fieldErrors.email ? 'email-error' : undefined}
             type="email"
             value={data.email}
+            maxLength={MAX_EMAIL_LENGTH}
             onChange={(e) => setData({ ...data, email: e.target.value })}
-            className={`input-cozy w-full ${
-              fieldErrors.email ? 'border-spirit-red' : ''
-            }`}
+            className="input-cozy w-full"
             placeholder="admin@example.com"
           />
           {fieldErrors.email && (
-            <p className="mt-1 text-xs text-danger-ink">{fieldErrors.email}</p>
+            <p id="email-error" role="alert" className="mt-1 text-xs text-danger-ink">{fieldErrors.email}</p>
           )}
         </div>
 
@@ -560,16 +579,16 @@ function Step2AdminAccount({ data, setData, setupToken, setSetupToken, fieldErro
           </label>
           <input
             id="password"
+            aria-invalid={!!fieldErrors.password}
+            aria-describedby={fieldErrors.password ? 'password-error' : undefined}
             type="password"
             value={data.password}
             onChange={(e) => setData({ ...data, password: e.target.value })}
-            className={`input-cozy w-full ${
-              fieldErrors.password ? 'border-spirit-red' : ''
-            }`}
+            className="input-cozy w-full"
             placeholder="At least 12 characters"
           />
           {fieldErrors.password && (
-            <p className="mt-1 text-xs text-danger-ink">{fieldErrors.password}</p>
+            <p id="password-error" role="alert" className="mt-1 text-xs text-danger-ink">{fieldErrors.password}</p>
           )}
 
           <PasswordStrengthIndicator password={data.password} strength={passwordStrength} />
@@ -585,16 +604,16 @@ function Step2AdminAccount({ data, setData, setupToken, setSetupToken, fieldErro
           </label>
           <input
             id="confirmPassword"
+            aria-invalid={!!fieldErrors.confirmPassword}
+            aria-describedby={fieldErrors.confirmPassword ? 'confirmPassword-error' : undefined}
             type="password"
             value={data.confirmPassword}
             onChange={(e) => setData({ ...data, confirmPassword: e.target.value })}
-            className={`input-cozy w-full ${
-              fieldErrors.confirmPassword ? 'border-spirit-red' : ''
-            }`}
+            className="input-cozy w-full"
             placeholder="Re-enter your password"
           />
           {fieldErrors.confirmPassword && (
-            <p className="mt-1 text-xs text-danger-ink">{fieldErrors.confirmPassword}</p>
+            <p id="confirmPassword-error" role="alert" className="mt-1 text-xs text-danger-ink">{fieldErrors.confirmPassword}</p>
           )}
         </div>
       </div>
@@ -635,19 +654,20 @@ function Step3SystemConfig({ data, setData, fieldErrors }: Step3Props) {
           </label>
           <input
             id="instanceName"
+            aria-invalid={!!fieldErrors.instanceName}
+            aria-describedby={fieldErrors.instanceName ? 'instanceName-error' : undefined}
             type="text"
             value={data.instanceName}
+            maxLength={INSTANCE_NAME_MAX_LENGTH}
             onChange={(e) => setData({ ...data, instanceName: e.target.value })}
-            className={`input-cozy w-full ${
-              fieldErrors.instanceName ? 'border-spirit-red' : ''
-            }`}
+            className="input-cozy w-full"
             placeholder="CozyVTT"
           />
           <p className="mt-1 text-xs text-warm-gray">
             Shown in the browser tab and in the emails the instance sends
           </p>
           {fieldErrors.instanceName && (
-            <p className="mt-1 text-xs text-danger-ink">{fieldErrors.instanceName}</p>
+            <p id="instanceName-error" role="alert" className="mt-1 text-xs text-danger-ink">{fieldErrors.instanceName}</p>
           )}
         </div>
 
@@ -661,7 +681,7 @@ function Step3SystemConfig({ data, setData, fieldErrors }: Step3Props) {
               onChange={(e) =>
                 setData({ ...data, enableRegistration: e.target.checked })
               }
-              className="mt-1 h-4 w-4 text-accent-ink focus:ring-warm-amber border-warm-gray/30 rounded-sm"
+              className="mt-1 h-4 w-4 text-accent-ink border-warm-gray/30 rounded-sm"
             />
             <div className="flex-1">
               <label

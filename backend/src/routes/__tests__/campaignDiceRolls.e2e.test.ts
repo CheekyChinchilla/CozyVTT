@@ -6,7 +6,9 @@
  * read them back.
  *
  * The case that matters most here is **secret rolls**. The live socket path
- * sends a secret roll only to the person who made it and to GMs. Replaying
+ * sends a secret roll to the person who made it and to GMs (one a GM makes from
+ * a token also goes to the members who are sent it, which
+ * websocket/__tests__/rollReaders.integration.test.ts covers). Replaying
  * history without the same restriction would hand every player the GM's hidden
  * rolls the moment they pressed refresh — a worse bug than the one being fixed —
  * so the visibility rule is pinned from every angle below rather than only on

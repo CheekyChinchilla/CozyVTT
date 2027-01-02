@@ -19,6 +19,7 @@ import { PAINT_TEXTURES, type TextureKind } from './map/paint/paintTextures';
 import { DRAWING_LIMITS } from '@/constants/drawingLimits';
 import { labelFontSize } from './map/drawingGeometry';
 import SignedOutNotice from '@/components/common/SignedOutNotice';
+import { unlessBusy } from '@/utils/unlessBusy';
 
 /** Each tool's name, as its button is called, its key and its icon. */
 export const TOOLS: Record<PaintTool, { label: string; key: string; icon: typeof Paintbrush }> = {
@@ -83,7 +84,7 @@ export interface PaintControlsProps {
   /** Download the picture as it is now, as a PNG, to keep paint that cannot be saved. */
   onDownload: () => void;
   saving: boolean;
-  /** The browser was signed out while there was paint not saved. */
+  /** The browser was signed out while there was paint not saved, or words not painted yet. */
   signedOut?: boolean;
   onClose: () => void;
   /** Select's buttons, shown while Select is chosen: a phone has no Ctrl+C. */
@@ -116,15 +117,16 @@ export const SELECTION_BUTTONS: ReadonlyArray<{ label: string; act: keyof Omit<P
 ];
 
 /** A choice pressed: its own colours win over a button's plain ones (Tailwind's aria-pressed variant). */
-const CHOSEN = 'aria-pressed:bg-amber-400/30 aria-pressed:text-amber-100 aria-pressed:border-amber-400/70';
+const CHOSEN = 'aria-pressed:bg-amber-400/30 aria-pressed:text-amber-100 aria-pressed:border-amber-400/80 aria-pressed:inset-ring aria-pressed:inset-ring-amber-400/80';
 
 const toolButton = (on: boolean) =>
   `touch-target inline-flex items-center justify-center w-8 h-8 rounded border transition-colors ${
-    on ? 'bg-amber-400/30 text-amber-200 border-amber-400/60' : 'bg-stone-700/60 text-stone-300 border-stone-600/50 hover:bg-stone-700'
+    on ? 'bg-amber-400/30 text-amber-200 border-amber-400/80 inset-ring inset-ring-amber-400/80' : 'bg-stone-700/60 text-stone-300 border-stone-400/75 hover:bg-stone-700'
   }`;
 
-const actionButton = 'touch-target inline-flex items-center justify-center gap-1 px-2 h-8 rounded border text-[11px] bg-stone-700/60 text-stone-300 border-stone-600/50 hover:bg-stone-700 disabled:opacity-40 disabled:cursor-not-allowed';
+const actionButton = 'touch-target inline-flex items-center justify-center gap-1 px-2 h-8 rounded border text-[11px] bg-stone-700/60 text-stone-300 border-stone-400/75 hover:bg-stone-700 disabled:opacity-40 disabled:cursor-not-allowed';
 
+// Not kept here: it sets how the next thing is drawn, or changes the one selected at once.
 export default function PaintControls({ settings, onSettingsChange, canUndo, canRedo, onUndo, onRedo, unsaved, onSave, saving, onDownload, signedOut = false, onClose, selection }: PaintControlsProps) {
   const [slot, setSlot] = useState<Slot>('colour');
   const chosen = settings[slot];
@@ -132,17 +134,18 @@ export default function PaintControls({ settings, onSettingsChange, canUndo, can
   return (
     <section
       aria-label="Mapmaker"
-      className="flex flex-col gap-2 p-2 bg-stone-800/90 rounded-lg border border-amber-400/20 w-full text-stone-300"
+      className="focus-on-dark flex flex-col gap-2 p-2 bg-stone-800/90 rounded-lg border border-amber-400/20 w-full text-stone-300"
     >
       {/* Save and Done head the panel, as the phone's strip has them: at the
           foot, under every tool's settings, Save scrolled out of sight. */}
-      <div className="flex items-center gap-1.5">
-        <h2 className="flex-1 text-xs text-amber-400/70 font-medium uppercase tracking-wide">Mapmaker</h2>
+      <div className="flex items-center gap-1 *:shrink-0">
+        <h2 className="flex-1 min-w-0 shrink! truncate text-xs text-amber-300 font-medium uppercase">Mapmaker</h2>
         <button
           type="button"
-          onClick={onSave}
-          disabled={!unsaved || saving}
-          className="touch-target inline-flex items-center justify-center gap-1.5 h-7 px-3 rounded border text-[11px] font-semibold bg-amber-400 text-stone-900 border-amber-300 hover:bg-amber-300 disabled:bg-transparent disabled:text-stone-400 disabled:border-stone-600/60 disabled:cursor-not-allowed"
+          onClick={unlessBusy(saving, onSave)}
+          aria-disabled={saving}
+          disabled={!unsaved}
+          className="touch-target inline-flex items-center justify-center gap-1.5 h-7 px-2 rounded border text-[11px] font-semibold bg-amber-400 text-stone-900 border-amber-300 hover:bg-amber-300 disabled:bg-transparent disabled:text-stone-300 disabled:border-stone-600/60 disabled:cursor-not-allowed"
         >
           {saving && <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />}
           {saving ? 'Saving…' : 'Save'}
@@ -152,16 +155,16 @@ export default function PaintControls({ settings, onSettingsChange, canUndo, can
           onClick={onClose}
           aria-label="Done painting"
           title="Put Mapmaker away; what is not saved stays on the map"
-          className="touch-target inline-flex items-center justify-center gap-1 h-7 px-2 rounded border border-stone-600/60 text-[11px] text-stone-300 hover:text-white hover:bg-stone-700"
+          className="touch-target inline-flex items-center justify-center gap-1 h-7 px-1.5 rounded border border-stone-400/75 text-[11px] text-stone-300 hover:text-white hover:bg-stone-700"
         >
           <X className="w-3.5 h-3.5" aria-hidden="true" />
           Done
         </button>
       </div>
       {unsaved && !saving && (
-        <p className="text-[11px] leading-snug text-amber-200/80">Not saved yet: on your screen only. Done keeps it on the map until you save.</p>
+        <p className="text-[11px] leading-snug text-amber-200">Not saved yet: on your screen only. Done keeps it on the map until you save.</p>
       )}
-      {signedOut && unsaved && <SignedOutNotice />}
+      {signedOut && <SignedOutNotice />}
 
       <div className="flex flex-wrap gap-1">
         {(Object.keys(TOOLS) as PaintTool[]).map((tool) => {
@@ -188,14 +191,14 @@ export default function PaintControls({ settings, onSettingsChange, canUndo, can
           <Redo2 className="w-3.5 h-3.5" />
         </button>
       </div>
-      <p className="text-[11px] leading-snug text-stone-400">{HINTS[settings.tool]}</p>
+      <p className="text-[11px] leading-snug text-stone-300">{HINTS[settings.tool]}</p>
       {TEXTURED_TOOLS.has(settings.tool) && (
         <label className="flex items-center justify-between gap-2 text-[11px]">
-          <span className="text-stone-400">Texture</span>
+          <span className="text-stone-300">Texture</span>
           <select
             value={settings.texture ?? ''}
             onChange={(e) => onSettingsChange({ texture: textureOf(e.target.value) })}
-            className="touch-target flex-1 rounded border border-stone-600/50 bg-stone-700/60 px-1.5 py-1 text-stone-200"
+            className="touch-target flex-1 rounded border border-stone-400 bg-stone-700/60 px-1.5 py-1 text-stone-200"
           >
             <option value="">None</option>
             {PAINT_TEXTURES.map(({ kind, label }) => <option key={kind} value={kind}>{label}</option>)}
@@ -240,10 +243,10 @@ export default function PaintControls({ settings, onSettingsChange, canUndo, can
               title={`${label}: the palette sets it while it is chosen`}
               onClick={() => setSlot(which)}
               className={`touch-target inline-flex items-center gap-1.5 px-1.5 h-7 rounded border text-[10px] ${
-                slot === which ? 'border-amber-400/60 bg-amber-400/15 text-amber-100' : 'border-stone-600/50 text-stone-400'
+                slot === which ? 'border-amber-400/80 inset-ring inset-ring-amber-400/80 bg-amber-400/15 text-amber-100' : 'border-stone-400/75 text-stone-300'
               }`}
             >
-              <span className="block w-4 h-4 rounded-sm border border-stone-500" style={{ backgroundColor: settings[which] }} />
+              <span className="block w-4 h-4 rounded-sm border border-stone-400" style={{ backgroundColor: settings[which] }} />
               {label}
             </button>
           ))}
@@ -260,12 +263,12 @@ export default function PaintControls({ settings, onSettingsChange, canUndo, can
               className="touch-target inline-flex items-center justify-center w-6 h-6"
             >
               <span
-                className={`block w-5 h-5 rounded-full border-2 ${chosen === colour.value ? 'border-amber-300 scale-110' : 'border-stone-500'}`}
+                className={`block w-5 h-5 rounded-full border-2 ${chosen === colour.value ? 'border-amber-300 scale-110' : 'border-stone-400'}`}
                 style={{ backgroundColor: colour.value }}
               />
             </button>
           ))}
-          <label className={`touch-target inline-flex items-center justify-center w-6 h-6 rounded-full ${custom ? 'ring-2 ring-amber-300' : ''}`} title="Another colour">
+          <label className="touch-target inline-flex items-center justify-center w-6 h-6" title="Another colour">
             <input
               type="color"
               aria-label="Another colour"
@@ -274,7 +277,7 @@ export default function PaintControls({ settings, onSettingsChange, canUndo, can
                 const colour = pickedColour(e.target.value);
                 if (colour) onSettingsChange({ [slot]: colour });
               }}
-              className="w-5 h-5 cursor-pointer border-0 bg-transparent p-0"
+              className={`w-5 h-5 cursor-pointer rounded-sm bg-transparent p-0 ${custom ? 'border-[3px] border-amber-300' : 'border border-stone-400'}`}
             />
           </label>
         </div>
@@ -282,7 +285,7 @@ export default function PaintControls({ settings, onSettingsChange, canUndo, can
 
       {settings.tool === 'stamp' ? (
         <label className="flex flex-col gap-0.5">
-          <span className="flex justify-between text-[10px] text-stone-400">
+          <span className="flex justify-between text-[10px] text-stone-300">
             <span>Size</span>
             <span>{squaresLabel(settings.stampSize)}</span>
           </span>
@@ -299,7 +302,7 @@ export default function PaintControls({ settings, onSettingsChange, canUndo, can
         </label>
       ) : !WIDTHLESS_TOOLS.has(settings.tool) && (
         <label className="flex flex-col gap-0.5">
-          <span className="flex justify-between text-[10px] text-stone-400">
+          <span className="flex justify-between text-[10px] text-stone-300">
             <span>Width</span>
             <span>{settings.width} px{settings.tool === 'text' ? ` (letters ${labelFontSize(settings.width)} px tall)` : ''}</span>
           </span>
@@ -318,7 +321,7 @@ export default function PaintControls({ settings, onSettingsChange, canUndo, can
 
       {(settings.tool === 'rect' || settings.tool === 'ellipse' || settings.tool === 'polygon') && (
         <fieldset className="flex flex-col gap-0.5">
-          <legend className="text-[10px] text-stone-400 mb-0.5">Shape</legend>
+          <legend className="text-[10px] text-stone-300 mb-0.5">Shape</legend>
           {STYLES.map(({ style, label }) => (
             <label key={style} className="touch-target flex items-center gap-2 text-[11px] cursor-pointer select-none">
               <input
@@ -331,7 +334,7 @@ export default function PaintControls({ settings, onSettingsChange, canUndo, can
               {label}
             </label>
           ))}
-          <p className="text-[10px] text-stone-400">An outline is in the colour; Outline and fill fills with the second colour.</p>
+          <p className="text-[10px] text-stone-300">An outline is in the colour; Outline and fill fills with the second colour.</p>
         </fieldset>
       )}
 
@@ -352,7 +355,7 @@ export default function PaintControls({ settings, onSettingsChange, canUndo, can
 
       {settings.tool === 'fill' && (
         <label className="flex flex-col gap-0.5">
-          <span className="flex justify-between text-[10px] text-stone-400">
+          <span className="flex justify-between text-[10px] text-stone-300">
             <span>Tolerance</span>
             <span>{settings.tolerance}%</span>
           </span>
@@ -366,7 +369,7 @@ export default function PaintControls({ settings, onSettingsChange, canUndo, can
             onChange={(e) => onSettingsChange({ tolerance: Number(e.target.value) })}
             className="w-full accent-amber-400 touch-target"
           />
-          <span className="text-[10px] text-stone-400">Higher takes in colours further from the one clicked, such as a stroke's soft edge.</span>
+          <span className="text-[10px] text-stone-300">Higher takes in colours further from the one clicked, such as a stroke's soft edge.</span>
         </label>
       )}
 

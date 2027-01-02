@@ -63,7 +63,7 @@ describe('the boxes of an installed game system\'s sheet editor', () => {
     if (entry === undefined) throw new Error('The definition was not held');
     render(<PackageSheetEditor character={character} entry={entry} onSave={vi.fn()} onCancel={vi.fn()} />);
     // Tools and Weapons, the example's two tables with free rows.
-    const adds = screen.getAllByRole('button', { name: 'Add Row' });
+    const adds = screen.getAllByRole('button', { name: /^Add Row: (?:Tools|Weapons)$/ });
     expect(adds).toHaveLength(2);
     for (const add of adds) expect(TALL_ENOUGH.some((rule) => add.classList.contains(rule))).toBe(true);
   });

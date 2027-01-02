@@ -125,4 +125,10 @@ describe('carryChange', () => {
   it('does not add a wall twice', () => {
     expect(carryChange([], [wall('w1')], [wall('w1')])).toEqual([wall('w1')]);
   });
+
+  it('puts a wall in where the changed list has it, behind the nearest one before it that the other holds', () => {
+    const list = [wall('w1'), wall('w2', 100), wall('w3', 200), wall('w4', 300)];
+    expect(carryChange([wall('w4', 300)], list, [wall('w4', 300), wall('mine', 400)]).map((w) => w.id)).toEqual(['w1', 'w2', 'w3', 'w4', 'mine']);
+    expect(carryChange([wall('w1'), wall('w4', 300)], list, [wall('w1'), wall('mine', 400), wall('w4', 300)]).map((w) => w.id)).toEqual(['w1', 'w2', 'w3', 'mine', 'w4']);
+  });
 });

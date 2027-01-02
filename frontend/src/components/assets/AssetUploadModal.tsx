@@ -1,18 +1,23 @@
-import { useState, useRef, useCallback, useEffect } from 'react';
+import { useState, useRef, useCallback, useEffect, useId } from 'react';
 import { motion } from 'framer-motion';
 import { X, Upload, FileImage, FileAudio, User, MapPin, Loader, Tag as TagIcon, Globe, Users } from 'lucide-react';
 import { api } from '../../services/api';
-import { Asset, AssetType, AssetScope, PlatformRole, Campaign } from '../../types';
+import { Asset, AssetType, AssetScope, PlatformRole, ListedCampaign } from '../../types';
 import { useAuth } from '../../contexts/AuthContext';
 import campaignService from '../../services/campaign.service';
 import { Button, Modal } from '@/components/ui';
+import KeptWhileSignedOut from '@/components/common/KeptWhileSignedOut';
 import { useServerConfigQuery } from '@/hooks/queries';
 import { getUploadLimit, formatUploadLimit } from '@/utils/uploadLimits';
-import { apiErrorMessage } from '@/utils/errors';
+import { apiErrorMessage, errorSummary } from '@/utils/errors';
+import { saidByNotice } from '@/utils/signedOut';
 import { campaignsToPlaceAssetIn } from '@/utils/campaignRoles';
 import { ASSET_LIMITS, DRAWN_MAP_TAG, DRAWN_MAP_TAG_REFUSAL } from '@/constants/assetLimits';
 import { assetNameFrom } from '@/utils/assetName';
 import { UPLOAD_EXTENSIONS } from '@/constants/uploadTypes';
+import ErrorLine from '@/components/common/ErrorLine';
+import { CHOICE, CHOICE_ON } from '@/components/common/choice';
+import LoadFailed from '@/components/common/LoadFailed';
 
 /** A file name's extension, lower case and with its dot, or '' for none. */
 function extensionOf(fileName: string): string {
@@ -54,6 +59,8 @@ export default function AssetUploadModal({
   const { user } = useAuth();
   const { data: serverConfig } = useServerConfigQuery();
   const fileInputRef = useRef<HTMLInputElement>(null);
+  // Each label names its box, or its group of choices, by an id made from this.
+  const fieldId = useId();
   const [isDragging, setIsDragging] = useState(false);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [uploading, setUploading] = useState(false);
@@ -87,7 +94,7 @@ export default function AssetUploadModal({
   const [tagKept, setTagKept] = useState(false);
 
   // Campaign selection state
-  const [allCampaigns, setAllCampaigns] = useState<Campaign[] | null>(null);
+  const [allCampaigns, setAllCampaigns] = useState<ListedCampaign[] | null>(null);
   // With campaignOption, the campaign Campaign uploads to; it is sent only
   // once Campaign is chosen.
   const [selectedCampaignId, setSelectedCampaignId] = useState<string>(defaultCampaignId ?? campaignOption ?? '');
@@ -99,18 +106,26 @@ export default function AssetUploadModal({
     }
   }, [assetType]);
 
+  const [campaignsFailed, setCampaignsFailed] = useState(false);
+
   // Fetch all campaigns the user belongs to (used for scope availability + dropdown)
-  useEffect(() => {
-    if (isOpen && !defaultCampaignId && !campaignOption) {
-      campaignService.getCampaigns().then((data) => {
-        setAllCampaigns(data);
-        // Auto-select first campaign if only one and scope is CAMPAIGN
-        if (data.length === 1) {
-          setSelectedCampaignId(data[0].id);
-        }
-      });
+  const loadCampaigns = useCallback(async () => {
+    try {
+      const data = await campaignService.getCampaigns();
+      setAllCampaigns(data);
+      setCampaignsFailed(false);
+      // Auto-select first campaign if only one and scope is CAMPAIGN
+      if (data.length === 1) {
+        setSelectedCampaignId(data[0].id);
+      }
+    } catch (err) {
+      console.error('Failed to load the campaigns to upload to:', errorSummary(err));
+      setCampaignsFailed(true);
     }
-  }, [isOpen, defaultCampaignId, campaignOption]);
+  }, []);
+  useEffect(() => {
+    if (isOpen && !defaultCampaignId && !campaignOption) void loadCampaigns();
+  }, [isOpen, defaultCampaignId, campaignOption, loadCampaigns]);
 
   // Campaigns shown in dropdown: those the server lets this user put this
   // kind of asset into (the GM's for anything, a player's for token art).
@@ -295,7 +310,8 @@ export default function AssetUploadModal({
         onClose();
       }, 500);
     } catch (err) {
-      setError(apiErrorMessage(err) || 'Failed to upload asset');
+      if (saidByNotice(err)) return;
+      setError(apiErrorMessage(err) || 'Failed to upload asset. Try again.');
       setUploadProgress(0);
     } finally {
       setUploading(false);
@@ -348,6 +364,7 @@ export default function AssetUploadModal({
     <Modal open={isOpen} onClose={handleClose} title="Upload Asset" icon={Upload} size="lg" closeDisabled={uploading}>
           {/* Content */}
           <div className="space-y-6">
+            <KeptWhileSignedOut typed={selectedFile !== null || [name, description, tagInput, ...tags].some((text) => text !== '')} then="then come back and press Upload." />
             {/* Locked context banner */}
             {lockedLabel && (
               <div className="flex items-center gap-2 px-3 py-2 bg-moss-green/10 border border-moss-green/20 rounded-lg text-sm text-brand-ink">
@@ -359,10 +376,10 @@ export default function AssetUploadModal({
             {/* Asset Type Selection — hidden when type is pre-locked */}
             {!defaultType && (
               <div>
-                <label className="block text-sm font-medium text-brand-ink mb-2">
+                <span id={`${fieldId}-type`} className="block text-sm font-medium text-brand-ink mb-2">
                   Asset Type
-                </label>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                </span>
+                <div role="group" aria-labelledby={`${fieldId}-type`} className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                   {[
                     { type: AssetType.MAP, icon: MapPin, label: 'Map' },
                     { type: AssetType.TOKEN, icon: User, label: 'Token' },
@@ -372,11 +389,12 @@ export default function AssetUploadModal({
                     <button
                       key={type}
                       onClick={() => setAssetType(type)}
+                      aria-pressed={assetType === type}
                       disabled={uploading}
                       className={`p-4 rounded-lg border-2 transition-all ${
                         assetType === type
-                          ? 'border-moss-green bg-moss-green/10 text-brand-ink'
-                          : 'border-moss-green/20 text-stone-gray hover:border-moss-green/50'
+                          ? CHOICE_ON
+                          : CHOICE
                       } disabled:opacity-50`}
                     >
                       <Icon className="w-6 h-6 mx-auto mb-2" />
@@ -390,10 +408,10 @@ export default function AssetUploadModal({
             {/* Personal or the one campaign, each saying what it means */}
             {campaignOption && !defaultScope && !isAvatarType && (
               <div>
-                <label className="block text-sm font-medium text-brand-ink mb-2">
+                <span id={`${fieldId}-save-to`} className="block text-sm font-medium text-brand-ink mb-2">
                   Save to
-                </label>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                </span>
+                <div role="group" aria-labelledby={`${fieldId}-save-to`} className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   {CAMPAIGN_OPTION_CHOICES.map(({ scope, icon: Icon, label, hint }) => (
                     <button
                       key={scope}
@@ -403,13 +421,13 @@ export default function AssetUploadModal({
                       aria-pressed={assetScope === scope}
                       className={`p-4 rounded-lg border-2 transition-all flex flex-col items-center gap-1 text-center ${
                         assetScope === scope
-                          ? 'border-moss-green bg-moss-green/10 text-brand-ink'
-                          : 'border-moss-green/20 text-stone-gray hover:border-moss-green/50'
+                          ? CHOICE_ON
+                          : CHOICE
                       } disabled:opacity-50`}
                     >
                       <Icon className="w-5 h-5" />
                       <span className="text-sm font-medium">{label}</span>
-                      <span className="text-xs text-stone-gray/70">{hint}</span>
+                      <span className="text-xs text-stone-gray">{hint}</span>
                     </button>
                   ))}
                 </div>
@@ -419,18 +437,19 @@ export default function AssetUploadModal({
             {/* Scope Selection — hidden when scope is pre-locked OR when type is AVATAR */}
             {!campaignOption && !defaultScope && !isAvatarType && (
               <div>
-                <label className="block text-sm font-medium text-brand-ink mb-2">
+                <span id={`${fieldId}-scope`} className="block text-sm font-medium text-brand-ink mb-2">
                   Scope
-                </label>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                </span>
+                <div role="group" aria-labelledby={`${fieldId}-scope`} className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   {/* Personal — always visible */}
                   <button
                     onClick={() => setAssetScope(AssetScope.USER)}
+                    aria-pressed={assetScope === AssetScope.USER}
                     disabled={uploading}
                     className={`p-4 rounded-lg border-2 transition-all flex flex-col items-center gap-1 ${
                       assetScope === AssetScope.USER
-                        ? 'border-moss-green bg-moss-green/10 text-brand-ink'
-                        : 'border-moss-green/20 text-stone-gray hover:border-moss-green/50'
+                        ? CHOICE_ON
+                        : CHOICE
                     } disabled:opacity-50`}
                   >
                     <User className="w-5 h-5" />
@@ -441,11 +460,12 @@ export default function AssetUploadModal({
                   {hasCampaignAccess && (
                     <button
                       onClick={() => setAssetScope(AssetScope.CAMPAIGN)}
+                      aria-pressed={assetScope === AssetScope.CAMPAIGN}
                       disabled={uploading}
                       className={`p-4 rounded-lg border-2 transition-all flex flex-col items-center gap-1 ${
                         assetScope === AssetScope.CAMPAIGN
-                          ? 'border-moss-green bg-moss-green/10 text-brand-ink'
-                          : 'border-moss-green/20 text-stone-gray hover:border-moss-green/50'
+                          ? CHOICE_ON
+                          : CHOICE
                       } disabled:opacity-50`}
                     >
                       <Users className="w-5 h-5" />
@@ -457,11 +477,12 @@ export default function AssetUploadModal({
                   {canUploadGlobal && (
                     <button
                       onClick={() => setAssetScope(AssetScope.GLOBAL)}
+                      aria-pressed={assetScope === AssetScope.GLOBAL}
                       disabled={uploading}
                       className={`p-4 rounded-lg border-2 transition-all flex flex-col items-center gap-1 ${
                         assetScope === AssetScope.GLOBAL
-                          ? 'border-moss-green bg-moss-green/10 text-brand-ink'
-                          : 'border-moss-green/20 text-stone-gray hover:border-moss-green/50'
+                          ? CHOICE_ON
+                          : CHOICE
                       } disabled:opacity-50`}
                     >
                       <Globe className="w-5 h-5" />
@@ -469,9 +490,14 @@ export default function AssetUploadModal({
                     </button>
                   )}
                 </div>
-                <p className="mt-2 text-xs text-stone-gray/70">
+                <p className="mt-2 text-xs text-stone-gray">
                   {scopeDescriptions[assetScope]}
                 </p>
+                {campaignsFailed && (
+                  <LoadFailed onRetry={loadCampaigns} className="mt-2">
+                    Your campaigns could not be loaded, so none is offered to upload to.
+                  </LoadFailed>
+                )}
               </div>
             )}
 
@@ -486,14 +512,15 @@ export default function AssetUploadModal({
             {/* Campaign Selection — shown only when scope is CAMPAIGN and campaign not pre-locked */}
             {!defaultCampaignId && !campaignOption && assetScope === AssetScope.CAMPAIGN && (
               <div>
-                <label className="block text-sm font-medium text-brand-ink mb-2">
+                <label htmlFor={`${fieldId}-campaign`} className="block text-sm font-medium text-brand-ink mb-2">
                   Select Campaign
                 </label>
                 <select
+                  id={`${fieldId}-campaign`}
                   value={selectedCampaignId}
                   onChange={(e) => setSelectedCampaignId(e.target.value)}
                   disabled={uploading}
-                  className="w-full px-4 py-2 bg-paper-white border border-moss-green/20 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-warm-amber text-stone-gray disabled:opacity-50"
+                  className="w-full px-4 py-2 bg-paper-white field-edge rounded-lg text-ink disabled:opacity-50"
                 >
                   <option value="">-- Select a campaign --</option>
                   {dropdownCampaigns.map((campaign) => (
@@ -503,7 +530,7 @@ export default function AssetUploadModal({
                   ))}
                 </select>
                 {dropdownCampaigns.length === 0 && (
-                  <p className="mt-2 text-sm text-stone-gray/70">
+                  <p className="mt-2 text-sm text-stone-gray">
                     {assetType === AssetType.TOKEN
                       ? 'You need to play in or run a campaign to upload tokens to it.'
                       : 'You need to be a GM of a campaign to upload campaign assets.'}
@@ -514,13 +541,15 @@ export default function AssetUploadModal({
 
             {/* File Upload Area */}
             <div>
-              <label className="block text-sm font-medium text-brand-ink mb-2">
+              <span id={`${fieldId}-file`} className="block text-sm font-medium text-brand-ink mb-2">
                 File
-                <span className="ml-2 font-normal text-xs text-stone-gray/70">
+                <span className="ml-2 font-normal text-xs text-stone-gray">
                   max {formatUploadLimit(getUploadLimit(serverConfig, assetType))}
                 </span>
-              </label>
+              </span>
               <div
+                role="group"
+                aria-labelledby={`${fieldId}-file`}
                 onDragOver={handleDragOver}
                 onDragLeave={handleDragLeave}
                 onDrop={handleDrop}
@@ -542,10 +571,21 @@ export default function AssetUploadModal({
                   accept={UPLOAD_EXTENSIONS[assetType].length > 0 ? UPLOAD_EXTENSIONS[assetType].join(',') : undefined}
                 />
 
+                {/* The keyboard's way to the picker: a press is a click, which the
+                    area above answers. Pointers go straight through it. */}
+                <button
+                  type="button"
+                  disabled={uploading}
+                  aria-describedby={selectedFile ? `${fieldId}-chosen` : undefined}
+                  className="pointer-events-none absolute inset-0 rounded-lg focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand-ink"
+                >
+                  <span className="sr-only">Choose a file</span>
+                </button>
+
                 {selectedFile ? (
                   <>
                     <FileImage className="w-12 h-12 mx-auto mb-3 text-brand-ink" />
-                    <p className="text-brand-ink font-medium">{selectedFile.name}</p>
+                    <p id={`${fieldId}-chosen`} className="text-brand-ink font-medium">{selectedFile.name}</p>
                     <p className="text-sm text-stone-gray mt-1">
                       {(selectedFile.size / (1024 * 1024)).toFixed(2)} MB
                     </p>
@@ -554,7 +594,7 @@ export default function AssetUploadModal({
                   <>
                     <Upload className="w-12 h-12 mx-auto mb-3 text-stone-gray/40" />
                     <p className="text-stone-gray font-medium mb-1">Drag and drop your file here</p>
-                    <p className="text-sm text-stone-gray/70">or click to browse</p>
+                    <p className="text-sm text-stone-gray">or click to browse</p>
                   </>
                 )}
               </div>
@@ -562,40 +602,43 @@ export default function AssetUploadModal({
 
             {/* Name */}
             <div>
-              <label className="block text-sm font-medium text-brand-ink mb-2">Name</label>
+              <label htmlFor={`${fieldId}-name`} className="block text-sm font-medium text-brand-ink mb-2">Name</label>
               <input
+                id={`${fieldId}-name`}
                 type="text"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 disabled={uploading}
                 maxLength={ASSET_LIMITS.maxNameLength}
                 placeholder="Enter asset name..."
-                className="w-full px-4 py-2 bg-paper-white border border-moss-green/20 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-moss-green text-stone-gray disabled:opacity-50"
+                className="w-full px-4 py-2 bg-paper-white field-edge rounded-lg text-ink disabled:opacity-50"
               />
             </div>
 
             {/* Description */}
             <div>
-              <label className="block text-sm font-medium text-brand-ink mb-2">
+              <label htmlFor={`${fieldId}-description`} className="block text-sm font-medium text-brand-ink mb-2">
                 Description (Optional)
               </label>
               <textarea
+                id={`${fieldId}-description`}
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
                 disabled={uploading}
                 maxLength={ASSET_LIMITS.maxDescriptionLength}
                 placeholder="Enter asset description..."
                 rows={3}
-                className="w-full px-4 py-2 bg-paper-white border border-moss-green/20 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-moss-green text-stone-gray resize-none disabled:opacity-50"
+                className="w-full px-4 py-2 bg-paper-white field-edge rounded-lg text-ink resize-none disabled:opacity-50"
               />
             </div>
 
             {/* Tags */}
             <div>
-              <label className="block text-sm font-medium text-brand-ink mb-2">
+              <label htmlFor={`${fieldId}-tags`} className="block text-sm font-medium text-brand-ink mb-2">
                 Tags (Optional)
               </label>
               <input
+                id={`${fieldId}-tags`}
                 type="text"
                 value={tagInput}
                 onChange={(e) => setTagInput(e.target.value)}
@@ -603,7 +646,7 @@ export default function AssetUploadModal({
                 disabled={uploading}
                 maxLength={ASSET_LIMITS.maxTagLength}
                 placeholder="Type a tag and press Enter..."
-                className="w-full px-4 py-2 bg-paper-white border border-moss-green/20 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-moss-green text-stone-gray disabled:opacity-50"
+                className="w-full px-4 py-2 bg-paper-white field-edge rounded-lg text-ink disabled:opacity-50"
               />
               {tagKept && (
                 <p className="text-xs text-warm-gray mt-1">
@@ -626,10 +669,11 @@ export default function AssetUploadModal({
                       {tag}
                       <button
                         onClick={() => handleRemoveTag(tag)}
+                        aria-label={`Remove tag ${tag}`}
                         disabled={uploading}
                         className="ml-1 hover:text-danger-ink transition-colors disabled:opacity-50"
                       >
-                        <X className="w-3 h-3" />
+                        <X className="w-3 h-3" aria-hidden="true" />
                       </button>
                     </span>
                   ))}
@@ -656,9 +700,9 @@ export default function AssetUploadModal({
 
             {/* Error Message */}
             {error && (
-              <div role="alert" className="p-4 bg-danger/10 border border-danger/20 rounded-lg text-danger-ink text-sm">
+              <ErrorLine className="p-4 bg-danger/10 border border-danger/20 rounded-lg text-danger-ink text-sm">
                 {error}
-              </div>
+              </ErrorLine>
             )}
           </div>
 
@@ -673,7 +717,8 @@ export default function AssetUploadModal({
             </Button>
             <Button
               onClick={handleUpload}
-              disabled={!selectedFile || !name.trim() || uploading}
+              busy={uploading}
+              disabled={!selectedFile || !name.trim()}
               className="flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {uploading ? (

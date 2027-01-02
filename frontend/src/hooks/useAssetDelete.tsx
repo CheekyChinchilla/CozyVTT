@@ -34,7 +34,7 @@ interface Pending {
   omitted: number;
 }
 
-export function useAssetDelete({ onDeleted, onError, failureMessage = 'Failed to delete the asset.' }: Options): {
+export function useAssetDelete({ onDeleted, onError, failureMessage = 'Failed to delete the asset. Try again.' }: Options): {
   /** Resolves once the first request is answered; a forced delete finishes in the dialog. */
   deleteAsset: (asset: AssetRef) => Promise<void>;
   /** Render this once, anywhere in the screen. */

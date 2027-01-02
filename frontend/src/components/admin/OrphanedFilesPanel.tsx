@@ -12,12 +12,11 @@ import { useState } from 'react';
 import { FileX, Loader2, Search } from 'lucide-react';
 import { api } from '@/services/api';
 import { apiErrorMessage } from '@/utils/errors';
-import { formatDateTime, formatFileSize } from '@/utils/format';
+import { counted as plural, formatDateTime, formatFileSize } from '@/utils/format';
 import Button from '@/components/ui/Button';
+import ErrorLine from '@/components/common/ErrorLine';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import type { OrphanedFilesDeletion, OrphanedFilesReport } from '@/types';
-
-const plural = (count: number, one: string, many: string) => `${count.toLocaleString()} ${count === 1 ? one : many}`;
 
 function deletionSummary(result: OrphanedFilesDeletion): string {
   const parts = [`Deleted ${plural(result.deleted.length, 'file', 'files')}.`];
@@ -26,9 +25,14 @@ function deletionSummary(result: OrphanedFilesDeletion): string {
       `${result.skipped.length.toLocaleString()} ${result.skipped.length === 1 ? 'was' : 'were'} kept because ${result.skipped.length === 1 ? 'it is' : 'they are'} no longer a leftover file.`
     );
   }
-  if (result.failed.length > 0) {
+  const left = result.leftForRestore.length;
+  const refused = result.failed.length - left;
+  if (refused > 0) {
+    parts.push(`${plural(refused, 'file', 'files')} could not be deleted; the server log says why.`);
+  }
+  if (left > 0) {
     parts.push(
-      `${plural(result.failed.length, 'file', 'files')} could not be deleted; the server log says why.`
+      `A restore started, so ${plural(left, 'file was left where it is', 'files were left where they are')}. Check again once the restore has finished.`
     );
   }
   return parts.join(' ');
@@ -49,7 +53,7 @@ export default function OrphanedFilesPanel() {
     try {
       setReport(await api.listOrphanedFiles());
     } catch (err: unknown) {
-      setError(apiErrorMessage(err) ?? 'Failed to check the uploads folder');
+      setError(apiErrorMessage(err) ?? 'Failed to check the uploads folder. Try again.');
     } finally {
       setChecking(false);
     }
@@ -72,7 +76,7 @@ export default function OrphanedFilesPanel() {
       });
       setResult(deletionSummary(outcome));
     } catch (err: unknown) {
-      setError(apiErrorMessage(err) ?? 'Failed to delete the files');
+      setError(apiErrorMessage(err) ?? 'Failed to delete the files. Try again.');
     } finally {
       setDeleting(false);
       setConfirming(false);
@@ -95,18 +99,19 @@ export default function OrphanedFilesPanel() {
             them; nothing is deleted until you confirm.
           </p>
         </div>
-        <Button onClick={check} disabled={checking || deleting} variant="secondary" className="flex items-center gap-2 text-sm py-1.5 px-3">
+        <Button onClick={check} busy={checking || deleting} variant="secondary" className="flex items-center gap-2 text-sm py-1.5 px-3">
           {checking ? <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" /> : <Search className="w-3.5 h-3.5" aria-hidden="true" />}
           Check for Leftover Files
         </Button>
       </div>
 
       {error && (
-        <p role="alert" className="text-sm text-danger-ink bg-danger/10 border border-danger/30 rounded-lg p-3 mt-3">{error}</p>
+        <ErrorLine className="text-sm text-danger-ink bg-danger/10 border border-danger/30 rounded-lg p-3 mt-3">{error}</ErrorLine>
       )}
-      {result && (
-        <p role="status" className="text-sm text-brand-ink bg-moss-green/10 border border-moss-green/30 rounded-lg p-3 mt-3">{result}</p>
-      )}
+      {/* It stays in the page, so that a screen reader reads what comes into it. */}
+      <div role="status" className="empty:no-room">
+        {result && <p className="text-sm text-brand-ink bg-moss-green/10 border border-moss-green/30 rounded-lg p-3 mt-3">{result}</p>}
+      </div>
 
       {report && (
         <div className="mt-3 space-y-3 text-sm">
@@ -141,7 +146,7 @@ export default function OrphanedFilesPanel() {
                 </div>
               )}
               {listed > 0 && (
-                <Button onClick={() => setConfirming(true)} disabled={deleting} variant="danger" className="text-sm py-1.5 px-3">
+                <Button onClick={() => setConfirming(true)} busy={deleting} variant="danger" className="text-sm py-1.5 px-3">
                   {`Delete ${plural(listed, 'File', 'Files')}`}
                 </Button>
               )}

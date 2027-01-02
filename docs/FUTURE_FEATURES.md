@@ -26,8 +26,6 @@ Bugs confirmed in a released version and not fixed yet. Most are marked in the c
 
 - **The Horror d100 Skills tab is long to edit on a phone.** Each skill takes two lines there (its name, then its base, value, notes and remove buttons), so a character with a few specialties scrolls through about eight screens, under a header and tab strip that fill the first. It needs a denser phone layout: one line a skill, or categories that fold (`horror-d100/components/SkillsList.tsx`).
 
-- **The focus ring is faint in the Shadow Realm theme.** The ring that shows which control has the keyboard's focus is drawn in the theme's brand colour, which against a character sheet's rows in that theme has a contrast of 2.3 to 2.6:1, under the 3:1 a focus mark needs. Every other theme measured 3.85:1 or better. The theme's brand colour needs lightening, checked on each of its surfaces (`themes.ts`).
-
 - **A player's export of a character whose game system could not be loaded holds no values.** Such a character's window says its data is kept and can be exported, but everyone except the GM is sent an empty sheet for it, so the file a player's **Export** writes has none of the character's values. The GM's export holds them, and the stored character is whole. The notice should send the player to the GM, or the player should not be offered **Export** (`constants/game-systems.ts`).
 
 ### Creatures
@@ -42,11 +40,9 @@ Bugs confirmed in a released version and not fixed yet. Most are marked in the c
 
 - **The roll pickers' Custom Roll boxes have no labels.** The expression box and the label box show only placeholders, so a screen reader names neither once something is typed. Each needs a label of its own (`CustomRollFooter.tsx`).
 
-- **A dropped 1 or 20 on a d20 keeps its fumble or critical colour.** With advantage or disadvantage, the die that was dropped is struck through and still drawn red for a 1 or green for a 20, in the dice log and in the secret roll window. A dropped die should take neither colour (`DiceResult.tsx`).
-
 - **A sheet's handle on a phone takes a press about 40 pixels tall.** Suspected. The handle is 20 pixels tall and its press area reaches 12 pixels above and below it, but the sheet clips the part above its own edge. It should take 44 (`compact/BottomSheet.tsx`).
 
-- **The message after a roll can cover a sheet's roll buttons.** On a computer, with the Dice tab not showing, the messages that follow rolls stack at the top right of the page, over a character sheet's window, and cover its right-hand roll buttons and its Roll mode until they go. A message should sit clear of an open window's controls (`common/ToastContainer.tsx`).
+- **On a phone, a long message can cover buttons, and a long roll name hides its total.** Over a character sheet or a side panel one message at a time stands at the foot of a phone's screen, in room for two lines. An error, or the notice that you were removed from a campaign, is shown whole, so a long one reaches over the lines above a sheet's foot bar or a side panel's last buttons until it goes. A roll's message is cut to two lines, so a name of more than about 41 characters leaves the total out of it; the dice log has the whole roll. The total should come first or never be cut (`[data-toasts]` in `index.css`, `useRollMessage.ts`). On any screen, the messages the map, the roster, the vibe settings, the invitation window and the session controls draw themselves still come up at the top right, over an open panel's **Close** (`components/Toast.tsx`).
 
 - **The dice log holds about one roll on a phone while More options is open.** With the Dice sheet at its default height and **More** open in the roller, the Character and Purpose boxes leave the log 46 to 78 pixels, less than a roll with a long description. Closing **More**, or dragging the sheet to its full height, brings the log back. The newest roll should stay whole above the controls (`DiceRoller.tsx`).
 
@@ -58,10 +54,9 @@ Bugs confirmed in a released version and not fixed yet. Most are marked in the c
 
 ### Maps
 
-- **Making a map smaller leaves tokens past the new edge.** Edit Map's **Width** and **Height** keep a token that stood beyond the new size where it was, stored outside the map, and a token dropped there at the moment the change lands is kept too. A screen pulls a token it is carrying back inside, but nothing moves the others. The tokens past the edge should be moved inside when the size is saved, and every screen told (`routes/maps.ts`, the map update route).
+- **A light placed exactly on the map's edge lights nothing.** Every ray from such a light meets the edge it stands on at once, so the ground beside it stays dark. Half a pixel further in, it lights as it should. A light on the edge should light the part of the map its radius covers (`utils/raycasting.ts`, the same file in both projects).
 - **Every wall, window and door on the map reaches every player, fog of war or not,** so a player who reads what their browser was sent can learn the layout of rooms their screen still covers. Their browser needs the walls to work out what their characters can see, so changing it is a design question: which walls a player is sent under fog, and what their line of sight does at the edge of what they were sent (`filterMapData` in `utils/spirit-layer.ts`). The GM guide's fog section already says the walls are sent. Since 1.5.4 a player cannot open or close a door wholly under fog.
 - **A polygon being clicked out in Mapmaker, or a curve not yet bent, is lost on a reload or on leaving the map.** Nothing asks first, and the draft does not keep them. They should count as paint not saved, as a selection you moved does (`paint/usePaintSurface.ts`).
-- **A screen can show the walls from before a door was opened, or a wall added, at the moment Mapmaker's Save adds room walls.** The Save sends the map's whole list of walls to every page once it is stored, so a door opened or closed, or a wall added from another device, in between can reach a page first and then be undone there by the older list until the page is reloaded. The stored walls are right. It needs the list sent while the walls are still held for the Save, or a version a page can compare to refuse an older list (`routes/maps.ts`, the walls batch route).
 
 ---
 
@@ -114,14 +109,13 @@ Bugs confirmed in a released version and not fixed yet. Most are marked in the c
 ### GM tools
 
 - **Let the GM read whispers, as a campaign setting.** A whisper is for its two people alone, and the GM sees one only when they are one of them. Some tables may want the GM copied on whispers between players, to keep the game's secrets in one place or to watch for harassment. A **GM can read whispers** setting in **Campaign Settings**, off by default, would make the GM one more reader, on the live message (`handlers/chat.ts`) and in the chat history (`GET /api/campaigns/:campaignId/messages`), and the **To** list would then say "Only you, Mara and the GM can see this". It needs a column on `Campaign` (a migration). Build it if tables ask.
-- **A light a token carries.** A torch, a lantern or a *Light* cantrip moves with whoever holds it, but every light today is placed on the map at a fixed point (`LightSource`, in map pixels), and a token has only its own darkvision (`sightRadius`). A token would carry a light of its own, with bright and dim radius, colour and on/off as a map light has, drawn at its centre and following it as it moves, kept with the token when it is saved as a template or creature. The server decides what players see by the lights (`filterTokensByLighting` in `backend/src/utils/spirit-layer.ts`, and the line-of-sight cache for lights), so a carried light has to count there too, and to move with the token when it is put down; while it is carried, the light stays where the token stands, as sight does.
+- **A light a token carries.** A torch, a lantern or a *Light* cantrip moves with whoever holds it, but every light today is placed on the map at a fixed point (`LightSource`, in map pixels), and a token has only its own darkvision (`sightRadius`). A token would carry a light of its own, with bright and dim radius, colour and on/off as a map light has, drawn at its centre and following it as it moves, kept with the token when it is saved as a template or creature. The server decides what players see by the lights (`playerSightInSteps` in `backend/src/utils/spirit-layer.ts`, and the line-of-sight cache for lights), so a carried light has to count there too, and to move with the token when it is put down; while it is carried, the light stays where the token stands, as sight does.
 
-- **Keep a creature's token picture from players until it is on the table.** A map's picture stays out of a player's Asset Library until the table is on a map using it (`mapPictureHidden` in `backend/src/services/permissions.ts`), but token pictures are listed to every member at once, so the picture of a creature uploaded into the campaign's library for a later scene shows there before the creature appears. Token pictures would need a rule of their own: listed for a player while a token on the current map, a character or a template in the campaign uses it, or while they uploaded it.
+- **Keep a creature's token picture in the campaign's library from players until it is on the table.** A picture from the GM's **Personal** library already opens for a player only once they are shown a token with it, or it is listed in their initiative order. A map's picture stays out of a player's Asset Library until the table is on a map using it (`mapPictureHidden` in `backend/src/services/permissions.ts`). Token pictures in the campaign's library are still listed to every member at once, so the picture of a creature uploaded there for a later scene shows before the creature appears. They would need a rule of their own: listed for a player while a token on the current map, a character or a template in the campaign uses it, or while they uploaded it.
 - **An initiative formula for a campaign with no game system.** In a campaign with no system, creatures and Flexible characters roll a plain d20 for initiative. A GM could set a formula in **Campaign Settings**, such as a d20 plus a creature's Dexterity modifier or a stat a Flexible sheet names, for the server to roll by. Needs: a column on `Campaign` (a migration), the setting and its broadcast, and the initiative rule reading it.
 - **Apply a roll to a token.** Damage and healing are typed on the roster or in **Edit Token**. A button on a damage roll in the dice log could take it off the selected tokens, or heal them by it.
 - **Roll initiative for every creature at once.** Each combatant's die is pressed one by one. One button could roll for every creature in the order without a value, as a secret roll where the token is hidden.
 - **A Previous Turn button.** **Next Turn** cannot be taken back, so a turn passed by mistake is put right by hand.
-- **Resize a token after it is placed.** **Edit Token** has no size, so an enlarged creature, or a wrong pick, is placed again.
 - **Show a handout on every screen.** Each player opens a document or picture from the list themselves. A GM's **Show to everyone** could open it on each screen at once.
 - **Invite by link or code.** An invitation finds an existing account by its display name. A link or a code the GM hands out would let a player join, and sign up, from it. Needs: a decision on who may sign up through one, and when it expires.
 - **A creature at 0 hit points leaves the turn order.** It stays in the order, drawn faded, and its turn comes round until the GM removes it. The tracker could mark it defeated and skip it, with **Remove** one click away.
@@ -129,7 +123,7 @@ Bugs confirmed in a released version and not fixed yet. Most are marked in the c
 - **Show that a hidden-HP creature is down.** Players are sent a creature's hit points only when its HP bar is on, so a creature at 0 HP with its bar off still looks standing to them and blocks its square. A separate "down" flag the server could send without the numbers would let the body fade and be stood on.
 - **GM soundboard (layered audio).** One track plays at a time today: a one-shot from the Atmosphere panel replaces the vibe's music until it ends or is stopped, and then the music returns. True layering, the vibe's bed plus one-shot effects over it, needs a second audio channel end to end: stored state, its own broadcast, a second player element with volume and fade, and the asset read rule widened to every asset in the playing set. That is the foundation of a GM soundboard and belongs with it.
 - **Reveal an obscured token to one player.** Obscure Identity is all-or-nothing today. A Perception roll that lets one player make the creature out, while the others still see a shape, needs a per-player reveal kept on the server, the way explored memory is kept per user.
-- **A per-token "vision on/off" switch.** A token with its vision turned off contributes nothing to what its player sees, useful when a player controls several tokens (a familiar, a mount, an unconscious character) and one of them should not see. A boolean on the token JSON, GM-only like `sightRadius`, applied where the viewer set is built (`filterTokensByLighting` on the server, the `viewerOwn` filter in `MapCanvas`) so the shared visibility rule stays untouched; it needs carrying through every place a token is created or copied, the import schemas, and the shared vision fixture. The projected-screen case it was first asked for (#67) is covered by previewing from a token instead.
+- **A per-token "vision on/off" switch.** A token with its vision turned off contributes nothing to what its player sees, useful when a player controls several tokens (a familiar, a mount, an unconscious character) and one of them should not see. A boolean on the token JSON, GM-only like `sightRadius`, applied where the viewer set is built (`viewersAmong` on the server, the `viewerOwn` filter in `MapCanvas`) so the shared visibility rule stays untouched; it needs carrying through every place a token is created or copied, the import schemas, and the shared vision fixture. The projected-screen case it was first asked for (#67) is covered by previewing from a token instead.
 - **Optionally reveal along a carried token's path.** Sight and explored memory follow a token only where it is put down, for every drag. A GM could choose instead that a player's explored areas fill in along the path as the GM drags their token, to walk a party through a map ahead of play. A per-map flag beside **Remember Explored Areas** could offer that, off by default. The drag frames already carry `dragging: true`, so the switch would be one decision in the store's `receiveTokenMove`: apply a frame as a move when the map allows it. It needs a column with a default (an additive migration), the map settings route and broadcast, the Edit Map checkbox and the GM guide. Not planned yet.
 - **Wall collision (`wallsBlockMovement`).** Previously implemented and removed due to bugs. If reattempted, start fresh without reviving the old code.
 - **Auto-detection of walls from map images.** LLM, contour, and trace approaches all failed previously. Treat any future attempt as new R&D, not a continuation.
@@ -138,11 +132,19 @@ Bugs confirmed in a released version and not fixed yet. Most are marked in the c
 - **A room's walls move with it under Select.** Select moves a picture's pixels only, so a room drawn and not yet saved leaves its walls where it was drawn (the GM guide says so). The walls waiting for Save that lie inside a lifted box could move and resize with it, and go back with it on Undo.
 - **Add room to a drawn map without stretching it.** Edit Map's **Width** and **Height** stretch a map's picture, a drawn one's too, and move its walls and lights with it. Growing a drawn map by squares, with the new ground blank and everything already on it left in place, needs the picture made larger in the browser and the fog of war kept for the squares that were there.
 - **A token template that keeps its facing.** A token placed from a template always faces the default way, because `TokenTemplate` has no rotation column. It needs one (a migration), the template editor and the placement.
-- **Hex and gridless maps.** ([#104](https://github.com/CheekyChinchilla/CozyVTT/issues/104)) Every map is a square grid, and a token always lands on its squares. Each person can hide the grid lines with **Toggle Grid**, which helps on a picture printed with hexes or with no grid, but tokens still snap. The smallest step, a switch on a map to place its tokens anywhere, needs a setting stored on the map (a migration) and more besides: the server checks a token's position as whole squares, and what a token covers, the fog of war, moving a token with the keyboard and measuring all count in squares. A hex grid needs its own coordinates, drawing, distances and spell areas.
+- **A key held to put one token down off the squares of a square map.** A map is one kind throughout, so a square map takes whole squares only. Letting one token stand between squares means picking, blocking, the fog of war, the ruler's start and an arrow key's step all answering for a token off its square, and the server no longer refusing such a position.
+- **A token smaller than a cell.** A token's size is a whole number of cells. A smaller one needs a place inside its cell, and its size also feeds what a player is sent, placing at the nearest free square, blocking, templates, creatures, the campaign archive and the four size pickers.
+- **Fog of war kept in pixels, free of the grid.** The fog is one cell per square of the map's scale, which paints squares under a hex map or a map with no grid. Fog held as a picture of its own could follow a brush, a hex or a wall, and needs its storage, the reveal by sight, the fog tools and the archive reworked.
+- **A unit of distance typed freely.** A map's unit is feet, metres, miles or kilometres. A unit of the table's own ("paces", "leagues") needs a checked text field that is drawn safely wherever a distance is shown.
+- **Finding the hexes printed on a picture.** CozyVTT finds printed squares by itself, and hexes have to be measured. The same search sees how far apart the columns and rows of hexes are, which would give their size and their direction. It needs trying on many real pictures first.
 
 ### Polish / tech debt
 
-- **Casts the compiler takes on trust.** No `any` is allowed and none exists, but 85 lines of application code turn one type into another with `as unknown as`, which the compiler accepts without checking. About 30 read a connected socket's user, role and campaign where the server decides who is sent what; about 25 read stored JSON as walls, lights and tokens; the others are one of a kind. Tests hold some 580 more, to build stand-ins. Needs: one checked helper for a socket's fields that refuses a socket without them, in place of each cast (a change to code that decides permissions, so reviewed as one); the stored JSON read through its Zod schema; each remaining cast replaced or given its reason; then a lint rule that fails a new one in application code.
+- **Casts the compiler takes on trust.** No `any` is allowed and none exists, but 38 lines of application code turn one type into another with `as unknown as`, which the compiler accepts without checking. 16 of them read a connected socket's user, role and campaign where the server decides who is sent what (10 in `websocket/utils.ts`, the others in the initiative, chat, dice and drawing handlers); the others are one of a kind, ten of them in the 5E and Fantasy d20 sheet editors. Tests and their fixtures hold some 630 more, to build stand-ins. Needs: one checked helper for a socket's fields that refuses a socket without them, in place of each cast (a change to code that decides permissions, so reviewed as one); each remaining cast replaced or given its reason; then a lint rule that fails a new one in application code.
+
+- **The rule against ending a move in another creature's space, checked by the server.** A player's page refuses such a move (`blockingTokensAt` in `map/tokenHitTest.ts`), going by the squares two tokens cover, on a hex map by the hexes covered, and the server stores it, so a script, or a player with a personal API key, can put a token on another's square. A check on the socket drop and the token update route would have to judge a player by the tokens that player is sent, since a refusal naming a hidden creature's square would give it away.
+
+- **Creating a map refuses an unusable old field, as an edit does.** `POST /api/campaigns/:campaignId/maps` stores the default in place of a `gridSize`, `feetPerSquare` or `diagonalRule` it cannot use, and says nothing: a map sent with a `gridSize` of 70.4 is made with 50. The update route refuses the same values, and creation refuses a bad `gridType`, `distanceUnit` or `distancePerCell`. Refusing the old three would stop a script that relies on the default, so it needs a line of its own in the release's API changes.
 
 - **Player fog as a cached raster.** A player's fog is drawn on the overlay
   layer (so walls, doors and glows sit under it), one filled rectangle per
@@ -182,12 +184,10 @@ Bugs confirmed in a released version and not fixed yet. Most are marked in the c
   change with it. **Defer** TypeScript 6.1 and 7
   until typescript-eslint supports them, and for 7 the backend's ts-jest too.
 
-- **Small database changes to make with the next migration.** Each of these is
-  a change to the database too small to be a release's only migration. The
-  next release that changes the database anyway, the move to a current
-  PostgreSQL major at the latest, should take them, each in a reviewed,
-  data-preserving migration. 1.7.0's and 1.8.0's migrations took others this
-  list held (see their changelogs) and left these:
+- **Small database changes to make together.** Each of these is a change to the
+  database too small to be a release's only migration. They go with a later
+  release that changes the database, each in a reviewed, data-preserving
+  migration:
   - `Map.baseLayerUrl`, which every create, update and import has set to the
     same address as `imageUrl` since 1.0. Its readers (who may see a picture,
     what uses an asset, the campaign export) move to `imageUrl` first.
@@ -206,7 +206,7 @@ Bugs confirmed in a released version and not fixed yet. Most are marked in the c
   for 10,000 files, 18 for 40,000, a minute for 80,000 and two minutes for
   100,000, the most a restore takes, against about 9 seconds for 40,000 with
   archiver, which wrote them before. Memory stays small: 275 MB at 100,000
-  files, inside the backend's 512 MB. On a slower host, such as a Raspberry
+  files, inside the backend's memory limit. On a slower host, such as a Raspberry
   Pi, a large instance's backup could pass the 600 seconds nginx gives the
   request, and **Create Backup** would then report a failure while the
   backend finished the backup later. Remembering where the first unfinished
@@ -256,11 +256,11 @@ Bugs confirmed in a released version and not fixed yet. Most are marked in the c
 
 - **A shared character-sheet header / action bar.** Each system editor (5E,
   Fantasy d20, Horror d100) draws its own header: the Save and Cancel
-  cluster, the palette button, the colour presets and the name and token
-  picture fields, with no shared component between them. The Flexible editor
-  repeats Save, Cancel and the token picture. (The colour presets are shared:
-  each system's view and editor read one `colorPresets.ts`, and the header
-  text colour comes from `utils/themeColor.ts`.) 1.2.2 fixed three separate
+  cluster, the palette button and the name field, with no shared component
+  between them. The Flexible editor and a package sheet's repeat Save and
+  Cancel. (The picture field is shared, `PortraitPicker.tsx`. So are the colour
+  presets: each system's view and editor read one `colorPresets.ts`, and the
+  header text colour comes from `utils/themeColor.ts`.) 1.2.2 fixed three separate
   duplicate-control bugs that all had the same shape, a page or modal drawing
   Save, Cancel or Edit that the sheet already draws, plus an overlap that had
   to be corrected in three files where one should have done. The rule that
@@ -370,10 +370,10 @@ Bugs confirmed in a released version and not fixed yet. Most are marked in the c
 
 - **Convert a very large account's package sheets in resumable steps.** An
   update, a restore or a removal of a package brings every sheet on it in one
-  transaction, inside the time the bundled proxy waits for an answer. Past
-  about 1,300 of the largest sheets on one server it runs out of time,
-  changes nothing, and names the ten accounts holding the most, for the
-  administrator to ask them to trim their sheets. Batches that each commit,
+  transaction, inside the time the bundled proxy waits for an answer. With
+  enough very long sheets on one server it runs out of its 40 seconds,
+  changes nothing, and names the accounts holding the most, up to ten, for
+  the administrator to ask them to trim their sheets. Batches that each commit,
   with the package marked as changing until the last, would have no ceiling.
   Needs: a state a half-done change can be read in, and every reader of a
   sheet waiting for it or reading either version.

@@ -79,12 +79,12 @@ const SpellRow: React.FC<{ spell: Spell }> = ({ spell }) => {
           {spell.name}
         </span>
         {spell.ritual && (
-          <span className="px-1.5 py-0.5 text-xs bg-spirit/15 text-spirit-ink rounded-sm">
+          <span className="px-1.5 py-0.5 text-xs bg-paper text-spirit-ink rounded-sm border border-spirit/30">
             R
           </span>
         )}
         {spell.concentration && (
-          <span className="px-1.5 py-0.5 text-xs bg-warning/15 text-warning-ink rounded-sm">
+          <span className="px-1.5 py-0.5 text-xs bg-paper text-warning-ink rounded-sm border border-warning/30">
             C
           </span>
         )}
@@ -225,11 +225,11 @@ export const SpellcastingBlock: React.FC<SpellcastingBlockProps> = ({
           <span>Prepared spell</span>
         </div>
         <div className="flex items-center space-x-2">
-          <span className="px-1.5 py-0.5 bg-spirit/15 text-spirit-ink rounded-sm">R</span>
+          <span className="px-1.5 py-0.5 bg-paper text-spirit-ink rounded-sm border border-spirit/30">R</span>
           <span>Ritual</span>
         </div>
         <div className="flex items-center space-x-2">
-          <span className="px-1.5 py-0.5 bg-warning/15 text-warning-ink rounded-sm">C</span>
+          <span className="px-1.5 py-0.5 bg-paper text-warning-ink rounded-sm border border-warning/30">C</span>
           <span>Concentration</span>
         </div>
       </div>

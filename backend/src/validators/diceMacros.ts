@@ -23,16 +23,7 @@
 
 import { z } from 'zod';
 import { parseDiceExpression, DiceParserError } from '../utils/dice-parser';
-import { MAX_MACRO_CHARACTER_NAME_LENGTH, MAX_MACRO_PURPOSE_LENGTH } from './diceLimits';
-
-/** Long enough to name a homebrew subsystem, short enough to sit on a button. */
-export const MAX_MACRO_NAME_LENGTH = 60;
-
-/**
- * Matches the parser's own ceiling, so the length error comes from one place
- * rather than two that could drift apart.
- */
-export const MAX_MACRO_EXPRESSION_LENGTH = 200;
+import { MAX_MACRO_CHARACTER_NAME_LENGTH, MAX_MACRO_EXPRESSION_LENGTH, MAX_MACRO_NAME_LENGTH, MAX_MACRO_PURPOSE_LENGTH } from './diceLimits';
 
 /**
  * Per user, per campaign.

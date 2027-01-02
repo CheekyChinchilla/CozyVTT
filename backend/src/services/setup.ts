@@ -1,4 +1,4 @@
-import { prisma } from '../config/database';
+import { changeThatWaits, theServerFor } from './changeThatWaits';
 import { prepareRegistration, createRegisteredUser, SetupAlreadyRunError } from './auth';
 import { completeSetupInTransaction } from './systemSettings';
 import type { SetupSystemConfig } from '../utils/setupConfig';
@@ -19,7 +19,7 @@ export { SetupAlreadyRunError };
  */
 export async function setUpInstance(admin: RegisterInput, settings: SetupSystemConfig) {
   const prepared = await prepareRegistration(admin);
-  return prisma.$transaction(async (tx) => {
+  return changeThatWaits(theServerFor('setup'), async (tx) => {
     const user = await createRegisteredUser(tx, prepared, true, { mustBeFirst: true });
     await completeSetupInTransaction(tx, settings);
     return user;

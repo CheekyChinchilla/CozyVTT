@@ -6,14 +6,16 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, act, within } from '@testing-library/react';
-import { CampaignRole, type RosterMember } from '@/types';
+import { render, screen, fireEvent, act, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { CampaignRole, type DiceRolledEvent, type RosterMember, type Token } from '@/types';
 import { useGameStore } from '@/stores/gameStore';
 import { characterMenuRows, openCharacterMenu } from '@/test/characterMenuRows';
+import { rolledEvent, showDiceLog } from '@/test/diceLog';
 
 const h = vi.hoisted(() => ({
   seat: { role: 'GM', userId: 'dm' },
-  currentMap: { id: 'map-1', width: 20, height: 20 } as { id: string; width: number; height: number } | null,
+  currentMap: { id: 'map-1', width: 20, height: 20 } as { id: string; width: number; height: number; gridType?: string } | null,
   api: {
     getCampaignCharacters: vi.fn(),
     getCharacter: vi.fn(),
@@ -22,9 +24,11 @@ const h = vi.hoisted(() => ({
   },
   emitCharacterTemporaryHp: vi.fn(),
   rollDice: vi.fn(),
+  showToast: vi.fn(),
+  heard: new Map<string, (roll: DiceRolledEvent) => void>(),
 }));
 
-vi.mock('@/contexts/ToastContext', () => ({ useToast: () => ({ showToast: () => undefined }) }));
+vi.mock('@/contexts/ToastContext', () => ({ useToast: () => ({ showToast: h.showToast }) }));
 vi.mock('@/contexts/CampaignContext', () => ({
   useCampaign: () => ({
     campaign: { id: 'c1', memberships: [{ userId: h.seat.userId, role: h.seat.role }] },
@@ -35,7 +39,7 @@ vi.mock('@/contexts/CampaignContext', () => ({
   }),
 }));
 vi.mock('@/contexts/WebSocketContext', () => ({
-  useWebSocket: () => ({ socket: { on: vi.fn(), off: vi.fn(), emitCharacterTemporaryHp: h.emitCharacterTemporaryHp, rollDice: h.rollDice } }),
+  useWebSocket: () => ({ socket: { on: (event: string, fn: (roll: DiceRolledEvent) => void) => { h.heard.set(event, fn); }, off: vi.fn(), emitCharacterTemporaryHp: h.emitCharacterTemporaryHp, rollDice: h.rollDice } }),
 }));
 vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ user: { id: h.seat.userId } }) }));
 vi.mock('@/services/api', () => ({ api: h.api, default: h.api }));
@@ -62,6 +66,7 @@ vi.mock('../CharacterRollPicker', () => ({
 
 import CampaignRoster from '../CampaignRoster';
 import { LayoutProvider } from '@/contexts/LayoutContext';
+import { forgetViewCentre, publishViewCentre } from '../map/viewCentre';
 
 const member = (userId: string, userName: string, role: CampaignRole): RosterMember => ({
   userId, userName, userAvatar: null, role, joinedAt: '2026-10-01T00:00:00.000Z',
@@ -140,6 +145,31 @@ describe("a roster character's menu", () => {
   });
 });
 
+// The row was a box that answered a click alone.
+describe('a roster character from the keyboard', () => {
+  it('opens the sheet once with Enter', async () => {
+    render(<CampaignRoster />);
+    (await screen.findByRole('button', { name: "Ash's hero" })).focus();
+    await userEvent.keyboard('{Enter}');
+    expect(await screen.findByRole('dialog', { name: 'Sheet of p1-char' })).toBeInTheDocument();
+    expect(h.api.getCharacter).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([['the menu key', { key: 'ContextMenu' }], ['Shift+F10', { key: 'F10', shiftKey: true }]])('opens the menu with %s, with the keyboard in it, and has it back on Escape', async (_what, key) => {
+    render(<CampaignRoster />);
+    const row = await screen.findByRole('button', { name: "Ash's hero" });
+    row.focus();
+    expect(fireEvent.keyDown(row, key)).toBe(false);
+    expect(characterMenuRows()).toEqual(EVERY_ITEM);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'View Character Sheet' })).toHaveFocus());
+    await userEvent.keyboard('{ArrowDown}');
+    expect(screen.getByRole('button', { name: 'Roll...' })).toHaveFocus();
+    await userEvent.keyboard('{Escape}');
+    expect(openCharacterMenu()).toBeNull();
+    expect(row).toHaveFocus();
+  });
+});
+
 describe("what a roster character's menu items do", () => {
   async function choose(label: string) {
     render(<CampaignRoster />);
@@ -169,6 +199,19 @@ describe("what a roster character's menu items do", () => {
     ]);
   });
 
+  it.each([
+    ['says its result while the Dice log is off the screen', false, [['Grit - target: 41: 17', 'info', 4000]]],
+    ['says nothing while the Dice log is on the screen', true, []],
+  ])('a roll from Roll... %s', async (_what, logShown, said) => {
+    h.showToast.mockClear();
+    h.rollDice.mockReset().mockResolvedValue({ ok: true, id: 'r1' });
+    if (logShown) showDiceLog();
+    expect(await choose('Roll...')).toBe(true);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Picked roll' })); });
+    act(() => { h.heard.get('dice.rolled')?.(rolledEvent('r1', 17)); });
+    expect(h.showToast.mock.calls).toEqual(said);
+  });
+
   it('Roll... tells the picker whether the reader is the GM', async () => {
     expect(await choose('Roll...')).toBe(true);
     expect(screen.getByTestId('character-rolls')).toHaveAttribute('data-reader-is-gm', 'true');
@@ -182,6 +225,19 @@ describe("what a roster character's menu items do", () => {
   it('Add to Map places the character near the middle of the map, on a free square, and closes the menu', async () => {
     expect(await choose('Add to Map')).toBe(true);
     expect(h.api.addToken).toHaveBeenCalledWith('c1', 'map-1', expect.objectContaining({ characterId: 'p1-char', position: { x: 10, y: 10 }, autoPlace: true }));
+  });
+
+  it('Add to Map sends the nearest free hex to the middle of the view on a map of hexes', async () => {
+    h.currentMap = { id: 'map-1', width: 20, height: 20, gridType: 'hex-rows' };
+    // The tenth row of hexes from the top, and the token on its tenth hex.
+    publishViewCentre('map-1', { x: 10, y: 11.7 });
+    useGameStore.getState().setTokens([{ id: 'heron', name: 'Heron', position: { x: 9.5, y: 11.129 }, size: { width: 1, height: 1 } } as Token], 'map-1');
+    expect(await choose('Add to Map')).toBe(true);
+    forgetViewCentre('map-1');
+    const [, , request] = h.api.addToken.mock.calls[0];
+    expect(request).toMatchObject({ characterId: 'p1-char', autoPlace: true });
+    // The point is a little over that hex's middle: of the two above it, as near, the one on the left.
+    expect(request.position).toEqual({ x: 9, y: 11.994 });
   });
 
   it('Remove from Campaign asks first and closes the menu', async () => {

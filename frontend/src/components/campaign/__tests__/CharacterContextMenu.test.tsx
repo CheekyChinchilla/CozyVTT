@@ -9,7 +9,7 @@
 
 import { it, expect, vi, afterEach } from 'vitest';
 import { useEffect } from 'react';
-import { act, render, screen } from '@testing-library/react';
+import { act, cleanup, createEvent, fireEvent, render, screen } from '@testing-library/react';
 import { FileText, Trash2 } from 'lucide-react';
 import CharacterContextMenu from '../CharacterContextMenu';
 import { anyMenuShown, menuOpened, whenMenuOpens } from '@/components/ui/openMenus';
@@ -32,8 +32,7 @@ it('makes every item tall enough for a finger on a touch screen', () => {
   }
 });
 
-// Only on a touch screen, whose items are 44 pixels: a scrolling menu would
-// cut the sides off a keyboard's focus ring, and a mouse's menu fits.
+// Only on a touch screen, whose items are 44 pixels: a mouse's menu fits.
 it('stays within the screen on a touch screen, scrolling inside, however tall it is', () => {
   render(
     <CharacterContextMenu
@@ -179,4 +178,74 @@ it('flips to the left of and above a point near the right and bottom edges', () 
 
   const menu = screen.getByRole('button', { name: 'View Character Sheet' }).parentElement!;
   expect([menu.style.left, menu.style.top]).toEqual(['780px', '540px']);
+});
+
+/** The menu as a list opens it from the name with the keyboard. */
+function openFromAName({ autoFocus = true } = {}) {
+  const [onClose, run] = [vi.fn(), vi.fn()];
+  const name = document.createElement('button');
+  document.body.append(name);
+  name.focus();
+  render(
+    <CharacterContextMenu
+      x={10}
+      y={10}
+      autoFocus={autoFocus}
+      onClose={onClose}
+      items={[
+        { kind: 'command', id: 'view', icon: FileText, label: 'View Character Sheet', run },
+        { kind: 'command', id: 'remove', icon: Trash2, label: 'Remove from Campaign', run: vi.fn(), tone: 'danger' },
+      ]}
+    />,
+  );
+  const press = (key: string, shiftKey = false) => {
+    const event = createEvent.keyDown(document.activeElement!, { key, shiftKey });
+    fireEvent(document.activeElement!, event);
+    return event.defaultPrevented;
+  };
+  return { onClose, run, name, press, item: (label: string) => screen.getByRole('button', { name: label }) };
+}
+
+// Drawn on the body, it is the last thing on the page: Tab past its end left
+// it open and went out of the page.
+it('closes when Tab leaves it, going on from the name it was opened from', () => {
+  const { onClose, name, press, item } = openFromAName();
+  expect(item('View Character Sheet')).toHaveFocus();
+  expect(press('Tab')).toBe(false);
+  expect(onClose).not.toHaveBeenCalled();
+
+  item('Remove from Campaign').focus();
+  // The browser goes on from the name to what is after it.
+  expect(press('Tab')).toBe(false);
+  expect(name).toHaveFocus();
+  expect(onClose).toHaveBeenCalledTimes(1);
+  name.remove();
+});
+
+it('closes on Shift+Tab from its first item, and on Escape, with the keyboard back on the name', () => {
+  for (const [key, shift] of [['Tab', true], ['Escape', false]] as const) {
+    const { onClose, name, press } = openFromAName();
+    expect(press(key, shift)).toBe(true);
+    expect(name).toHaveFocus();
+    expect(onClose).toHaveBeenCalledTimes(1);
+    name.remove();
+    cleanup();
+  }
+});
+
+it('is entered by Tab when the pointer opened it', () => {
+  const { name, press, item } = openFromAName({ autoFocus: false });
+  expect(name).toHaveFocus();
+  expect(press('Tab')).toBe(true);
+  expect(item('View Character Sheet')).toHaveFocus();
+  name.remove();
+});
+
+it('gives the keyboard back before an item runs, so a window it opens returns there', () => {
+  const { run, name, item } = openFromAName();
+  let focused: Element | null = null;
+  run.mockImplementation(() => { focused = document.activeElement; });
+  fireEvent.click(item('View Character Sheet'));
+  expect(focused).toBe(name);
+  name.remove();
 });

@@ -16,6 +16,7 @@
 
 import { useId, useState } from 'react';
 import { Loader2, Trash2 } from 'lucide-react';
+import KeptWhileSignedOut from '@/components/common/KeptWhileSignedOut';
 import { Button, Modal } from '@/components/ui';
 import type { RemovalCounts, RemovalPreview } from '@/types/adminGameSystems';
 import { BackupNotice } from './BackupNotice';
@@ -120,7 +121,8 @@ export function RemovalDialog({ name, id, preview, busy, onConfirm, onCancel, on
             type="button"
             variant="danger"
             onClick={onConfirm}
-            disabled={!matches || busy}
+            busy={busy}
+            disabled={!matches}
             aria-describedby={matches ? undefined : hintId}
             aria-busy={busy}
             className="flex items-center gap-2 disabled:opacity-40 disabled:cursor-not-allowed"
@@ -147,17 +149,19 @@ export function RemovalDialog({ name, id, preview, busy, onConfirm, onCancel, on
           Download a backup first: a removal cannot be undone, and a backup is the only way back.
         </BackupNotice>
         <p>Restoring a backup takes the whole server back to when the backup was made, so anything done on it since is lost too.</p>
+        <KeptWhileSignedOut typed={typed !== ''} then="then come back and press Remove." />
         <div>
           <label htmlFor={boxId} className="block font-semibold text-danger-ink mb-1.5">
             Type <span className="font-mono bg-danger/10 px-1 rounded-sm">{id}</span> to confirm:
           </label>
           <input
+            // No shared limit: it confirms a removal.
             id={boxId}
             type="text"
             value={typed}
             onChange={(event) => setTyped(event.target.value)}
             disabled={busy}
-            className="input-cozy w-full pointer-coarse:min-h-11 border-danger/30 focus:border-danger/60 focus:ring-danger/20"
+            className="input-cozy w-full pointer-coarse:min-h-11"
             autoComplete="off"
             spellCheck={false}
           />

@@ -24,8 +24,6 @@ import { createWsTestServer, waitForEvent, WsTestServer } from '../../__tests__/
 import { setState, getState, clearState } from '../initiativeState';
 import { sendInitiativeState } from '../handlers/initiative';
 
-jest.setTimeout(30000);
-
 const runId = randomUUID().slice(0, 8);
 const email = (name: string) => `sendorder-${name}-${runId}@test.cozyvtt.local`;
 const GOBLIN = randomUUID();
@@ -133,9 +131,9 @@ it('drops an older send that a send started by a token change overtakes', async 
   const gate = new Promise<void>((resolve) => { release = resolve; });
   let reading!: () => void;
   const hasRead = new Promise<void>((resolve) => { reading = resolve; });
-  const findMany = prisma.map.findMany.bind(prisma.map);
-  const held = jest.spyOn(prisma.map, 'findMany').mockImplementationOnce(((args: never) =>
-    findMany(args).then(async (rows) => { reading(); await gate; return rows; })) as never);
+  const findUnique = prisma.map.findUnique.bind(prisma.map);
+  const held = jest.spyOn(prisma.map, 'findUnique').mockImplementationOnce(((args: never) =>
+    findUnique(args).then(async (map) => { reading(); await gate; return map; })) as never);
   const first = sendInitiativeState(server.io, campaignId);
   await hasRead;
 

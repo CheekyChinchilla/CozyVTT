@@ -16,6 +16,8 @@ import logger from '../utils/logger';
 import type { Token } from '../websocket/shared';
 import { readJsonArray, readTokens } from '../utils/prisma-json';
 import { createTurnQueue } from '../utils/turnQueue';
+import type { MapMember } from '../websocket/mapAccess';
+import { changeInTurn } from './changeThatWaits';
 
 /**
  * Game State Interface
@@ -104,27 +106,21 @@ export function sessionStepsWaitingFor(campaignId: string): number {
  * Starts both found no session running and made two, and a Pause beside an
  * End marked the ended session PAUSED.
  *
- * A step waits its turn in this process first, holding no connection: one
- * waiting on the row lock inside its transaction held a pooled connection,
- * and a burst of steps on one campaign could take the whole pool. Everything
- * `work` reads goes through `tx`, for the same reason.
+ * A step is one of `sender`'s changes, by their id, and waits its turn in this
+ * process first (changeInTurn). Everything `work` reads goes through `tx`: it
+ * holds the step's one connection.
  *
  * `campaign` is null when the campaign does not exist.
  */
-export async function withSessionsHeld<T>(
-  campaignId: string,
+export function withSessionsHeld<T>(
+  { campaignId, userId }: MapMember,
   work: (tx: Prisma.TransactionClient, campaign: { status: CampaignStatus } | null) => Promise<T>,
 ): Promise<T> {
-  const release = await sessionTurns.turnFor(campaignId);
-  try {
-    return await prisma.$transaction(async (tx) => {
-      const [campaign] = await tx.$queryRaw<{ status: CampaignStatus }[]>`
-        SELECT status FROM "Campaign" WHERE id = ${campaignId} FOR UPDATE`;
-      return work(tx, campaign ?? null);
-    });
-  } finally {
-    release();
-  }
+  return changeInTurn(userId, sessionTurns, campaignId, async (tx) => {
+    const [campaign] = await tx.$queryRaw<{ status: CampaignStatus }[]>`
+      SELECT status FROM "Campaign" WHERE id = ${campaignId} FOR UPDATE`;
+    return work(tx, campaign ?? null);
+  });
 }
 
 /**
@@ -135,7 +131,7 @@ export async function withSessionsHeld<T>(
 export async function openSession(tx: Prisma.TransactionClient, campaignId: string) {
   return tx.session.findFirst({
     where: { campaignId, endedAt: null },
-    orderBy: { startedAt: 'desc' },
+    orderBy: [{ startedAt: 'desc' }, { id: 'desc' }],
   });
 }
 
@@ -149,6 +145,7 @@ export async function openSession(tx: Prisma.TransactionClient, campaignId: stri
 export async function getNextSessionNumber(campaignId: string, db: Prisma.TransactionClient = prisma): Promise<number> {
   const lastSession = await db.session.findFirst({
     where: { campaignId },
+    // Ends in no id: only the number is read.
     orderBy: { sessionNumber: 'desc' },
     select: { sessionNumber: true },
   });

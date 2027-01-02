@@ -100,7 +100,7 @@ describe('the lists with a lower limit of their own', () => {
 
   it('turns + Add Damage Roll off at the limit for that attack alone', () => {
     open(/Combat/, { attacks: [{ ...attack('Spear'), additionalDamage: damage(FIFTH_EDITION_ATTACK_DAMAGE_ROLLS_MAX) }, attack('Dagger')] });
-    const [spear, dagger] = screen.getAllByRole('button', { name: '+ Add Damage Roll' });
+    const [spear, dagger] = ['Spear', 'Dagger'].map((name) => screen.getByRole('button', { name: `Add Damage Roll: ${name}` }));
     expect(spear).toBeDisabled();
     expect(dagger).toBeEnabled();
     expect(screen.getByText(fullAt(FIFTH_EDITION_ATTACK_DAMAGE_ROLLS_MAX))).toBeInTheDocument();

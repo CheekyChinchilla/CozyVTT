@@ -237,6 +237,6 @@ describe('a Universal VTT export', () => {
     const res = await exportOf(map.id);
     expect(res.status).toBe(200);
     // 16,384 pixels across a map 10 squares wide.
-    expect(JSON.parse((res.body as Buffer).toString('utf8')).resolution.pixels_per_grid).toBe(1638);
+    expect(JSON.parse((res.body as Buffer).toString('utf8')).resolution.pixels_per_grid).toBe(1638.4);
   });
 });

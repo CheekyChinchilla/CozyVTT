@@ -8,7 +8,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { CampaignRole } from '@/types';
 import type { WallSegment, WallType } from '@/types/walls';
 import type { MenuItem } from '@/components/ui/menu';
-import { doorMenuItems } from '../doorMenuItems';
+import { doorMenuItems, doorMenuName } from '../doorMenuItems';
 
 const door = (type: WallType): WallSegment => ({ id: 'd1', x1: 0, y1: 0, x2: 50, y2: 0, type });
 
@@ -61,5 +61,13 @@ describe('what each item does', () => {
       const items = doorMenuItems(door(type), { role: CampaignRole.GM, actions: { setType: vi.fn() } });
       expect(items.filter((i) => i.kind === 'command' && i.keepsOpen)).toEqual([]);
     }
+  });
+});
+
+describe("the door menu's name", () => {
+  it('says the state, and which door it is when stepped to by the keyboard', () => {
+    expect(doorMenuName(door('door-closed'))).toBe('Closed door');
+    expect(doorMenuName(door('door-open'))).toBe('Open door');
+    expect(doorMenuName(door('door-locked'), { place: 2, of: 5 })).toBe('Locked door, 2 of 5');
   });
 });

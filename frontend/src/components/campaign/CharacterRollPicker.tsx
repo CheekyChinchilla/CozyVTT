@@ -29,7 +29,7 @@
  * keyboard's focus as it opens and gives it back as it closes.
  */
 
-import React, { useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useState } from 'react';
+import React, { useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Dices, X, ChevronDown } from 'lucide-react';
 import { api } from '@/services/api';
 import type { Character } from '@/types';
@@ -61,6 +61,7 @@ import { useRollNumbersOffered } from '@/components/character-sheets/package/rol
 import { RollNumberControl } from '@/components/character-sheets/package/RollNumberControl';
 import { packageCharacterRolls } from '@/components/character-sheets/package/rolls';
 import { ownKeys } from '@/components/character-sheets/package/sheetValues';
+import { useSmallMenu } from '@/hooks/useSmallMenu';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -243,6 +244,10 @@ export default function CharacterRollPicker({
   const [error, setError] = useState<string | null>(null);
   const [mode, setMode] = useState<RollMode>('normal');
   const [modeOpen, setModeOpen] = useState(false);
+  const modeMenuId = useId();
+  const modeMenuRef = useRef<HTMLDivElement>(null);
+  const modeButtonRef = useRef<HTMLButtonElement>(null);
+  useSmallMenu({ open: modeOpen, menuRef: modeMenuRef, openerRef: modeButtonRef, onClose: () => setModeOpen(false) });
   // The character as a change made here was saved.
   const [saved, setSaved] = useState<Character | null>(null);
   // The character as the table last told of it while the picker is open.
@@ -260,7 +265,7 @@ export default function CharacterRollPicker({
 
     api.getCharacter(characterId)
       .then(({ character: c }) => setFetched(c))
-      .catch(() => setError('Failed to load character data'))
+      .catch(() => setError('Failed to load character data. Reload the page to try again.'))
       .finally(() => setLoading(false));
   }, [initialCharacter, characterId]);
 
@@ -430,7 +435,11 @@ export default function CharacterRollPicker({
           <div className="text-xs text-warm-gray mb-1">Roll mode</div>
           <div className="relative">
             <button
+              ref={modeButtonRef}
               onClick={() => setModeOpen((o) => !o)}
+              aria-label={`Roll mode: ${modeLabels[mode]}`}
+              aria-expanded={modeOpen}
+              aria-controls={modeMenuId}
               className={`w-full flex items-center justify-between px-2 py-1.5 rounded-sm border border-moss-green/30 bg-paper/60 text-sm text-ink-secondary hover:bg-paper/80 transition-colors${compact ? ' min-h-11' : ''}`}
             >
               <span className={mode !== 'normal' ? 'text-warning-ink font-medium' : ''}>
@@ -439,11 +448,12 @@ export default function CharacterRollPicker({
               <ChevronDown className="w-3.5 h-3.5 text-warm-gray" />
             </button>
             {modeOpen && (
-              <div className="absolute left-0 right-0 mt-1 bg-paper border border-ink-muted/20 rounded-lg shadow-lg z-10">
+              <div ref={modeMenuRef} id={modeMenuId} className="focus-inside absolute left-0 right-0 mt-1 bg-paper border border-ink-muted/20 rounded-lg shadow-lg z-10">
                 {ROLL_MODES.map((m) => (
                   <button
                     key={m}
                     onClick={() => { setMode(m); setModeOpen(false); }}
+                    aria-pressed={mode === m}
                     className={`w-full text-left px-3 py-2 text-sm hover:bg-moss-green/10 transition-colors first:rounded-t-lg last:rounded-b-lg${compact ? ' min-h-11' : ''} ${
                       mode === m ? 'font-semibold text-brand-ink' : 'text-stone-gray'
                     }`}
@@ -468,7 +478,7 @@ export default function CharacterRollPicker({
       )}
 
       {/* Content */}
-      <div className={`flex-1 min-h-0 overflow-y-auto${compact ? ' overscroll-contain' : ''}`}>
+      <div className={`focus-inside flex-1 min-h-0 overflow-y-auto${compact ? ' overscroll-contain' : ''}`}>
         {loading && (
           <div className="flex items-center justify-center py-8 text-warm-gray text-sm">
             Loading rolls…
@@ -476,7 +486,7 @@ export default function CharacterRollPicker({
         )}
 
         {error && (
-          <div className="px-3 py-4 text-sm text-danger-ink text-center">{error}</div>
+          <div role="alert" className="px-3 py-4 text-sm text-danger-ink text-center">{error}</div>
         )}
 
         {/* Initiative — offered only while this token is in the initiative
@@ -544,8 +554,10 @@ export default function CharacterRollPicker({
           their name, and there is nothing to file it under until then. */}
       {!loading && !error && character && (
         <CustomRollFooter
+          key={character.id}
           compact={compact}
-          onRoll={(expression, purpose) => { onRoll(expression, purpose, publicName ?? character.name); onClose(); }}
+          onRoll={(expression, purpose) => onRoll(expression, purpose, publicName ?? character.name)}
+          onRolled={onClose}
         />
       )}
     </>

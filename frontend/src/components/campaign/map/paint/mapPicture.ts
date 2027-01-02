@@ -66,6 +66,18 @@ export async function pictureIsDrawn(url: string, campaignId: string | undefined
   return answer !== null && answer !== 'gone' && isDrawnPicture(answer, campaignId);
 }
 
+/** `pictureIsDrawn` for a form: null until it is known, and with no picture asked about. */
+export function usePictureIsDrawn(url: string | null, campaignId: string): boolean | null {
+  const [known, setKnown] = useState<{ url: string; drawn: boolean } | null>(null);
+  useEffect(() => {
+    if (!url) return undefined;
+    let current = true;
+    void pictureIsDrawn(url, campaignId).catch(() => false).then((drawn) => { if (current) setKnown({ url, drawn }); });
+    return () => { current = false; };
+  }, [url, campaignId]);
+  return url && known?.url === url ? known.drawn : null;
+}
+
 /** What the map's picture is, for the GM; 'unknown' for anyone else, who is never offered Paint. */
 export function useMapPictureKind(
   map: { imageUrl?: string | null } | null | undefined,

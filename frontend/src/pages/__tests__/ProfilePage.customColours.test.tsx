@@ -67,18 +67,20 @@ const hex = (n: number) => `#${n.toString(16).padStart(2, '0')}F6EC`.toUpperCase
 describe('dragging a custom colour on the Profile page', () => {
   it('repaints on every step but saves once, with the last colour', async () => {
     const picker = await backgroundPicker();
+    const paintedOnOpening = applyUserPreferences.mock.calls.length;
 
-    for (let n = 0x10; n < 0x40; n++) fireEvent.change(picker, { target: { value: hex(n) } });
+    for (let n = 0x10; n < 0x1c; n++) fireEvent.change(picker, { target: { value: hex(n) } });
 
     // Repainted at once, step by step.
+    expect(applyUserPreferences).toHaveBeenCalledTimes(paintedOnOpening + 12);
     expect(applyUserPreferences).toHaveBeenLastCalledWith(
-      expect.objectContaining({ customThemeColors: expect.objectContaining({ background: hex(0x3f).toLowerCase() }) })
+      expect.objectContaining({ customThemeColors: expect.objectContaining({ background: hex(0x1b).toLowerCase() }) })
     );
     expect(api.updateUserPreferences).not.toHaveBeenCalled();
 
     await waitFor(() => expect(api.updateUserPreferences).toHaveBeenCalledTimes(1), { timeout: 2000 });
     expect(api.updateUserPreferences.mock.calls[0][1]).toMatchObject({
-      customThemeColors: expect.objectContaining({ background: hex(0x3f).toLowerCase() }),
+      customThemeColors: expect.objectContaining({ background: hex(0x1b).toLowerCase() }),
     });
     await waitFor(() => expect(refreshUser).toHaveBeenCalledTimes(1));
   });

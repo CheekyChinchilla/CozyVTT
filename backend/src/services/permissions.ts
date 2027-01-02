@@ -1,10 +1,14 @@
 import { CampaignRole, PlatformRole, AssetType, AssetScope } from '@prisma/client';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../config/database';
-import { readTokens } from '../utils/prisma-json';
-import { getSpiritVisibility, getSpiritVisibilityAcrossCampaigns } from '../utils/spirit-layer';
+import { mapsWithTokensNaming } from '../utils/tokensInBrief';
+import { getSpiritVisibility, getSpiritVisibilityAcrossCampaigns, listedInOrder, planesOn, TOKEN_SIGHT_SELECT, tokensAndLightsSentTo, type MapSeen } from '../utils/spirit-layer';
+import type { InSteps } from '../utils/inSteps';
+import { inRoom } from '../utils/longWork';
+import { wasCarriedPicture } from '../utils/carriedPictures';
+import { oneReadAtATime } from '../utils/oneReadAtATime';
+import { getState as getCombatState } from '../websocket/initiativeState';
 import { extractAssetId, isExactAssetAddress, isSameOriginPath } from '../utils/asset-urls';
-import { escapeLikePattern } from '../utils/likePattern';
 import { sessionLetsPlayersAct } from '../utils/drawingRules';
 import { picturesInSharedDocuments } from './sharedDocumentPictures';
 
@@ -19,6 +23,11 @@ import { picturesInSharedDocuments } from './sharedDocumentPictures';
  */
 function isAdmin(platformRole: PlatformRole): boolean {
   return platformRole === 'ADMIN';
+}
+
+/** Whether one judged as an administrator still is one. An API key's request is judged as an ordinary user's, whoever owns it, so nobody becomes one here. */
+export async function isAdminNow(db: Prisma.TransactionClient, userId: string, asAdmin: boolean): Promise<boolean> {
+  return asAdmin && (await db.user.findUnique({ where: { id: userId }, select: { platformRole: true } }))?.platformRole === 'ADMIN';
 }
 
 /**
@@ -72,8 +81,8 @@ export function canMoveTokensNow(role: string | undefined, campaignStatus: strin
   return sessionLetsPlayersAct(campaignStatus);
 }
 
-/** What both channels answer a player who moves during a pause. */
-export const PAUSED_MOVE_REFUSAL = 'Players cannot move tokens while the session is paused or ended';
+/** What both channels answer a player who moves during a pause, and a spectator who moves at all. */
+export { MOVE_PAUSED_REFUSAL as PAUSED_MOVE_REFUSAL, MOVE_SPECTATOR_REFUSAL } from '../utils/drawingRules';
 
 // Who may draw on a map, erase a drawing and be sent one: a file kept
 // identical in the browser (utils/drawingRules.ts), so the draw tool offers
@@ -93,15 +102,17 @@ export { WHISPER_SELF_REFUSAL, WHISPER_RECIPIENT_REFUSAL } from '../validators/c
  * right to chat, which every member has. Returns the recipient's id and
  * display name, for the message sent to both, or null when they may not be
  * whispered to. The chat handler refuses a whisper to oneself before asking,
- * with its own answer; this refuses it too.
+ * with its own answer; this refuses it too. It asks twice, the second time
+ * in the transaction that stores the whisper (`db`).
  */
 export async function whisperRecipient(
   campaignId: string,
   senderId: string,
-  recipientId: string
+  recipientId: string,
+  db: Prisma.TransactionClient = prisma
 ): Promise<{ id: string; displayName: string } | null> {
   if (recipientId === senderId) return null;
-  const membership = await prisma.campaignMembership.findUnique({
+  const membership = await db.campaignMembership.findUnique({
     where: { userId_campaignId: { userId: recipientId, campaignId } },
     select: { user: { select: { id: true, displayName: true } } },
   });
@@ -222,7 +233,7 @@ export function canToggleDoor(campaignRole: string | undefined): boolean {
  * `campaignId` is what decides which campaign lists an asset and a caller's own
  * value cannot be trusted for that. Only a CAMPAIGN-scoped asset has one.
  */
-type ScopeDecision =
+export type ScopeDecision =
   | { allowed: true; campaignId: string | null }
   | { allowed: false; status: 400 | 403; message: string };
 
@@ -242,21 +253,23 @@ type ScopeDecision =
  *   uploads their own character's token art.
  *
  * Returns the refusal's status and message so a caller can answer exactly as
- * the upload route always has.
+ * the upload route always has. `db` is the transaction that has just placed
+ * one, for asking again once it has waited.
  */
 export async function canPlaceAssetAtScope(
   userId: string,
   type: AssetType,
   scope: AssetScope,
   campaignId: string | undefined,
-  callerIsAdmin = false
+  callerIsAdmin = false,
+  db: Prisma.TransactionClient = prisma,
 ): Promise<ScopeDecision> {
   if (scope === 'USER') {
     return { allowed: true, campaignId: null };
   }
 
   if (scope === 'GLOBAL') {
-    const user = await prisma.user.findUnique({
+    const user = await db.user.findUnique({
       where: { id: userId },
       select: { globalAssetManager: true },
     });
@@ -274,7 +287,7 @@ export async function canPlaceAssetAtScope(
   if (!campaignId) {
     return { allowed: false, status: 400, message: 'Campaign ID is required for CAMPAIGN scope' };
   }
-  const membership = await prisma.campaignMembership.findUnique({
+  const membership = await db.campaignMembership.findUnique({
     where: { userId_campaignId: { userId, campaignId } },
   });
   if (!membership) {
@@ -560,6 +573,51 @@ async function mapPictureHiddenInCampaign(
 }
 
 /**
+ * The addresses of the token pictures a member who does not run the campaign
+ * is sent of the map its table is on: with the tokens (tokensAndLightsSentTo), and
+ * with the initiative order, which lists a combatant out of their sight on a
+ * lit map (listedInOrder). Of an obscured token they are sent none.
+ */
+function* picturesOfTokensSent(map: MapSeen & { campaignId: string }, userId: string): InSteps<string[]> {
+  const role = map.campaign.memberships.find((m) => m.userId === userId)?.role;
+  if (!role) return [];
+  const seesSpirits = planesOn(map.tokens, map.campaign)(userId);
+  const fighting = new Set(getCombatState(map.campaignId).combatants.map((c) => c.tokenId));
+  const listed = fighting.size === 0 ? [] : listedInOrder(map, map.tokens, role, seesSpirits, userId).filter((t) => fighting.has(t.id));
+  const { tokens } = yield* tokensAndLightsSentTo(map, role, seesSpirits, userId);
+  return [...listed, ...tokens].map((t) => t.imageUrl);
+}
+
+const readTables = oneReadAtATime<ReadonlyMap<string, ReadonlySet<string>>>();
+
+/**
+ * The pictures of the tokens a member is sent of the maps their tables are
+ * on, each with the campaigns it is shown in. A map is read whole for it,
+ * tokens, fog and walls, and a page asks for every token's picture as it opens
+ * one, so what a member asks for at once is answered by one read, and their
+ * maps are read one after another: whoever sits at many tables would have all
+ * of them kept until the last is worked out.
+ */
+function tokenPicturesSentTo(mapIds: readonly string[], userId: string): Promise<ReadonlyMap<string, ReadonlySet<string>>> {
+  return readTables(JSON.stringify([userId, ...mapIds]), async () => {
+    const sent = new Map<string, Set<string>>();
+    for (const mapId of mapIds) {
+      const of = await prisma.map.findUnique({ where: { id: mapId }, select: { campaignId: true } });
+      if (!of) continue;
+      const addresses = await inRoom(of.campaignId, async (workOut) => {
+        const map = await prisma.map.findUnique({ where: { id: mapId }, select: { ...TOKEN_SIGHT_SELECT, campaignId: true } });
+        return map?.campaign.currentMapId === mapId ? workOut(picturesOfTokensSent(map, userId)) : [];
+      });
+      for (const address of addresses) {
+        const assetId = extractAssetId(address);
+        if (assetId) sent.set(assetId, (sent.get(assetId) ?? new Set()).add(of.campaignId));
+      }
+    }
+    return sent;
+  });
+}
+
+/**
  * Check whether something in a campaign this user belongs to uses an asset.
  *
  * Access to an image follows its **use**, not only its upload. A GM may pick a
@@ -574,6 +632,13 @@ async function mapPictureHiddenInCampaign(
  * Deliberately not solved by re-scoping the asset to the campaign on use:
  * `Asset.scope` carries a single campaignId, and one map is commonly shared by
  * several campaigns at once, so promoting it would break the others.
+ *
+ * A picture of a token counts for anyone but the campaign's GM only while
+ * they are sent a token that has it (picturesOfTokensSent), and the pictures
+ * of the Creature Library and the token templates for the GM alone, as both
+ * libraries do. A player who knew an address could otherwise ask for it until
+ * it was answered, and learn that a creature they are not shown stands on the
+ * map.
  *
  * This grants READ only. Who may edit or delete an asset is decided elsewhere
  * and is unchanged — being able to see the battlemap must not mean being able
@@ -660,11 +725,11 @@ async function assetUsedInUserCampaign(
       select: { tokenImageUrl: true },
     }),
     prisma.creatureTemplate.findMany({
-      where: { campaignId: { in: campaignIds }, imageUrl: { contains: assetId } },
+      where: { campaignId: { in: gmCampaignIds }, imageUrl: { contains: assetId } },
       select: { imageUrl: true },
     }),
     prisma.tokenTemplate.findMany({
-      where: { campaignId: { in: campaignIds }, imageUrl: { contains: assetId } },
+      where: { campaignId: { in: gmCampaignIds }, imageUrl: { contains: assetId } },
       select: { imageUrl: true },
     }),
   ]);
@@ -689,18 +754,18 @@ async function assetUsedInUserCampaign(
   if (ambience) return true;
 
   // Tokens live as JSON on the map, so they cannot be matched by column, and
-  // this runs only once everything cheaper has missed. The database narrows
-  // to the readable maps whose tokens mention the id at all, as the column
-  // searches above do; only those maps' tokens are read, and each token's art
-  // address is checked as above. Loading every readable map's tokens made
-  // each request for an asset the campaign does not use read all of them.
-  const mentioning = await prisma.$queryRaw<Array<{ tokens: unknown }>>`
-    SELECT tokens FROM "Map"
-    WHERE ("campaignId" = ANY(${gmCampaignIds}::text[]) OR id = ANY(${currentMapIds}::text[]))
-      AND tokens::text LIKE ${`%${escapeLikePattern(assetId)}%`}`;
-  return mentioning.some((map) =>
-    readTokens(map.tokens as Prisma.JsonValue).some((token) => names(token?.imageUrl))
-  );
+  // this runs only once everything cheaper has missed. In the campaigns they
+  // run, the database narrows to the maps whose tokens mention the id at all,
+  // as the column searches above do; of those only the pictures are read, a
+  // few maps at a time, and each token's art address is checked as above.
+  if (!(await mapsWithTokensNaming([assetId], prisma, gmCampaignIds).next()).done) return true;
+  if (wasCarriedPicture(userId, memberCampaignIds, assetId)) return true;
+  // In the others the map each table is on is read whatever its tokens show,
+  // so that how long a refusal takes does not tell that one the reader is not
+  // sent has the picture.
+  const shownIn = currentMapIds.length > 0 ? (await tokenPicturesSentTo(currentMapIds, userId)).get(assetId) : undefined;
+  // Each of the maps may have waited long to be read, and they may have left its table since.
+  return shownIn !== undefined && (await prisma.campaignMembership.count({ where: { userId, campaignId: { in: [...shownIn] } } })) > 0;
 }
 
 /** The asset fields the read decision depends on. */
@@ -951,12 +1016,10 @@ async function addressUsedInCampaign(address: string, campaignId: string): Promi
     prisma.character.count({ where: { campaignId, tokenImageUrl: address } }),
   ]);
   if (templates + creatures + characters > 0) return true;
-  const maps = await prisma.map.findMany({
-    where: { campaignId },
-    select: { imageUrl: true, baseLayerUrl: true, spiritLayerUrl: true, tokens: true },
-  });
-  return maps.some((m) =>
-    m.imageUrl === address || m.baseLayerUrl === address || m.spiritLayerUrl === address
-    || readTokens(m.tokens).some((t) => t.imageUrl === address)
-  );
+  return (await prisma.map.count({
+    where: {
+      campaignId,
+      OR: [{ imageUrl: address }, { baseLayerUrl: address }, { spiritLayerUrl: address }, { tokens: { array_contains: [{ imageUrl: address }] } }],
+    },
+  })) > 0;
 }

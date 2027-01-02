@@ -199,6 +199,16 @@ describe('POST /api/users/:id/send-reset-link', () => {
     expect(sentResetEmail).not.toHaveBeenCalled();
   });
 
+  it('says that the link was not sent, and that the ones before it are void', async () => {
+    smtpOn.mockReturnValue(true);
+    sentResetEmail.mockRejectedValueOnce(new Error('connect ECONNREFUSED 10.0.0.9:587'));
+    const { status, body } = await admin.post(`/api/users/${otherId}/send-reset-link`);
+    expect([status, body]).toEqual([502, {
+      error: 'Email Delivery Failed',
+      message: 'The email with the link could not be sent. Check your SMTP settings, then send it again: a link sent before does not work any more.',
+    }]);
+  });
+
   it('tells the admin when there is no such user', async () => {
     smtpOn.mockReturnValue(true);
     expect((await admin.post('/api/users/00000000-0000-4000-8000-000000000000/send-reset-link')).status).toBe(404);

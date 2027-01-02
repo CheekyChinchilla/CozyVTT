@@ -101,7 +101,8 @@ it('keeps one administrator when one deletes the other while being demoted by th
   ]);
 
   expect(await admins()).toBe(1);
-  expect([deletion.status, demotion.status].sort()).toEqual([200, 409]);
+  // Whoever comes second is no administrator by then, and is answered as anyone else.
+  expect([deletion.status, demotion.status].sort()).toEqual([200, 403]);
 });
 
 it('keeps one administrator when both delete their own accounts at once', async () => {

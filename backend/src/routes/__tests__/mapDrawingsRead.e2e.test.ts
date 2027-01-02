@@ -15,6 +15,7 @@ import { randomUUID } from 'crypto';
 import request from 'supertest';
 import { createTestApp } from '../../__tests__/helpers/test-app';
 import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampaigns, TEST_PASSWORD } from '../../__tests__/helpers/db';
+import { toJson } from '../../utils/prisma-json';
 
 const app = createTestApp();
 const users: string[] = [];
@@ -97,6 +98,21 @@ it.each(['player', 'spectator'] as const)('gives a %s the drawings for everyone 
   const res = await read(who, mine, shownMap);
   expect(res.status).toBe(200);
   expect(res.body.drawings.map((d: { id: string }) => d.id)).toEqual(order.filter((id) => id !== secretId));
+});
+
+// A point left out changes the shape a player is shown.
+it('sends a point held as text or null as the numbers it is read as, and leaves out one that gives none', async () => {
+  const held = await prisma.mapDrawing.create({
+    data: {
+      mapId: shownMap, authorId: gmId, kind: 'pen', color: '#3d8bd9', width: 3, sortKey: 20,
+      points: toJson([['10', 20], [null, 30], ['12.5', '40'], ['a', 5], [{}, 5], [1, 2, 3], null, [50, 60]]),
+    },
+  });
+  for (const who of ['gm', 'player'] as const) {
+    const res = await read(who, mine, shownMap);
+    expect(res.body.drawings.find((d: { id: string }) => d.id === held.id).points).toEqual([[10, 20], [0, 30], [12.5, 40], [50, 60]]);
+  }
+  await prisma.mapDrawing.delete({ where: { id: held.id } });
 });
 
 it('answers a player about a prepared map as about a map that is not there', async () => {

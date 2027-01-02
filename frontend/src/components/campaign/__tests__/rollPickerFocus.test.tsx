@@ -13,6 +13,7 @@ import { describe, it, expect } from 'vitest';
 import { render, screen, fireEvent, within } from '@testing-library/react';
 import CharacterRollPicker from '../CharacterRollPicker';
 import NpcRollPicker from '../NpcRollPicker';
+import userEvent from '@testing-library/user-event';
 import { waitForDialogFocus } from '@/test/dialogFocus';
 import type { Character, NpcStatBlock, Token } from '@/types';
 import type { FantasyD20CharacterData } from '@/types/game-systems';
@@ -116,6 +117,18 @@ describe.each(cases)('the %s roll picker', (which, title, roll) => {
     fireEvent.click(within(dialog).getByRole('button', { name: roll }));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(document.activeElement).toBe(opener);
+  });
+
+  // It went to the dialog's own box, with no ring, and Tab began again at Close.
+  it.each(['{Enter}', ' '])('has the focus on the Roll mode button after a mode is chosen with %j', async (key) => {
+    const { dialog } = await openPicker(which);
+    const mode = within(dialog).getByRole('button', { name: 'Roll mode: Normal' });
+    mode.focus();
+    await userEvent.keyboard(key);
+    await userEvent.keyboard(`{ArrowDown}{ArrowDown}${key}`);
+    expect(mode).toHaveAccessibleName(/^Roll mode: (Advantage|Fortune)$/);
+    expect(mode).toHaveAttribute('aria-expanded', 'false');
+    expect(mode).toHaveFocus();
   });
 
   it('gives the focus back when its Close is pressed', async () => {

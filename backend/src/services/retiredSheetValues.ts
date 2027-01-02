@@ -8,14 +8,16 @@
  * is read under its own lock, the newest saved version of it, and written
  * only where its sheet changes, which marks it changed for a page that
  * loaded it before. A preview runs it reading only, to count. The sheets
- * are read a batch at a time, by id, since each can be as large as a
- * request.
+ * are read by id, as many together as their sizes allow (sheetsOnSystem in
+ * utils/rowsAtOnce.ts), since each can be as large as a request, with a
+ * record of as much.
  */
 
 import type { Prisma } from '@prisma/client';
 import { retireForDefinition } from '../game-systems/retiredValues';
 import type { SystemPackage } from '../utils/rules/packageDefinition';
 import { toJson } from '../utils/prisma-json';
+import { sheetsOnSystem } from '../utils/rowsAtOnce';
 import type { Pace } from './walkPace';
 
 type Db = Prisma.TransactionClient;
@@ -55,9 +57,6 @@ export const NO_VALUES_MOVED = (): RetiredValueCounts => ({
   characters: { moved: 0, back: 0 }, characterTemplates: { moved: 0, back: 0 }, overLimit: 0, overLimitSheets: [],
 });
 
-/** How many sheets are read at once: each may be a sheet of up to 1 MB with a record of as much. */
-const BATCH = 20;
-
 /** A sheet what is stored would not let be brought to the new version: a fault of the server's, which undoes the change. */
 export class SheetNotRetired extends Error {
   constructor(readonly table: 'Character' | 'CharacterTemplate', readonly rowId: string) {
@@ -73,16 +72,11 @@ interface Row {
   owner: string | null;
 }
 
-/** The next batch of a table's sheets on the system after `after`, by id; under each row's lock when `locked`. */
-async function nextRows(db: Db, table: 'Character' | 'CharacterTemplate', system: string, after: string, locked: boolean): Promise<Row[]> {
-  if (table === 'Character') {
-    return locked
-      ? db.$queryRaw<Row[]>`SELECT "id", "data", "name", "userId" AS "owner" FROM "Character" WHERE "gameSystem" = ${system} AND "id" > ${after} ORDER BY "id" LIMIT ${BATCH} FOR UPDATE`
-      : db.$queryRaw<Row[]>`SELECT "id", "data", "name", "userId" AS "owner" FROM "Character" WHERE "gameSystem" = ${system} AND "id" > ${after} ORDER BY "id" LIMIT ${BATCH}`;
-  }
-  return locked
-    ? db.$queryRaw<Row[]>`SELECT "id", "data", "name", NULL::text AS "owner" FROM "CharacterTemplate" WHERE "gameSystem" = ${system} AND "id" > ${after} ORDER BY "id" LIMIT ${BATCH} FOR UPDATE`
-    : db.$queryRaw<Row[]>`SELECT "id", "data", "name", NULL::text AS "owner" FROM "CharacterTemplate" WHERE "gameSystem" = ${system} AND "id" > ${after} ORDER BY "id" LIMIT ${BATCH}`;
+/** The sheets of `ids` still on the system. */
+function rowsOf(db: Db, table: 'Character' | 'CharacterTemplate', system: string, ids: string[]): Promise<Row[]> {
+  return table === 'Character'
+    ? db.$queryRaw<Row[]>`SELECT "id", "data", "name", "userId" AS "owner" FROM "Character" WHERE "id" = ANY(${ids}::text[]) AND "gameSystem" = ${system}`
+    : db.$queryRaw<Row[]>`SELECT "id", "data", "name", NULL::text AS "owner" FROM "CharacterTemplate" WHERE "id" = ANY(${ids}::text[]) AND "gameSystem" = ${system}`;
 }
 
 /** The change from one version to the next, as each sheet is brought to it. */
@@ -110,32 +104,27 @@ async function oneTable(
   db: Db, table: 'Character' | 'CharacterTemplate', system: string, change: SheetChange, write: boolean, pace: Pace,
 ): Promise<SheetValueMoves & { overLimit: number; found: FoundOverLimit[] }> {
   const counts = { moved: 0, back: 0, overLimit: 0, found: [] as FoundOverLimit[] };
-  let after = '';
-  for (;;) {
-    const rows = await nextRows(db, table, system, after, write);
-    for (const row of rows) {
-      await pace.row();
-      const result = retireForDefinition({
-        sheet: row.data, before: change.before, openBefore: change.openBefore, after: change.after, version: change.beforeVersion, retiredAt: change.retiredAt,
-        kind: table === 'Character' ? 'character' : 'characterTemplate',
-      });
-      if (result.kind === 'failed') throw new SheetNotRetired(table, row.id);
-      if (result.kind === 'overLimit') {
-        counts.overLimit += 1;
-        if (counts.found.length < OVER_LIMIT_LISTED) {
-          counts.found.push({ kind: table === 'Character' ? 'character' : 'characterTemplate', id: row.id, name: row.name, owner: row.owner });
-        }
+  for await (const row of sheetsOnSystem(db, table, system, write, (ids) => rowsOf(db, table, system, ids))) {
+    await pace.row();
+    const result = retireForDefinition({
+      sheet: row.data, before: change.before, openBefore: change.openBefore, after: change.after, version: change.beforeVersion, retiredAt: change.retiredAt,
+      kind: table === 'Character' ? 'character' : 'characterTemplate',
+    });
+    if (result.kind === 'failed') throw new SheetNotRetired(table, row.id);
+    if (result.kind === 'overLimit') {
+      counts.overLimit += 1;
+      if (counts.found.length < OVER_LIMIT_LISTED) {
+        counts.found.push({ kind: table === 'Character' ? 'character' : 'characterTemplate', id: row.id, name: row.name, owner: row.owner });
       }
-      if (result.kind !== 'changed') continue;
-      if (result.moved) counts.moved += 1;
-      if (result.back) counts.back += 1;
-      if (!write) continue;
-      if (table === 'Character') await db.character.update({ where: { id: row.id }, data: { data: toJson(result.sheet) } });
-      else await db.characterTemplate.update({ where: { id: row.id }, data: { data: toJson(result.sheet) } });
     }
-    if (rows.length < BATCH) return counts;
-    after = rows[rows.length - 1].id;
+    if (result.kind !== 'changed') continue;
+    if (result.moved) counts.moved += 1;
+    if (result.back) counts.back += 1;
+    if (!write) continue;
+    if (table === 'Character') await db.character.update({ where: { id: row.id }, data: { data: toJson(result.sheet) }, select: { id: true } });
+    else await db.characterTemplate.update({ where: { id: row.id }, data: { data: toJson(result.sheet) }, select: { id: true } });
   }
+  return counts;
 }
 
 /**

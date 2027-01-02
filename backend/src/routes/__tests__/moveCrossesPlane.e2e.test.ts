@@ -18,8 +18,6 @@ import { prisma, createTestUser, createTestCampaign, cleanupCampaigns, cleanupUs
 import { createWsTestServer, WsTestServer } from '../../__tests__/helpers/websocket-test-server';
 import { setState, clearState } from '../../websocket/initiativeState';
 
-jest.setTimeout(30000);
-
 const app = createTestApp();
 let server: WsTestServer;
 let gmId: string;
@@ -49,7 +47,7 @@ beforeAll(async () => {
       { userId: playerId, campaignId, role: 'PLAYER', characterIds: [] },
     ],
   });
-  const base = { campaignId, imageUrl: '/api/assets/maps/x', baseLayerUrl: '/api/assets/maps/x', width: 10, height: 10, gridSize: 50, annotations: [] };
+  const base = { campaignId, imageUrl: '/api/assets/maps/x', baseLayerUrl: '/api/assets/maps/x', width: 10, height: 10, gridSize: 50, fogEnabled: false, annotations: [] };
   shownId = (await prisma.map.create({
     data: { ...base, name: 'Shown', tokens: [token(SHADE, { controlledBy: playerId, type: 'player' }), token(WRAITH, { position: { x: 3, y: 3 } })] },
   })).id;

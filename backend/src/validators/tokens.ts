@@ -15,9 +15,10 @@
 import { z } from 'zod';
 import { NpcStatBlockSchema } from './statBlock';
 import { TOKEN_LIMITS } from './tokenLimits';
+import { firstIssueMessage } from './issueMessages';
+import { fieldSentence } from '../utils/rules/fieldInWords';
 import { MAX_TEMPORARY_HIT_POINTS } from '../utils/rules/hitPoints';
 
-/** How many squares a token occupies. */
 /**
  * The kinds, dispositions and display modes a token may have. The token
  * routes check against these and the campaign importer falls back to a
@@ -41,9 +42,15 @@ export const TOKEN_IMAGE_NOT_A_TOKEN_PICTURE_MESSAGE = 'The token image must be 
  */
 export const TOKEN_NO_TEMPORARY_HIT_POINTS = "This creature's game system keeps no temporary hit points.";
 
+/** What a token is refused with when the person it is given to is not one of the campaign's players. */
+export const TOKEN_CONTROLLER_NOT_A_PLAYER = 'The person this token is given to is not a player in this campaign';
+
+const TokenSideSchema = z.number().int().min(TOKEN_LIMITS.minSideCells).max(TOKEN_LIMITS.maxSideCells);
+
+/** How many squares a token covers, across and up. */
 export const TokenSizeSchema = z.object({
-  width: z.number().int().min(1).max(10),
-  height: z.number().int().min(1).max(10),
+  width: TokenSideSchema,
+  height: TokenSideSchema,
 });
 
 /**
@@ -84,26 +91,29 @@ export const TokenMetadataSchema = z.record(z.string(), z.unknown()).refine(
   { message: 'Token metadata is too large (8KB maximum)' }
 );
 
+/** What a position that is no finite number, or a fraction on a map of squares, answers after its side is named. */
+export const POSITION_NOT_A_NUMBER = 'must be a number';
+export const POSITION_NOT_WHOLE = 'must be a whole number of squares';
+
 /**
- * Where a token stands, in whole grid squares: the client only ever sends
- * whole ones, and other clients draw a fraction half a square from where it
- * counts. Rebuilt from x and y, so nothing that arrives beside them is
- * stored: a player may move their own token, and the stored position goes to
- * every member on each map fetch. Whether the square is on the map is the
- * route's check, since only it has the map; it also keeps the footprint on
- * the map with clampTokenPosition.
+ * Where a token is asked to stand, in cells from the map's bottom-left
+ * corner: two finite numbers. Rebuilt from x and y, so nothing that arrives
+ * beside them is stored: a player may move their own token, and the stored
+ * position goes to every member on each map fetch. Whether the map takes it
+ * is positionOnMap's question (utils/mapTokens.ts), asked under the map's
+ * lock, since whole squares, the edges and the footprint are the map's.
  */
 export const TokenPositionSchema = z.object({
-  x: z.number().int('must be a whole number of squares'),
-  y: z.number().int('must be a whole number of squares'),
+  x: z.number(POSITION_NOT_A_NUMBER),
+  y: z.number(POSITION_NOT_A_NUMBER),
 });
 
 /** Which way a token faces, in degrees. */
 export const TokenRotationSchema = z.number().min(0).max(360);
 
 // The same caps the token templates apply to the same fields.
-const TokenNameSchema = z.string().max(200);
-const TokenNotesSchema = z.string().max(5000);
+const TokenNameSchema = z.string().max(TOKEN_LIMITS.maxNameLength);
+const TokenNotesSchema = z.string().max(TOKEN_LIMITS.maxNotesLength);
 const TokenImageUrlSchema = z.string().max(500);
 const IdSchema = z.uuid();
 
@@ -157,14 +167,10 @@ export function validateTokenShapes(
     if (raw === undefined) return { parsed: undefined };
     if (raw === null) {
       if (nullable) return { parsed: null };
-      return { failed: `Token ${field} must not be null` };
+      return { failed: fieldSentence(`token.${field}`, 'must not be null') };
     }
     const result = schema.safeParse(raw);
-    if (!result.success) {
-      const issue = result.error.issues[0];
-      const path = issue?.path.length ? ` (${issue.path.join('.')})` : '';
-      return { failed: `Invalid token ${field}${path}: ${issue?.message ?? 'invalid'}` };
-    }
+    if (!result.success) return { failed: firstIssueMessage(result.error, 'Invalid token', `token.${field}`) };
     return { parsed: result.data };
   };
 
@@ -239,9 +245,10 @@ export function validateTokenShapes(
 
 /**
  * Moving tokens to another map of the campaign, all in one step. Token ids
- * are whatever the map stores (older maps hold ids that are not UUIDs).
+ * are whatever the map stores (older maps hold ids that are not UUIDs). One
+ * sent more than once is one token, moved and told of once.
  */
 export const MoveTokensSchema = z.object({
-  tokenIds: z.array(z.string().min(1).max(100)).min(1).max(500),
+  tokenIds: z.array(z.string().min(1).max(100)).min(1).max(500).transform((ids) => [...new Set(ids)]),
   targetMapId: z.uuid(),
 });

@@ -17,6 +17,7 @@ interface Props extends Omit<InputHTMLAttributes<HTMLInputElement>, 'type' | 'on
   onValue: (value: string) => void;
 }
 
+// Not kept here: the form it is a part of keeps it.
 export default function CurrentPasswordInput({ value, onValue, ...input }: Props) {
   const { user } = useAuth();
   const byProvider = user?.hasPassword === false;

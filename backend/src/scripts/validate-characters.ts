@@ -153,6 +153,7 @@ export async function validateCharacters(
 
   const characters = await prisma.character.findMany({
     where,
+    orderBy: { id: 'asc' },
     select: {
       id: true,
       name: true,

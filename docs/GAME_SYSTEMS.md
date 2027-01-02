@@ -84,7 +84,7 @@ A sheet is shown to the whole table, so the schemas hold it to sizes a page can 
 | Horror d100 Firearm and own skills lists: 503 and 504 entries. A sheet converted from the shape before 1.7.0 can hold up to 500 firearms of the player's own beside the three firearms the sheet before 1.7.0 listed, and up to 500 skills of the player's own beside the four the conversion moves to own skills, and must still save | `HORROR_D100_FIREARM_LIST_MAX`, `HORROR_D100_OWN_SKILL_LIST_MAX` | `horrorD100Sheet.schema.ts` |
 | Horror d100 conversion record (`converted`): no limit but the body's. A conversion of a sheet from the shape before 1.7.0 writes it, and a request may carry one only when it creates a character (a character file exported from 1.7.0); every save keeps the stored one, and a template takes none from a request, while one an older version stored keeps the record of its own conversion (`backend/src/legacy/sheetConversion.ts`), so the length and count walks leave it out | none | `horrorD100Sheet.schema.ts` |
 
-A sheet stored before a limit existed still loads, with every entry; its next save is refused, with the path of each field over a limit in `validationErrors`, until the list is shortened. The two sheet editors, the Character Editor page and the editor that opens over a sheet at the table or on the Characters page, turn that into one message through `refusedSaveMessage` in `frontend/src/utils/sheetSaveRefusal.ts`: "Not saved." and the first five fields with their reasons, then a count of the rest. Each path is put into words (`stats.strength.modifier` reads "Strength modifier", `hitDice.0.remaining` "Hit dice 1 remaining"), and a number's bound from the schema as "Can be at most 10" or "Must be at least 1".
+A sheet stored before a limit existed still loads, with every entry; its next save is refused, with the path of each field over a limit in `validationErrors` (the first 100 when there are more), until the list is shortened. The two sheet editors, the Character Editor page and the editor that opens over a sheet at the table or on the Characters page, turn that into one message through `refusedSaveMessage` in `frontend/src/utils/sheetSaveRefusal.ts`: "Not saved." and the first five fields with their reasons, then a count of the rest ("at least" so many when the server listed 100). Each path is put into words by `utils/rules/fieldInWords.ts` (`stats.strength.modifier` reads "Strength modifier", `hitDice.0.remaining` "Hit dice 1 remaining") and the reason read on from it: "Strength modifier can be at most 10". The server words its own answers by the same file.
 
 ### A field only the GM sees: GM's Notes
 
@@ -312,10 +312,8 @@ which is how the server asks.
 Two consequences worth understanding before changing this code:
 
 - **The return type admits a non-roll** (`{ kind: 'fixed', value }`) precisely
-  because Horror d100 has no initiative die. An earlier version returned only
-  a dice expression, which forced someone to invent a `1d10 + DEX/5` roll for Horror d100
-  that appears nowhere in the rulebook. If a system does not roll, say so in the
-  type rather than fabricating dice.
+  because Horror d100 has no initiative die. If a system does not roll, say so
+  in the type and make up no dice for it.
 - **The server resolves it, not the client** — see
   `backend/src/websocket/handlers/initiative.ts`. It is the only side holding the
   character sheet, and a `fixed` result cannot be expressed as a dice expression
@@ -719,10 +717,10 @@ The router imports one file per system, `…/{system}/{System}CharacterSheet.tsx
 export interface CharacterSheetProps {
   character: Character;                 // includes character.data (the JSON blob) and character.gameSystem
   mode: 'view' | 'edit';
-  onSave?: (data: CharacterData, showToast?: boolean, tokenImageUrl?: string) => Promise<void>;
-  onCancel?: () => void;
-  onDirtyChange?: (dirty: boolean) => void;   // fired on first edit and after each save
-  onEditStart?: () => void;                   // call each time the editor opens
+  onSave?: (data: CharacterData, showToast?: boolean, tokenImageUrl?: string, systemChecksum?: string) => Promise<void>;
+  onDirtyChange?: (dirty: boolean) => void;   // fired whenever the sheet gains or loses unsaved changes
+  onEditStart?: () => void;                   // called each time the editor opens
+  onEditEnd?: () => void;                     // called each time it closes
   allowTokenPicture?: boolean;                // false for a template's sheet: offer no picture upload
 }
 ```
@@ -734,7 +732,7 @@ export interface CharacterSheetProps {
 ```
 frontend/src/components/character-sheets/my-system/
   MySystemCharacterSheet.tsx    ← the file the router imports; switches on mode
-  MySystemCharacterView.tsx     ← read-only display; props: { character, onEdit, onRoll, rollMode }
+  MySystemCharacterView.tsx     ← read-only display; props: { character, onEdit, editRef, onRoll, rollMode }
   MySystemCharacterEditor.tsx   ← the form; props: { character, onSave, onCancel, onDirtyChange, onDone, allowTokenPicture }
   components/                   ← reusable sub-sections (stat block, skills, etc.)
 ```
@@ -743,45 +741,32 @@ The `…CharacterSheet.tsx` mode switcher looks like this (taken from 5E's):
 
 ```tsx
 // MySystemCharacterSheet.tsx
-import React, { useEffect, useEffectEvent, useState } from 'react';
-import { CharacterSheetProps } from '../types';
-import type { CharacterData } from '../../../types';
+import React from 'react';
+import type { CharacterSheetProps } from '../types';
+import { useSheetMode } from '../useSheetMode';
 import { MySystemCharacterView } from './MySystemCharacterView';
 import { MySystemCharacterEditor } from './MySystemCharacterEditor';
 
 export const MySystemCharacterSheet: React.FC<CharacterSheetProps> = (props) => {
-  const { mode, character, onSave, onDirtyChange, onEditStart, allowTokenPicture } = props;
-  const [currentMode, setCurrentMode] = useState<'view' | 'edit'>(mode);
+  const { character, allowTokenPicture } = props;
+  const { editing, edit, editRef, editor, question } = useSheetMode(props);
 
-  // The host takes the character passed now as the version the edit starts from.
-  const editStarted = useEffectEvent(() => onEditStart?.());
-  useEffect(() => {
-    if (currentMode === 'edit') editStarted();
-  }, [currentMode]);
-
-  const handleSave = async (data: CharacterData, showToast?: boolean, tokenImageUrl?: string) => {
-    if (onSave) await onSave(data, showToast, tokenImageUrl);
-  };
-
-  if (currentMode === 'edit') {
-    return (
-      <MySystemCharacterEditor
-        character={character}
-        onSave={handleSave}
-        onCancel={() => { onDirtyChange?.(false); setCurrentMode('view'); }}
-        onDirtyChange={onDirtyChange}
-        onDone={() => setCurrentMode('view')}
-        allowTokenPicture={allowTokenPicture}
-      />
-    );
-  }
-  return <MySystemCharacterView character={character} onEdit={() => setCurrentMode('edit')} />;
+  return (
+    <>
+      {editing
+        ? <MySystemCharacterEditor character={character} {...editor} allowTokenPicture={allowTokenPicture} />
+        : <MySystemCharacterView character={character} onEdit={edit} editRef={editRef} />}
+      {question}
+    </>
+  );
 };
 
 export default MySystemCharacterSheet;
 ```
 
-Import `CharacterData` from the app's types, as here. Without the import the name is the browser's own `CharacterData` interface, and the build fails where it meets `onSave`.
+`useSheetMode` gives the editor its `onSave`, `onCancel`, `onDone` and `onDirtyChange`, asks before **Cancel** drops unsaved changes, tells the host as the editor opens and closes, and puts the keyboard on the view's **Edit** button (`editRef`) once it has closed.
+
+In the editor, import `CharacterData` from the app's types. Without the import the name is the browser's own `CharacterData` interface, and the build fails where it meets `onSave`.
 
 **Rolling from the view.** The sheet window passes the view an `onRoll` (a `SheetRollHandler`, from `components/character-sheets/useSheetRolls.tsx`) when the person looking may roll, and a `rollMode` when the system has one ([Rolls and roll modes](#rolls-and-roll-modes)). With them, `useSheetRolls(onRoll, character.gameSystem, rollMode)` gives `rollTest` for d20 tests, `roll` for anything rolled as written, `rootProps` to spread on the sheet's root and a `menu` to render. Spread `rollTarget(expression, purpose, gameSystem)` on each element that rolls a d20 test, which gives it the right-click and press-and-hold roll menu, and `sheetRoll` on anything else that rolls (a damage roll, a percentile skill), so the roll's feedback pulses what was pressed. Horror d100's view, which has no roll menu, calls `onRoll` directly and marks each roll with `sheetRoll`. Every element that rolls is also a control for the keyboard: a `<button type="button">` where its content allows one, and otherwise `rollControl(name)` with `ROLL_FOCUS_RING` in its classes, which puts it in the tab order, names it for what it rolls ("Roll Stealth Check, +5") and clicks it on **Enter** or **Space**, so a key rolls through the same click handler as a pointer. Where one roll sits inside another, such as an attack card whose damage rolls apart, the card keeps its click and `rollControl` goes on the attack's part and on the damage, side by side, so no control that rolls is inside another; the key's click reaches the card from its attack part. The root's `onKeyDown` opens a test's roll menu for **Shift+F10** or the menu key.
 
@@ -844,10 +829,10 @@ one shared function rather than one per component.
 
 **Styling.** Use the shared UI primitives and theme tokens so the sheet follows every theme:
 
-- Inputs: the shared `input-cozy` class, or the `<Input>` / `<Field>` components in `frontend/src/components/ui/`, which carry it. The sheets written so far draw their own boxes from theme tokens instead (`border border-ink/20 rounded-sm focus:ring-2 focus:ring-brand`); either is fine. Size a box's text for the desktop and leave the touch screen to `index.css`: where the pointer is coarse it draws every text box, dropdown and text area at 16 px or more, and a larger one at its own size, so Safari on an iPhone or an iPad does not zoom the page when one is tapped. `text-xs` and `text-sm` are covered; a size in pixels below 16 (`text-[11px]`) must be one the rule there names, and `touchFormControls.test.ts` fails until it is. Write a text size in px or rem: the test also fails on one it cannot read (in em, a percentage, `clamp()` or a variable) and on a font size in a style object, which no stylesheet rule can raise, unless that expression keeps 16 px on a touch screen itself (`Math.max(coarsePointer ? 16 : …, …)`).
+- Inputs: the shared `input-cozy` class, or the `<Input>` / `<Field>` components in `frontend/src/components/ui/`, which carry it. The sheets written so far size and fill their own boxes and take the edge, the focus and the refused look from `field-edge` (`field-edge rounded-sm`), or from `field-line` where a value is written on a line; either is fine. Size a box's text for the desktop and leave the touch screen to `index.css`: where the pointer is coarse it draws every text box, dropdown and text area at 16 px or more, and a larger one at its own size, so Safari on an iPhone or an iPad does not zoom the page when one is tapped. `text-xs` and `text-sm` are covered; a size in pixels below 16 (`text-[11px]`) must be one the rule there names, and `touchFormControls.test.ts` fails until it is. Write a text size in px or rem: the test also fails on one it cannot read (in em, a percentage, `clamp()` or a variable) and on a font size in a style object, which no stylesheet rule can raise, unless that expression keeps 16 px on a touch screen itself (`Math.max(coarsePointer ? 16 : …, …)`).
 - Numbers: `<NumberField>`, so a box can be cleared and retyped. Lists typed as text ("Common, Elven", or one per line): `<ListField>`, which keeps the text as typed while the box is in use. Splitting and joining the text on every keystroke throws away the comma, space or new line typed after a word.
 - Buttons: the `<Button>` component (`frontend/src/components/ui/Button.tsx`).
-- Tabs: `<SheetTabs>` (`frontend/src/components/character-sheets/SheetTabs.tsx`), given an `id` from `useId()`, the tabs, the open one and the header colour for its underline; spread `sheetTabPanel(id, activeTab)` on the sheet's body, which is the tabs' panel. It is a `tablist` the arrows, Home and End move through (`utils/tabKeys.ts`, shared with the session rail and the Admin Panel). It wraps onto more rows where the tabs do not fit, so every tab stays in reach on a phone and on a tablet held upright; do not write a tab bar of your own, which `sheetTabs.test.tsx` refuses.
+- Tabs: `<SheetTabs>` (`frontend/src/components/character-sheets/SheetTabs.tsx`), given an `id` from `useId()`, the tabs, the open one and the header colour for the line over its underline; spread `sheetTabPanel(id, activeTab)` on the sheet's body, which is the tabs' panel. It is a `tablist` the arrows, Home and End move through (`utils/tabKeys.ts`, shared with the session rail and the Admin Panel). It wraps onto more rows where the tabs do not fit, so every tab stays in reach on a phone and on a tablet held upright; do not write a tab bar of your own, which `sheetTabs.test.tsx` refuses.
 - Text/surfaces: theme tokens — `text-ink`, `text-ink-secondary`, `text-ink-muted`, the card `bg-paper`, inset panels a wash of ink (`bg-ink/5`, `bg-ink/10`: darker on a light paper, lighter on a dark one; the `surface` tokens invert on dark themes, so keep them off the card), borders `border-ink/10` and `border-ink/20`, focus rings `ring-brand`. **Do not** hardcode `gray-`/`slate-`/`stone-`/`sepia-` colors or a fixed hex — those break the non-default themes. This holds for every sheet, Horror d100's included, and `themeTokens.test.ts` checks it.
 - Colour that means something takes its token: `danger` (hit points, damage, errors, remove), `spirit` (sanity, magic), `info`, `success`, `warning`. Text on the page uses the `-ink` variant (`text-danger-ink`), never the fill token. A panel or chip with text in it is a tint, `bg-danger/10 text-danger-ink`, with `border border-danger/30` where it needs an edge: white text fails on most of the state fills in some theme. A solid token fill is for things with no text on them, such as a bar; the one solid fill that carries text is the accent with its own label colour, `bg-accent text-accent-text`. A checkbox takes its colour from `accent-danger` and the like, not from a text colour.
 - A system's own colour (5E's red, Fantasy d20's blue) is not a meaning: its buttons are `<Button>`, a selected toggle `bg-accent text-accent-text`.
@@ -871,9 +856,9 @@ one shared function rather than one per component.
 
 The editor calls `onSave(data, showToast?, tokenImageUrl?)`, and the host saves: the Character Editor page, the editor window opened over a sheet at the table or on the Characters page, or the template editor. Name the editor for all of them in [The sheets it opens](#the-sheets-it-opens); nothing else needs wiring.
 
-**Leave edit mode through `onDone`, not when `onSave` returns.** Every field stays editable while a save is in flight, so something may have been typed in the meantime. When the save resolves, the editor compares its form with what it sent: if they match it reports `onDirtyChange(false)` and calls `onDone`, and the sheet goes back to the view; if not, it reports `onDirtyChange(true)` and stays open with the newer text. A rejected `onSave` leaves the editor as it was, so throw from it whenever nothing was saved. The existing editors' `handleSubmit` shows the pattern.
+**Leave edit mode through `onDone`, not when `onSave` returns.** Every field stays editable while a save is in flight, so something may have been typed in the meantime. When the save resolves, the editor compares its form with what it sent: if they match it reports `onDirtyChange(false)` and calls `onDone`, and the sheet goes back to the view; if not, it reports `onDirtyChange(true)` and stays open with the newer text. `useSheetChanges` (`frontend/src/components/character-sheets/useSheetChanges.ts`) does this for a form, its header colour and its token picture. It counts a change by comparing the sheet with the one it opened as, so make the form with its totals worked out already, as the existing editors do, or a sheet nobody touched counts as changed. A rejected `onSave` leaves the editor as it was, so throw from it whenever nothing was saved. The existing editors' `handleSubmit` shows the pattern.
 
-**Call `onEditStart` each time the editor opens.** A save the server refuses because the character changed since the editor opened (409) is handled by the host, which carries the user's changes onto the newest version and asks before saving. It measures those changes from the character it passed when the edit started, which is how it knows.
+**`onEditStart` is called each time the editor opens**, which `useSheetMode` does. A save the server refuses because the character changed since the editor opened (409) is handled by the host, which carries the user's changes onto the newest version and asks before saving. It measures those changes from the character it passed when the edit started, which is how it knows.
 
 ---
 
@@ -1195,7 +1180,7 @@ Every caller that asks the registry for an entry handles a package's by its `kin
 | Hit points and temporary hit points at the table (`websocket/handlers/characters.ts`), the roster's hit points and a save's `character.hp.updated` (`extractCharacterHp`) | Read through the entry's `rules`: the resource `table.hitPoints` names, against `rules.hitPointMaximum`. Damage, healing and a grant write `current` and, where the resource has them, `temporary`; a maximum the package gives is never written. A package naming no hit points answers as no system does |
 | Hit dice at the table | None: a package has no hit dice |
 | Initiative (`websocket/handlers/initiative.ts`) | Read through the entry's `rules.characterInitiative`, as `table.initiative` says: a roll with the sheet's numbers in its placeholders, rolled and logged as a built-in system's roll is; a field's whole number, placed with no dice and no dice log entry, as Horror d100's DEX is; `none`, a roll past the dice roller's limits, or a field with no whole number roll the default, as no system does |
-| A creature | Its row may name a system CozyVTT ships, none, or the package its own campaign is on, enabled or not; any other package is refused (`creatureSystemAllowed` in `routes/creatures.ts`), since a row holds its package against removal. Its stat block may keep values for the package (below) |
+| A creature | Its row may name a system CozyVTT ships, none, or the package its own campaign is on, enabled or not; any other package is refused (`creatureGameSystem` in `validators/creatures.ts`), since a row holds its package against removal. Its stat block may keep values for the package (below) |
 | A campaign archive | The export writes the package's stored definition as `system-package.json`. An import keeps the package where it is installed and enabled, whichever version, and refuses the archive before anything is written otherwise (`campaignPackage` in `services/archiveSystemPackage.ts`); stat block values the installed version does not take go into notes and traits under the archive's labels ([ARCHITECTURE.md](ARCHITECTURE.md#installed-packages)) |
 
 **What a request may name** is decided in two steps. `GameSystemSchema` (`validators/gameSystem.ts`) lets through a system CozyVTT ships, the value an older version gave one, and the id of a package the registry holds; anything else, of any type, is refused with the one sentence that names no id. The route then asks `systemIsOffered`: a new campaign and a new template take only an enabled package, and a new character takes a disabled one only in a campaign already on it. A campaign's system is never changed to or from a package.
@@ -1208,7 +1193,7 @@ An administrator may remove a package that campaigns, sheets and creatures are o
 
 | Piece | Where |
 |---|---|
-| A sheet as a Flexible sheet, every value kept, within the Flexible limits and within what a save may send (`CONVERTED_SHEET_BYTES_MAX`), and its GM-only parts as text | `sheetToFlexible` in `backend/src/game-systems/packageConversion.ts`. It never cuts. The largest sheet of the largest package a request can store converts whole (`src/__tests__/helpers/largestPackageSheet.ts`); a sheet whose values sit under labels much longer than what it stores (a 453 KB sheet of choices under 200-character labels writes out to some 9 MB) is converted again with each choice written as its option's id and one legend of the labels (`choice-labels`, and the GM's in the GM's text), and only one that still does not fit keeps, all as text, as many sections as fit and a last one, `rest-of-sheet`, saying where the rest went, and answers the rest as `rest`. A sheet its definition fails to convert is converted by the sheet alone, each key labelling its value, every value to the GM's text for a character in a campaign (`every`), the parts the definition marks `gmOnly` (`gmOnlyPartIds` in `gmOnlyMarks.ts`) to it for any other |
+| A sheet as a Flexible sheet, every value kept, within the Flexible limits and within what a save may send (`CONVERTED_SHEET_BYTES_MAX`), and its GM-only parts as text | `sheetToFlexible` in `backend/src/game-systems/packageConversion.ts`. It never cuts. The largest sheet of the largest package a request can store converts whole (`src/__tests__/helpers/largestPackageSheet.ts`); a sheet whose values sit under labels much longer than what it stores (a 453 KB sheet of choices under 200-character labels writes out to some 9 MB) is converted again with each choice written as its option's id and one legend of the labels (`choice-labels`, and the GM's in the GM's text), and only one that still does not fit keeps, all as text, as many sections as fit and a last one, `rest-of-sheet`, saying where the rest went, and answers the rest as `rest`. A sheet its definition fails to convert is converted by the sheet alone, each key labelling its value, every value to the GM's text for a character in a campaign (`every`), every part the definition does not leave open to all (`openPartIds` in `gmOnlyMarks.ts`) to it for any other |
 | The GM's notes for a character's GM-only parts, the rest of a sheet, or every value | `gmNotesFor`, the same file, by `kind`: one note, or several of at most `MAX_NOTE_CONTENT_LENGTH`, titled with the character's and the package's names (and ", rest of the sheet") within `MAX_NOTE_TITLE_LENGTH`, the first saying whose values they are |
 | The rest of a character's sheet in no campaign, or a template's | `furtherSheets`, the same file: Flexible sheets of the same owner or author, named "(rest of the sheet, part 2)" and on, written one at a time by the walk, each within the limits a converted sheet is held to, with the same `converted` record |
 | A labelled stat block as one of no system | `creatureAsNoSystem`, the same file, through the shared `creatureValuesAsText`; `statBlockWithText` writes the lines after the notes and into further traits, within the stat block's limits, for it and for a campaign archive's import |
@@ -1216,7 +1201,7 @@ An administrator may remove a package that campaigns, sheets and creatures are o
 | The record on a converted sheet | `converted` in `flexible.schema.ts`, `FlexibleConversionRecord` in `frontend/src/types/flexible-character-sheet.ts`, held together by `keepInStep.test.ts` |
 | The values no longer on the sheet | `convertRetired`, the same file: every value of each part, `earlier` included, under its label and version, choices, columns and rows by the labels the record keeps, each to the GM's text or the open section by its own `gmOnly`; an entry not shaped as the server writes one goes to the GM's text whole |
 | A save of a sheet drawn on a system or a version the row has since left | The editors send the `gameSystem` and the package `checksum` the sheet was drawn with, and `drawnOn` in `services/gameSystemAccess.ts` refuses it with `409` `GAME_SYSTEM_CHANGED` before `updatedAt` is compared; a save that read the row before the conversion is refused with `409` at the write (`stillOnSystem` in the `PUT` of `routes/characters.ts` and `routes/characterTemplates.ts`), so the old sheet is never written over the converted one. The editor's reapply step (`useStaleSaveReapply`) carries nothing onto a newest version on another system, and says so |
-| A hit point change at the table, and a discard of a value no longer on the sheet | Each reads the row's game system again under the row's lock (`lockedOnSystem` in `websocket/handlers/characters.ts`; the discard routes), so neither writes into a sheet converted meanwhile; a discard on a sheet not on a package answers as for a value not kept |
+| A hit point change at the table, and a discard of a value no longer on the sheet | Each reads the row's game system again under the row's lock (`lockedToChange` in `websocket/handlers/characters.ts`; the discard routes), so neither writes into a sheet converted meanwhile; a discard on a sheet not on a package answers as for a value not kept |
 
 A removal ends as every change an administrator makes does: the registry drops the entry (`reloadAfterChange`), and the campaigns it took off the package are told at the table (`tellTables` in `routes/adminGameSystems.ts`).
 

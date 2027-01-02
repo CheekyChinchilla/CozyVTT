@@ -19,7 +19,9 @@ vi.mock('@/services/api', () => ({
   default: { listGameSystems, getGameSystemDefinition },
   api: { listGameSystems, getGameSystemDefinition },
 }));
-const auth = vi.hoisted(() => ({ authenticated: false }));
+const auth = vi.hoisted(() => ({
+  authenticated: false, mustChangePassword: false, user: { mfaEnabled: false, adminMfaDeadline: null as string | null },
+}));
 vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => auth }));
 
 import { useGameSystemDefinitionQuery, useGameSystemsQuery } from '..';
@@ -38,6 +40,8 @@ beforeEach(() => {
   getGameSystemDefinition.mockReset();
   focusManager.setFocused(undefined);
   auth.authenticated = true;
+  auth.mustChangePassword = false;
+  auth.user = { mfaEnabled: false, adminMfaDeadline: null };
   client = new QueryClient({ defaultOptions: { ...appClient.getDefaultOptions(), queries: { ...appClient.getDefaultOptions().queries, retry: false } } });
 });
 
@@ -54,6 +58,37 @@ describe('the list of systems', () => {
     await act(async () => { await Promise.resolve(); });
     expect(listGameSystems).not.toHaveBeenCalled();
     expect(screen.getByText('loading')).toBeTruthy();
+  });
+
+  it('is not asked for while a password an administrator gave is still to be changed, and is once it is', async () => {
+    auth.mustChangePassword = true;
+    listGameSystems.mockResolvedValue(BUILT_IN_ROWS);
+    const { unmount } = show(<Listed />);
+    await act(async () => { await Promise.resolve(); });
+    expect(listGameSystems).not.toHaveBeenCalled();
+    unmount();
+    auth.mustChangePassword = false;
+    show(<Listed />);
+    expect(await screen.findByText('3 systems')).toBeTruthy();
+  });
+
+  it('is not asked for by an administrator late with two-factor authentication, and is once it is on', async () => {
+    auth.user.adminMfaDeadline = '2020-01-01T00:00:00.000Z';
+    listGameSystems.mockResolvedValue(BUILT_IN_ROWS);
+    const { unmount } = show(<Listed />);
+    await act(async () => { await Promise.resolve(); });
+    expect(listGameSystems).not.toHaveBeenCalled();
+    unmount();
+    auth.user.mfaEnabled = true;
+    show(<Listed />);
+    expect(await screen.findByText('3 systems')).toBeTruthy();
+  });
+
+  it('is asked for by an administrator whose deadline is still to come', async () => {
+    auth.user.adminMfaDeadline = '2999-01-01T00:00:00.000Z';
+    listGameSystems.mockResolvedValue(BUILT_IN_ROWS);
+    show(<Listed />);
+    expect(await screen.findByText('3 systems')).toBeTruthy();
   });
 
   it('is fetched once signed in, under its key, and held in the registry', async () => {

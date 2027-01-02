@@ -130,6 +130,40 @@ describe('editing a token template', () => {
   });
 });
 
+describe('the labels of the token template form', () => {
+  it('name the boxes and lists they stand over', async () => {
+    await openEditor(template({ size: { width: 2, height: 3 }, notes: 'Guards the bridge' }));
+
+    expect(screen.getByRole('textbox', { name: 'Name *' })).toHaveValue('Goblin');
+    expect(screen.getByRole('combobox', { name: 'Token Type' })).toHaveValue('npc');
+    expect(screen.getByRole('combobox', { name: 'Display Mode' })).toHaveValue('pog');
+    expect(screen.getByRole('spinbutton', { name: 'Width' })).toHaveValue(2);
+    expect(screen.getByRole('spinbutton', { name: 'Height' })).toHaveValue(3);
+    expect(screen.getByRole('combobox', { name: 'Disposition' })).toHaveValue('hostile');
+    expect(screen.getByRole('textbox', { name: 'Notes' })).toHaveValue('Guards the bridge');
+    expect(within(screen.getByRole('group', { name: 'Image' })).getByRole('button', { name: 'Upload' })).toBeInTheDocument();
+  });
+
+  it('name the boxes of its stat block', async () => {
+    await openEditor(template({}));
+    await userEvent.click(screen.getByRole('button', { name: /Stat Block/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Defenses & Senses' }));
+
+    for (const name of ['Creature Type', 'Alignment', 'Speed', 'Damage Vulnerabilities', 'Damage Resistances', 'Damage Immunities', 'Condition Immunities', 'Senses', 'Languages']) {
+      expect(screen.getByRole('textbox', { name })).toBeInTheDocument();
+    }
+    for (const name of ['AC', 'XP']) expect(screen.getByRole('spinbutton', { name })).toBeInTheDocument();
+  });
+
+  it('and the list of kinds over the templates has a name', async () => {
+    listReturns(template({}));
+    render(<TokenTemplateLibrary isOpen onClose={() => {}} />);
+    await waitForDialogFocus();
+
+    expect(await screen.findByRole('combobox', { name: 'Token type filter' })).toHaveValue('');
+  });
+});
+
 describe('creating a token template', () => {
   it('records hit points with the HP bar hidden from players', async () => {
     listReturns(template({}));

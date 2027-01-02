@@ -52,7 +52,25 @@ describe('the SRD import in an empty library', () => {
 
     await userEvent.click(await screen.findByRole('button', { name: 'Import 5E SRD Creatures' }));
 
-    expect(await screen.findByText('api.open5e.com did not answer within 15 seconds.')).toBeInTheDocument();
+    expect(await screen.findByRole('alert')).toHaveTextContent('api.open5e.com did not answer within 15 seconds.');
+  });
+
+  it('says what was imported in a place that is on the page already', async () => {
+    api.getSeedStatus.mockResolvedValue({ srdCount: 0, customCount: 0, seedInProgress: false, canSeed: true });
+    api.seedSrdCreatures.mockResolvedValue({ created: 3, updated: 0, skipped: 1, alreadyExisted: 1 });
+    render(<CreatureLibrary isOpen onClose={() => {}} />);
+    const button = await screen.findByRole('button', { name: 'Import 5E SRD Creatures' });
+    // On the page before it says anything, which a screen reader needs to read it.
+    const places = screen.getAllByRole('status');
+
+    await userEvent.click(button);
+
+    const said = 'Imported 3 SRD creatures (1 already there).';
+    await screen.findByText(said);
+    const holding = places.filter((at) => at.textContent === said);
+    expect(holding).toHaveLength(1);
+    // Empty, it takes no room under the buttons.
+    expect(holding[0]).toHaveClass('empty:no-room');
   });
 
   it('keeps the server\'s reason on screen when the list reloads after it', async () => {
@@ -129,5 +147,22 @@ describe('the Creature Library as a dialog', () => {
 
     fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
     expect(onClose).toHaveBeenCalledTimes(2);
+  });
+});
+
+// Neither failure was said: the favourites, or the offer to import, were
+// missing from the library.
+describe('what stands around the list, when it cannot be loaded', () => {
+  it.each([
+    ['listCreatureFavorites', 'Your favorites could not be loaded.'],
+    ['getSeedStatus', 'Whether the SRD creatures are imported could not be read.'],
+  ] as const)('says so of %s, and takes it back once asked again', async (method, words) => {
+    api.getSeedStatus.mockResolvedValue({ srdCount: 0, customCount: 0, seedInProgress: false, canSeed: true });
+    api[method].mockRejectedValueOnce(new Error('no answer'));
+    render(<CreatureLibrary isOpen onClose={() => {}} />);
+    expect(await screen.findByRole('alert')).toHaveTextContent(words);
+    fireEvent.click(screen.getByRole('button', { name: /^Try again/ }));
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+    expect(await screen.findByRole('button', { name: 'Import 5E SRD Creatures' })).toBeInTheDocument();
   });
 });

@@ -194,12 +194,13 @@ services:
       start_period: 30s
     networks:
       - internal
-    # Memory: BACKEND_MEMORY_LIMIT in .env, 512M when unset. Node sizes its
-    # heap to about half of it. It cannot be set below the 256M reserved.
+    # Memory: BACKEND_MEMORY_LIMIT in .env, 768M when unset. Node sizes its
+    # heap to about half of it. A server with 1 GB of memory sets 512M there. It
+    # cannot be set below the 256M reserved.
     deploy:
       resources:
         limits:
-          memory: ${BACKEND_MEMORY_LIMIT:-512M}
+          memory: ${BACKEND_MEMORY_LIMIT:-768M}
         reservations:
           memory: 256M
 

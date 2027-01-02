@@ -15,6 +15,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { BookOpen, ExternalLink, FilePlus, Link2, Loader2, Trash2, Unlink, Upload } from 'lucide-react';
 import { Modal, Button } from '@/components/ui';
+import ErrorLine from '@/components/common/ErrorLine';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import DocumentReader, { documentFormat, FORMAT_LABEL } from './DocumentReader';
 import NewDocumentDialog from './NewDocumentDialog';
@@ -25,6 +26,9 @@ import api from '@/services/api';
 import { apiErrorMessage } from '@/utils/errors';
 import { AssetType, AssetScope, type Asset, type CampaignDocument } from '@/types';
 import { listEveryAsset } from '@/services/assetPages';
+import { namesApart } from '@/utils/namesApart';
+import LoadFailed from '@/components/common/LoadFailed';
+import { unlessBusy } from '@/utils/unlessBusy';
 
 interface CampaignDocumentsModalProps {
   isOpen: boolean;
@@ -52,6 +56,8 @@ export default function CampaignDocumentsModal({ isOpen, onClose, campaignId, is
 
   const { user } = useAuth();
 
+  /** What is shared could not be read, for this reason. */
+  const [notLoaded, setNotLoaded] = useState<string | null>(null);
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
@@ -61,8 +67,9 @@ export default function CampaignDocumentsModal({ isOpen, onClose, campaignId, is
       if (isGM) {
         setMine(await listEveryAsset({ type: AssetType.DOCUMENT }));
       }
+      setNotLoaded(null);
     } catch (err) {
-      setError(apiErrorMessage(err) ?? 'Could not load the documents.');
+      setNotLoaded(apiErrorMessage(err) ?? '');
     } finally {
       setLoading(false);
     }
@@ -91,7 +98,7 @@ export default function CampaignDocumentsModal({ isOpen, onClose, campaignId, is
       await api.linkCampaignDocument(campaignId, asset.id);
       await load();
     } catch (err) {
-      setError(apiErrorMessage(err) ?? 'Could not share that document.');
+      setError(apiErrorMessage(err) ?? 'Could not share that document. Try again.');
     } finally {
       setBusyId(null);
     }
@@ -107,7 +114,7 @@ export default function CampaignDocumentsModal({ isOpen, onClose, campaignId, is
       await api.unlinkCampaignDocument(campaignId, doc.id);
       setShared((prev) => prev.filter((d) => d.id !== doc.id));
     } catch (err) {
-      setError(apiErrorMessage(err) ?? 'Could not unshare that document.');
+      setError(apiErrorMessage(err) ?? 'Could not unshare that document. Try again.');
     } finally {
       setBusyId(null);
     }
@@ -116,7 +123,7 @@ export default function CampaignDocumentsModal({ isOpen, onClose, campaignId, is
   const documentDelete = useAssetDelete({
     onDeleted: (deleted) => setShared((prev) => prev.filter((d) => d.id !== deleted.id)),
     onError: setError,
-    failureMessage: 'Could not delete that document.',
+    failureMessage: 'Could not delete that document. Try again.',
   });
 
   /**
@@ -137,6 +144,9 @@ export default function CampaignDocumentsModal({ isOpen, onClose, campaignId, is
     }
   };
 
+  const sharedNames = namesApart(shared.map((doc) => doc.name));
+  const shareableNames = namesApart(shareable.map((asset) => asset.name));
+
   return (
     <>
       <Modal open={isOpen} onClose={onClose} title="Campaign documents" icon={BookOpen} size="lg">
@@ -148,23 +158,25 @@ export default function CampaignDocumentsModal({ isOpen, onClose, campaignId, is
           </p>
 
           {error && (
-            <p className="text-xs text-danger-ink" role="alert">
+            <ErrorLine className="text-xs text-danger-ink">
               {error}
-            </p>
+            </ErrorLine>
           )}
+
+          {notLoaded !== null && <LoadFailed onRetry={load} className="text-xs">{`The documents could not be loaded. ${notLoaded}`.trim()}</LoadFailed>}
 
           {loading ? (
             <div className="flex items-center gap-2 text-xs text-ink-secondary">
               <Loader2 className="w-4 h-4 animate-spin" />
               Loading…
             </div>
-          ) : shared.length === 0 ? (
+          ) : shared.length === 0 ? notLoaded === null && (
             <p className="text-xs text-ink-secondary italic">
               {isGM ? 'Nothing shared yet.' : 'Nothing has been shared with this campaign yet.'}
             </p>
           ) : (
             <ul className="space-y-1.5">
-              {shared.map((doc) => (
+              {shared.map((doc, index) => (
                 <li
                   key={doc.id}
                   className="flex items-center gap-2 p-2 rounded-lg border border-moss-green/20 bg-surface/40"
@@ -173,6 +185,7 @@ export default function CampaignDocumentsModal({ isOpen, onClose, campaignId, is
                     <button
                       type="button"
                       onClick={() => setReading(doc)}
+                      aria-label={sharedNames[index]}
                       className="text-sm text-ink hover:underline truncate block text-left max-w-full"
                     >
                       {doc.name}
@@ -185,6 +198,7 @@ export default function CampaignDocumentsModal({ isOpen, onClose, campaignId, is
                     type="button"
                     variant="secondary"
                     onClick={() => setReading(doc)}
+                    aria-label={`Read ${sharedNames[index]}`}
                     className="flex items-center gap-1.5 text-xs"
                   >
                     <BookOpen className="w-3.5 h-3.5" />
@@ -195,7 +209,7 @@ export default function CampaignDocumentsModal({ isOpen, onClose, campaignId, is
                     target="_blank"
                     rel="noopener noreferrer"
                     className="touch-target inline-flex items-center justify-center p-1.5 rounded-lg text-ink-secondary hover:bg-surface"
-                    aria-label={`Open ${doc.name} in a new tab`}
+                    aria-label={`Open ${sharedNames[index]} in a new tab`}
                     title="Open in a new tab"
                   >
                     <ExternalLink className="w-4 h-4" />
@@ -203,10 +217,10 @@ export default function CampaignDocumentsModal({ isOpen, onClose, campaignId, is
                   {isGM && doc.shared && (
                     <button
                       type="button"
-                      onClick={() => setToUnshare(doc)}
-                      disabled={busyId === doc.id}
+                      onClick={unlessBusy(busyId === doc.id, () => setToUnshare(doc))}
+                      aria-disabled={busyId === doc.id}
                       className="touch-target inline-flex items-center justify-center p-1.5 rounded-lg text-danger-ink hover:bg-danger/10 disabled:opacity-40"
-                      aria-label={`Stop sharing ${doc.name}`}
+                      aria-label={`Stop sharing ${sharedNames[index]}`}
                       title="Stop sharing"
                     >
                       {busyId === doc.id ? <Loader2 className="w-4 h-4 animate-spin" /> : <Unlink className="w-4 h-4" />}
@@ -215,10 +229,10 @@ export default function CampaignDocumentsModal({ isOpen, onClose, campaignId, is
                   {isGM && !doc.shared && (
                     <button
                       type="button"
-                      onClick={() => setToDelete(doc)}
-                      disabled={busyId === doc.id}
+                      onClick={unlessBusy(busyId === doc.id, () => setToDelete(doc))}
+                      aria-disabled={busyId === doc.id}
                       className="touch-target inline-flex items-center justify-center p-1.5 rounded-lg text-danger-ink hover:bg-danger/10 disabled:opacity-40"
-                      aria-label={`Delete ${doc.name}`}
+                      aria-label={`Delete ${sharedNames[index]}`}
                       title="Delete"
                     >
                       {busyId === doc.id ? <Loader2 className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4" />}
@@ -266,7 +280,7 @@ export default function CampaignDocumentsModal({ isOpen, onClose, campaignId, is
                   </Button>
                 </div>
               </div>
-              {pickerOpen &&
+              {pickerOpen && notLoaded === null &&
                 (shareable.length === 0 ? (
                   <p className="text-xs text-ink-secondary italic">
                     {ownOrGlobal.length === 0
@@ -275,7 +289,7 @@ export default function CampaignDocumentsModal({ isOpen, onClose, campaignId, is
                   </p>
                 ) : (
                   <ul className="space-y-1.5">
-                    {shareable.map((asset) => (
+                    {shareable.map((asset, index) => (
                       <li
                         key={asset.id}
                         className="flex items-center gap-2 p-2 rounded-lg border border-dashed border-moss-green/30"
@@ -288,7 +302,8 @@ export default function CampaignDocumentsModal({ isOpen, onClose, campaignId, is
                           type="button"
                           variant="secondary"
                           onClick={() => handleShare(asset)}
-                          disabled={busyId === asset.id}
+                          aria-label={`Share ${shareableNames[index]}`}
+                          busy={busyId === asset.id}
                           className="text-xs"
                         >
                           {busyId === asset.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : 'Share'}

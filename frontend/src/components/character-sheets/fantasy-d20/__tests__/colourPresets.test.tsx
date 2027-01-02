@@ -74,7 +74,7 @@ describe('the Fantasy d20 header colours', () => {
     expect(header).toHaveClass(COLOR_PRESETS[0].from, COLOR_PRESETS[0].to);
     expect(header).not.toHaveAttribute('style');
     fireEvent.click(screen.getByTitle('Change theme color'));
-    expect(screen.getByRole('button', { name: 'Royal Blue' })).toHaveClass('ring-2');
+    expect(screen.getByRole('button', { name: 'Royal Blue' })).toHaveClass('inset-ring-2');
     expect(container.textContent).not.toContain(UNLISTED);
     expect(screen.queryByDisplayValue(UNLISTED)).toBeNull();
     expect(onDirtyChange).not.toHaveBeenCalledWith(true);

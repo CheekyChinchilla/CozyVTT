@@ -66,7 +66,7 @@ beforeAll(async () => {
   const map = await prisma.map.create({
     data: {
       campaignId, name: 'Paused Map', imageUrl: '/api/assets/maps/none', baseLayerUrl: '/api/assets/maps/none',
-      width: 20, height: 20, gridSize: 50, annotations: [], tokens: [token(OWN, playerId), token(NPC, null)],
+      width: 20, height: 20, gridSize: 50, fogEnabled: false, annotations: [], tokens: [token(OWN, playerId), token(NPC, null)],
     },
   });
   mapId = map.id;
@@ -128,6 +128,7 @@ describe.each(['PAUSED', 'INACTIVE'] as const)('while the campaign is %s', (stat
     const player = await server.connectAndAuth(playerCookie, campaignId);
     const gm = await server.connectAndAuth(gmCookie, campaignId);
     const silence = expectNoEvent(gm, 'token.moved');
+    player.emit('token.move.start', { tokenId: OWN, mapId });
     player.emit('token.move', { tokenId: OWN, mapId, x: 6, y: 6 });
     await silence;
     player.disconnect();
@@ -161,6 +162,21 @@ describe('while the campaign is ACTIVE', () => {
 // ignores its own moves still applies it.
 describe('a pause landing in the middle of a drag', () => {
   afterAll(() => setStatus('ACTIVE'));
+
+  it('lifted, lets through the rest of a drag whose pick-up it refused', async () => {
+    await setStatus('PAUSED');
+    const player = await server.connectAndAuth(playerCookie, campaignId);
+    const gm = await server.connectAndAuth(gmCookie, campaignId);
+    const refused = waitForEvent<{ message: string }>(player, 'error');
+    player.emit('token.move.start', { tokenId: OWN, mapId });
+    await refused;
+    await setStatus('ACTIVE');
+    const framed = waitForEvent<{ x: number }>(gm, 'token.moved');
+    player.emit('token.move', { tokenId: OWN, mapId, x: 4, y: 4 });
+    expect((await framed).x).toBe(4);
+    player.disconnect();
+    gm.disconnect();
+  });
 
   it('puts the token back for everyone who saw the drag', async () => {
     await setStatus('ACTIVE');
@@ -241,7 +257,7 @@ describe('control taken away in the middle of a drag', () => {
     const refused = waitForEvent<{ message: string }>(player, 'error');
     const quiet = expectNoEvent(player, 'token.moved', 600);
     player.emit('token.move.end', { tokenId: NPC, mapId, x: 5, y: 5 });
-    expect((await refused).message).toMatch(/permission/i);
+    expect((await refused).message).toBe('Token not found');
     await quiet;
     player.disconnect();
   });
@@ -280,7 +296,7 @@ describe('a drop long after a drag, once the token is hidden', () => {
     const quietSender = expectNoEvent(player, 'token.moved', 600);
     const quietWatcher = expectNoEvent(other, 'token.moved', 600);
     player.emit('token.move.end', { tokenId: OWN, mapId, x: 0, y: 0 });
-    expect((await refused).message).toMatch(/permission/i);
+    expect((await refused).message).toBe('Token not found');
     await quietSender;
     await quietWatcher;
     player.disconnect();

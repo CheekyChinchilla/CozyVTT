@@ -84,7 +84,7 @@ describe('deleting a custom creature', () => {
     await waitFor(() => expect(screen.getByText('Favorites')).toBeInTheDocument());
     const [inFavorites] = await screen.findAllByText('Boss Bat');
     await userEvent.click(inFavorites);
-    await userEvent.click(screen.getAllByRole('button', { name: 'Delete Boss Bat' })[0]);
+    await userEvent.click(screen.getByRole('button', { name: 'Delete Boss Bat (1 of 2)' }));
     await userEvent.click(within(await screen.findByRole('dialog', { name: 'Delete creature' })).getByRole('button', { name: 'Delete' }));
 
     await waitFor(() => expect(api.deleteCreature).toHaveBeenCalledWith('campaign-1', 'c1'));

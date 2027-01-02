@@ -15,6 +15,7 @@
 import request from 'supertest';
 import { createTestApp } from '../../__tests__/helpers/test-app';
 import { prisma, createTestUser, createTestCampaign, cleanupUsers, cleanupCampaigns, TEST_PASSWORD } from '../../__tests__/helpers/db';
+import { soon } from '../../__tests__/helpers/soon';
 
 const app = createTestApp();
 
@@ -57,7 +58,7 @@ it('refuses to delete a map that became current while the delete was on its way'
     // The switch to Next, not yet committed, as the delete arrives.
     await tx.campaign.update({ where: { id: campaignId }, data: { currentMapId: next } });
     deleting = gm.delete(`/api/campaigns/${campaignId}/maps/${next}`).then((r) => r);
-    for (let i = 0; i < 50 && !(await someoneWaits()); i += 1) await new Promise((r) => setTimeout(r, 20));
+    await soon(someoneWaits);
   }, { timeout: 10_000 });
 
   const res = await deleting!;
@@ -77,7 +78,7 @@ it('answers 404 for making current a map deleted while the switch was on its way
     // The campaign is held (as a delete holds it) while the map goes.
     await tx.$queryRaw`SELECT id FROM "Campaign" WHERE id = ${campaignId} FOR UPDATE`;
     switching = gm.put(`/api/campaigns/${campaignId}/maps/${doomed}/set-current`).then((r) => r);
-    for (let i = 0; i < 50 && !(await someoneWaits()); i += 1) await new Promise((r) => setTimeout(r, 20));
+    await soon(someoneWaits);
     await tx.map.delete({ where: { id: doomed } });
   }, { timeout: 10_000 });
 

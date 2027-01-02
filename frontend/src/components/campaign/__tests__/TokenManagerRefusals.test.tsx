@@ -64,7 +64,7 @@ it('says why Place on Map was refused', async () => {
   await waitForDialogFocus();
   await userEvent.type(screen.getByPlaceholderText('e.g. Goblin, Party Wizard…'), 'Goblin');
   await userEvent.click(screen.getByRole('button', { name: 'Place on Map' }));
-  expect(await screen.findByText('A map can hold at most 1000 tokens')).toBeInTheDocument();
+  expect(await screen.findByRole('alert')).toHaveTextContent('A map can hold at most 1000 tokens');
 });
 
 it.each([
@@ -91,5 +91,5 @@ it('says why a picture was refused', async () => {
   render(<TokenManager isOpen onClose={() => {}} />);
   const panel = screen.getByRole('dialog', { name: 'Token Manager' });
   await userEvent.upload(panel.querySelector('input[type="file"]') as HTMLInputElement, new File(['x'], 'goblin.png', { type: 'image/png' }));
-  expect(await screen.findByText('That file is not a PNG, JPEG, WebP or GIF picture')).toBeInTheDocument();
+  expect(await screen.findByRole('alert')).toHaveTextContent('That file is not a PNG, JPEG, WebP or GIF picture');
 });

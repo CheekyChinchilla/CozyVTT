@@ -403,8 +403,8 @@ class WebsocketEvents(unittest.TestCase):
                   broadcastToUser(userId, 'user.event', {});
                   broadcastToCampaign(campaignId, 'campaign.event', {});
                   await emitToMapReaders(io, campaignId, mapId, 'map.event', {});
-                  await tellMapReadersAs(campaignId, mapId, 'per.role', (role) => null);
-                  await emitMoveToVisibleSockets('token.moved', token, mapId, null, {}, true);
+                  tellMapReadersAs('per.role', (role) => null);
+                  return tellingChange(io, campaignId, mapId, 'in.turn', (role) => null, {});
                 });
                 function tell(socket) {
                   socket.emit('handed', {});
@@ -426,7 +426,7 @@ class WebsocketEvents(unittest.TestCase):
             'campaign.event': {'the campaign'},
             'map.event': {'map readers'},
             'per.role': {'map readers, as their role sees it'},
-            'token.moved': {'map readers sent the token'},
+            'in.turn': {'map readers, as their role sees it'},
             'handed': {'one socket'},
         })
         rows = we.table({}, outbound).split('\n')

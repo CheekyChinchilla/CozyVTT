@@ -9,13 +9,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-
-/** Every source file, by its path under src/, tests left out. */
-const SOURCES = import.meta.glob<string>(['/src/**/*.{ts,tsx}', '!/src/**/__tests__/**', '!/src/**/*.test.{ts,tsx}', '!/src/test/**'], {
-  query: '?raw',
-  import: 'default',
-  eager: true,
-});
+import { caughtNames, SOURCES } from '@/test/caughtErrors';
 
 /**
  * The calls that log an error whole, exactly as written (spaces collapsed),
@@ -33,18 +27,6 @@ const LOGGED_WHOLE: Record<string, string[]> = {
     "console.error('[Socket] Server error event:', error);",
   ],
 };
-
-/** The names a catch block, a .catch handler, an error callback or listener binds. */
-function caughtNames(src: string): Set<string> {
-  const names = new Set<string>();
-  for (const m of src.matchAll(/catch\s*\(\s*(\w+)/g)) names.add(m[1]);
-  for (const m of src.matchAll(/\.catch\(\s*(?:async\s*)?\(?\s*(\w+)/g)) names.add(m[1]);
-  for (const m of src.matchAll(/componentDidCatch\(\s*(\w+)/g)) names.add(m[1]);
-  for (const m of src.matchAll(/\.on\(\s*'(?:connect_error|error)',\s*\(?\s*(\w+)/g)) names.add(m[1]);
-  for (const m of src.matchAll(/\bon(?:Error|Reject\w*)\s*[:=(]\s*(?:async\s*)?\(?\s*(\w+)\s*\)?\s*=>/g)) names.add(m[1]);
-  for (const m of src.matchAll(/\.then\([^;]*?,\s*\(?\s*(\w+)\s*\)?\s*=>/g)) names.add(m[1]);
-  return names;
-}
 
 /**
  * Whether an argument logs a caught error, or a part of one that carries the

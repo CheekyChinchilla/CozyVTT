@@ -15,7 +15,7 @@
 import { promises as fs } from 'fs';
 import os from 'os';
 import path from 'path';
-import { isPlainTextFile } from '../textFile';
+import { isPlainTextBuffer, isPlainTextFile } from '../textFile';
 
 let dir: string;
 
@@ -105,6 +105,47 @@ describe('isPlainTextFile', () => {
       ]);
       expect(await isPlainTextFile(await write('n.txt', pdf))).toBe(false);
     });
+  });
+
+  describe('a file longer than one piece of it', () => {
+    /** 300 KB of characters of three bytes, so that some of them lie across the end of a piece wherever a piece ends. */
+    const LONG = Buffer.from('日'.repeat(100_000));
+
+    it('is looked at a piece at a time', async () => {
+      const file = await write('o.txt', LONG);
+      const pieces: number[] = [];
+      const decode = TextDecoder.prototype.decode;
+      const spy = jest.spyOn(TextDecoder.prototype, 'decode').mockImplementation(function (this: TextDecoder, input, options) {
+        pieces.push(input?.byteLength ?? 0);
+        return decode.call(this, input, options);
+      });
+      const readWhole = jest.spyOn(fs, 'readFile');
+      try {
+        expect(await isPlainTextFile(file)).toBe(true);
+        expect(readWhole).not.toHaveBeenCalled();
+      } finally {
+        spy.mockRestore();
+        readWhole.mockRestore();
+      }
+      expect(pieces.reduce((sum, bytes) => sum + bytes, 0)).toBe(LONG.length);
+      expect(Math.max(...pieces)).toBeLessThanOrEqual(64 * 1024);
+    });
+
+    it('is refused for what is wrong at its very end', async () => {
+      expect(await isPlainTextFile(await write('p.txt', Buffer.concat([LONG, Buffer.from([0x00])])))).toBe(false);
+      expect(await isPlainTextFile(await write('q.txt', Buffer.concat([LONG, Buffer.from([0xff])])))).toBe(false);
+    });
+
+    it('is refused where it ends inside a character', async () => {
+      expect(await isPlainTextFile(await write('r.txt', LONG.subarray(0, LONG.length - 1)))).toBe(false);
+    });
+  });
+
+  it('checks bytes in memory by the same rule', () => {
+    expect(isPlainTextBuffer(Buffer.from('日本語\n'))).toBe(true);
+    expect(isPlainTextBuffer(Buffer.from('日本語').subarray(0, 8))).toBe(false);
+    // One check leaves nothing behind for the next.
+    expect(isPlainTextBuffer(Buffer.from('plain'))).toBe(true);
   });
 
   it('answers false for a file that does not exist, and does not throw', async () => {

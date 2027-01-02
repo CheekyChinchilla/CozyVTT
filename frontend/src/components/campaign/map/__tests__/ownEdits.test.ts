@@ -23,6 +23,13 @@ describe('createOwnEdits', () => {
     expect(own.isOwn({ opId: 42 })).toBe(false);
   });
 
+  it('takes the echo of an edit it has forgotten as someone else\'s', () => {
+    const own = createOwnEdits();
+    const [refused, made] = [own.tag({}), own.tag({})];
+    own.forget(refused);
+    expect([own.isOwn(refused), own.isOwn(made)]).toEqual([false, true]);
+  });
+
   it('forgets the oldest ids once it holds 500', () => {
     let n = 0;
     const own = createOwnEdits(() => `op-${n++}`);

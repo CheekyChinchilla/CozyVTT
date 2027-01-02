@@ -97,6 +97,7 @@ beforeAll(async () => {
       height: 20,
       gridSize: 50,
       lightingEnabled: false,
+      fogEnabled: false,
       tokens: toJson([
         { ...base, id: SEEN_TOKEN, name: 'Guard', visible: true, position: { x: 2, y: 2 } },
         { ...base, id: HIDDEN_TOKEN, name: 'Assassin', visible: false, position: { x: 5, y: 5 }, notes: 'waiting in the rafters' },
@@ -238,15 +239,15 @@ describe('authenticating into another campaign on the same socket', () => {
     setState(campaignA, { active: true, round: 1, currentTokenId: null, combatants: [entry(SEEN_TOKEN, 'Guard'), entry(HIDDEN_TOKEN, 'Assassin')] });
     const switcher = await server.connectAndAuth(switcherCookie, campaignA);
 
-    // Hold the request's first database read until the switch has finished.
+    // Hold the request's read of the map the table is on until the switch has finished.
     let release!: () => void;
     const gate = new Promise<void>((resolve) => { release = resolve; });
     let reading!: () => void;
     const reached = new Promise<void>((resolve) => { reading = resolve; });
-    const findMany = prisma.map.findMany.bind(prisma.map);
-    const held = jest.spyOn(prisma.map, 'findMany').mockImplementationOnce(((args: never) => {
+    const findFirst = prisma.map.findFirst.bind(prisma.map);
+    const held = jest.spyOn(prisma.map, 'findFirst').mockImplementationOnce(((args: never) => {
       reading();
-      return gate.then(() => findMany(args));
+      return gate.then(() => findFirst(args));
     }) as never);
 
     const sent: string[] = [];

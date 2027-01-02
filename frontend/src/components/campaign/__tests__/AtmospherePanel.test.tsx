@@ -32,6 +32,7 @@ vi.mock('@/contexts/WebSocketContext', () => ({
   useWebSocket: () => ({ socket: { emit: vi.fn() }, isConnected: true }),
 }));
 
+vi.mock('@/contexts/ToastContext', () => ({ useToast: () => ({ showToast: vi.fn() }) }));
 vi.mock('@/contexts/AuthContext', () => ({
   useAuth: () => ({ user: { id: 'dm', platformRole: 'USER' } }),
 }));
@@ -152,5 +153,14 @@ describe('the Atmosphere panel as a dialog', () => {
 
     fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
     expect(onClose).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('AtmospherePanel audio list that does not load', () => {
+  it('has the failure read out', async () => {
+    listAssets.mockRejectedValue(new Error('offline'));
+    render(<AtmospherePanel isOpen onClose={vi.fn()} />);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Failed to load audio assets');
   });
 });

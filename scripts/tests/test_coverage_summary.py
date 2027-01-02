@@ -1,4 +1,4 @@
-"""scripts/coverage-summary.py turns a coverage-summary.json into the CI job's table."""
+"""scripts/coverage-summary.py turns a coverage-summary.json into the table of a run's summary."""
 
 import importlib.util
 import os
@@ -28,6 +28,9 @@ class Table(unittest.TestCase):
         self.assertIn('| `routes` | 66.7% | 66.7% | 66.7% | 66.7% |', text)
         self.assertIn('| `(src)` | 100.0% |', text)
         self.assertIn('| `services` | 100% |', text)
+
+    def test_the_table_is_titled_with_the_project(self):
+        self.assertTrue(cs.table('Frontend', {'total': counts(3, 4)}).startswith('### Frontend coverage\n'))
 
 
 if __name__ == '__main__':

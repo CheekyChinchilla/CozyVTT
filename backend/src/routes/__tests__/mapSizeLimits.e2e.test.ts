@@ -31,7 +31,7 @@ const app = createTestApp();
 const PNG_BASE64 =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
 
-const uvtt = (mapSize: { x: number; y?: number }) =>
+const uvtt = (mapSize: { x: number; y?: unknown }) =>
   Buffer.from(
     JSON.stringify({
       format: 0.3,
@@ -226,6 +226,13 @@ describe('POST /maps/import-uvtt', () => {
     expect(res.status).toBe(400);
     expect(res.body.message).toMatch(/does not say how many squares/);
     expect(await prisma.asset.count({ where: { campaignId } })).toBe(assetsBefore);
+  });
+
+  it.each(['10', true, [10], null, { valueOf: 1, toString: 1 }])('refuses a file whose map is %j squares high, with the same reason', async (y) => {
+    const res = await importUvtt(uvtt({ x: 10, y }));
+
+    expect(res.status).toBe(400);
+    expect(res.body.message).toBe('This file does not say how many squares its map is (resolution.map_size). A map can be from 1 to 500 squares on each side.');
   });
 
   it.each(['9', '501'])('gives grid size %s the default of 70', async (gridSize) => {

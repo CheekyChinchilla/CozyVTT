@@ -7,6 +7,7 @@
 
 import { useId } from 'react';
 
+// Not kept here: the form it is a part of keeps it.
 export default function MapDimensionField({
   label,
   value,
@@ -24,7 +25,7 @@ export default function MapDimensionField({
   const clamp = (v: number) => Math.max(min, Math.min(max, v));
   return (
     <div>
-      <label htmlFor={boxId} className="block text-xs text-stone-gray/70 mb-1">{label}</label>
+      <label htmlFor={boxId} className="block text-xs text-stone-gray mb-1">{label}</label>
       <input
         id={boxId}
         type="number"
@@ -40,7 +41,7 @@ export default function MapDimensionField({
         max={max}
         value={value}
         onChange={(e) => onChange(parseInt(e.target.value))}
-        className="w-full mt-1.5 accent-moss-green cursor-pointer"
+        className="w-full mt-1.5 cursor-pointer"
         aria-label={`${label} slider`}
       />
     </div>

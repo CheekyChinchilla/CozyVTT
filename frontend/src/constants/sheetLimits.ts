@@ -21,6 +21,9 @@
  */
 export const SHEET_NAME_MAX = 200;
 
+/** What a character template says of itself, in the list of templates. */
+export const TEMPLATE_DESCRIPTION_MAX = 2000;
+
 /** Any other one-line box: a class, a damage roll, a list entry. */
 export const SHEET_SHORT_TEXT_MAX = 1000;
 
@@ -60,6 +63,12 @@ export const SPELL_SLOTS_MAX = 20;
  * holds, and a sheet drawing this many rows is slow but never frozen.
  */
 export const SHEET_LIST_MAX = 500;
+
+/**
+ * The most problems a refused sheet is told. A sheet can have one for every
+ * value it holds, and the first of them say what is wrong with it.
+ */
+export const SHEET_ISSUES_LISTED_MAX = 100;
 
 /**
  * Typed sheets: entries in a list inside one row, such as the traits of one

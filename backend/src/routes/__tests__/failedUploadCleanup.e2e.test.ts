@@ -64,6 +64,16 @@ afterAll(async () => {
   fs.rmSync(UPLOAD_DIR, { recursive: true, force: true });
 });
 
+/** Fail the transaction that writes an upload's row, and count the files that are on disk by then. */
+function rowNotWritten(): { files: () => number } {
+  let files = -1;
+  jest.spyOn(appPrisma, '$transaction').mockImplementationOnce(() => {
+    files = filesOnDisk().length;
+    return Promise.reject(new Error('database unavailable'));
+  });
+  return { files: () => files };
+}
+
 it('makes a thumbnail for a map upload that is saved', async () => {
   const agent = await signedIn();
   const res = await agent.post('/api/assets/upload').field('type', 'MAP').field('scope', 'USER')
@@ -78,20 +88,23 @@ it('makes a thumbnail for a map upload that is saved', async () => {
 it('removes the uploaded map and its thumbnail when the row cannot be written', async () => {
   const agent = await signedIn();
   const before = filesOnDisk();
-  jest.spyOn(appPrisma.asset, 'create').mockRejectedValueOnce(new Error('database unavailable'));
+  const failed = rowNotWritten();
 
   const res = await agent.post('/api/assets/upload').field('type', 'MAP').field('scope', 'USER')
     .attach('file', PNG, { filename: 'lost.png', contentType: 'image/png' });
   expect(res.status).toBe(500);
+  // The picture and its thumbnail.
+  expect(failed.files()).toBe(before.length + 2);
   expect(filesOnDisk()).toEqual(before);
 });
 
 it('removes the written document when its row cannot be written', async () => {
   const agent = await signedIn();
   const before = filesOnDisk();
-  jest.spyOn(appPrisma.asset, 'create').mockRejectedValueOnce(new Error('database unavailable'));
+  const failed = rowNotWritten();
 
   const res = await agent.post('/api/assets/documents').send({ name: 'Lost notes', format: 'md', content: '# Gone', scope: 'USER' });
   expect(res.status).toBe(500);
+  expect(failed.files()).toBe(before.length + 1);
   expect(filesOnDisk()).toEqual(before);
 });

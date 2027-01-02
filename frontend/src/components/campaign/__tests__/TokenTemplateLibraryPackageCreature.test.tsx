@@ -10,7 +10,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { waitForDialogFocus } from '@/test/dialogFocus';
 import { TokenType, TokenDisposition, type NpcStatBlock, type TokenTemplate } from '@/types';
@@ -86,10 +86,19 @@ async function expand() {
 describe('a package creature\'s token template', () => {
   it('is placed with its stat block\'s label and values on the token', async () => {
     await expand();
-    await userEvent.click(screen.getByRole('button', { name: 'Place on Map' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Place on Map: Harbour Eel' }));
     await waitFor(() => expect(api.addToken).toHaveBeenCalled());
     const sent = api.addToken.mock.calls[0][2] as { statBlock: NpcStatBlock };
     expect(sent.statBlock).toEqual(eelBlock);
+  });
+
+  // Held since before there was a limit on a size, which the server takes for no new token.
+  it('is placed as large as a token may be where it is larger, which is said', async () => {
+    api.listTokenTemplates.mockResolvedValue({ templates: [{ ...eel, size: { width: 3, height: 14 } }], total: 1, limit: 100, offset: 0 });
+    await expand();
+    await userEvent.click(screen.getByRole('button', { name: 'Place on Map: Harbour Eel' }));
+    expect(await screen.findByText('The token is 3×10. Each side of a token is a whole number, 10 at most.')).toBeInTheDocument();
+    expect(api.addToken.mock.calls[0][2]).toMatchObject({ size: { width: 3, height: 10 } });
   });
 
   it('is edited in the package\'s own editor and saved with the values changed', async () => {
@@ -115,14 +124,18 @@ describe('a package creature\'s token template', () => {
     await userEvent.click(screen.getByTitle('Edit template'));
     await userEvent.click(screen.getByRole('button', { name: /Stat Block/ }));
     fireEvent.change(screen.getByRole('spinbutton', { name: 'Grit' }), { target: { value: '70' } });
+    // On the page before it says anything, which a screen reader needs to read it.
+    const places = screen.getAllByRole('status');
     await userEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
 
     expect(await screen.findByText(STAT_BLOCK_RELOADED)).toBeTruthy();
+    expect(places.filter((at) => at.textContent?.startsWith(STAT_BLOCK_RELOADED))).toHaveLength(1);
     expect(screen.getByRole('list', { name: 'Your unsaved changes' }).textContent).toBe('Grit: 70');
     expect(api.getTokenTemplate).toHaveBeenCalledWith('campaign-1', 'template-1');
     expect(refetchGameSystems).toHaveBeenCalledWith(expect.anything(), EXAMPLE_ID);
     await waitFor(() => expect(screen.getByRole('spinbutton', { name: 'Grit' })).toHaveProperty('value', '60'));
-    expect(screen.getByRole('textbox', { name: 'Notes' })).toHaveProperty('value', 'Nerve: 50');
+    // The creature's own notes; the template's are a box of the same name under it.
+    expect(within(screen.getByRole('group', { name: 'Stat Block' })).getByRole('textbox', { name: 'Notes' })).toHaveProperty('value', 'Nerve: 50');
 
     // Saved again, it is the stat block as stored now.
     fireEvent.change(screen.getByRole('spinbutton', { name: 'Grit' }), { target: { value: '71' } });
@@ -141,13 +154,13 @@ describe('a package creature\'s token template', () => {
     await expand();
     act(() => updatedVersionListed());
     await waitFor(() => expect(api.listTokenTemplates).toHaveBeenCalledTimes(2));
-    await userEvent.click(screen.getByRole('button', { name: 'Place on Map' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Place on Map: Harbour Eel' }));
     await waitFor(() => expect(api.addToken).toHaveBeenCalledTimes(1));
     expect(api.addToken.mock.calls[0][2]).toMatchObject({ statBlock: eelBlock, systemChecksum: EXAMPLE_CHECKSUM });
 
     const asUpdated: NpcStatBlock = { ...eelBlock, values: { grit: 60, knack: 40 }, notes: 'Nerve: 50' };
     await act(async () => readAgain({ templates: [{ ...eel, statBlock: asUpdated }], total: 1, limit: 100, offset: 0 }));
-    await userEvent.click(screen.getByRole('button', { name: 'Place on Map' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Place on Map: Harbour Eel' }));
     await waitFor(() => expect(api.addToken).toHaveBeenCalledTimes(2));
     expect(api.addToken.mock.calls[1][2]).toMatchObject({ statBlock: asUpdated, systemChecksum: UPDATED_CHECKSUM });
   });
@@ -161,7 +174,7 @@ describe('a package creature\'s token template', () => {
     // The page reads the game systems again, and holds the new version.
     refetchGameSystems.mockImplementation(async () => { updatedVersionListed(); });
     await expand();
-    await userEvent.click(screen.getByRole('button', { name: 'Place on Map' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Place on Map: Harbour Eel' }));
 
     expect(await screen.findByText(LIST_REFRESHED)).toBeTruthy();
     expect(api.addToken.mock.calls[0][2]).toMatchObject({ systemChecksum: EXAMPLE_CHECKSUM });
@@ -169,7 +182,7 @@ describe('a package creature\'s token template', () => {
     expect(refetchGameSystems).toHaveBeenCalledWith(expect.anything(), EXAMPLE_ID);
     expect(screen.queryByText(/Nothing was saved/)).toBeNull();
 
-    await userEvent.click(screen.getByRole('button', { name: 'Place on Map' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Place on Map: Harbour Eel' }));
     await waitFor(() => expect(api.addToken).toHaveBeenCalledTimes(2));
     expect((api.addToken.mock.calls[1][2] as { statBlock: NpcStatBlock }).statBlock).toEqual(asUpdated);
     expect(api.addToken.mock.calls[1][2]).toMatchObject({ systemChecksum: UPDATED_CHECKSUM });

@@ -16,6 +16,7 @@
 import { randomUUID } from 'crypto';
 import { prisma } from '../../config/database';
 import { createWsTestServer, expectNoEvent, waitForEvent, WsTestServer } from '../../__tests__/helpers/websocket-test-server';
+import { soon } from '../../__tests__/helpers/soon';
 import { broadcastExplorationState, broadcastMapData } from '../shared';
 
 jest.setTimeout(20000);
@@ -135,10 +136,9 @@ describe('a map resent after the table has left it', () => {
   it('reaches nobody, the GM included', async () => {
     const gm = await server.connectAndAuth(gmCookie, campaignId);
     const player = await server.connectAndAuth(playerCookie, campaignId);
-    const village = await prisma.map.findUniqueOrThrow({ where: { id: villageId } });
     await tableGoesToTheCrypt();
     const quiet = Promise.all([expectNoEvent(gm, 'map.changed', 500), expectNoEvent(player, 'map.changed', 500)]);
-    await broadcastMapData(server.io, campaignId, village);
+    await broadcastMapData(server.io, campaignId, villageId);
     await quiet;
     gm.disconnect();
     player.disconnect();
@@ -147,9 +147,8 @@ describe('a map resent after the table has left it', () => {
   it('reaches everyone for the map the table is on', async () => {
     const gm = await server.connectAndAuth(gmCookie, campaignId);
     const player = await server.connectAndAuth(playerCookie, campaignId);
-    const village = await prisma.map.findUniqueOrThrow({ where: { id: villageId } });
     const heard = Promise.all([waitForEvent<{ mapId: string }>(gm, 'map.changed'), waitForEvent<{ mapId: string }>(player, 'map.changed')]);
-    await broadcastMapData(server.io, campaignId, village);
+    await broadcastMapData(server.io, campaignId, villageId);
     expect((await heard).map((e) => e.mapId)).toEqual([villageId, villageId]);
     gm.disconnect();
     player.disconnect();
@@ -202,7 +201,7 @@ describe("the GM's report of a player's explored memory", () => {
   it('of the map the table is on is stored', async () => {
     const gm = await server.connectAndAuth(gmCookie, campaignId);
     gm.emit('exploration:reveal', { mapId: villageId, userId: playerId, cells: [3, 4] });
-    for (let i = 0; i < 30 && (await remembered(villageId)) === 0; i += 1) await pause(100);
+    await soon(async () => (await remembered(villageId)) > 0);
     expect(await remembered(villageId)).toBe(1);
     gm.disconnect();
   });

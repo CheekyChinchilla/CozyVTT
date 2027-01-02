@@ -4,9 +4,11 @@
  * offers only the levels their account can use.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import ApiKeysSection from '../ApiKeysSection';
 import type { ApiKey, ApiKeyPermission } from '@/types';
+import { aMomentLater } from '@/test/leavingAPage';
 
 const listApiKeys = vi.fn();
 const listApiKeyPermissions = vi.fn();
@@ -79,9 +81,9 @@ describe('ApiKeysSection', () => {
 
     listApiKeys.mockRejectedValueOnce({ response: { data: { message: 'Server unreachable' } } });
     render(<ApiKeysSection />);
-    expect(await screen.findByText('Server unreachable')).toBeInTheDocument();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Server unreachable');
     expect(screen.getByRole('button', { name: 'New key' })).toBeDisabled();
-    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Try again/ }));
     expect(await screen.findByText('Party dashboard')).toBeInTheDocument();
   });
 
@@ -121,7 +123,7 @@ describe('ApiKeysSection', () => {
     // Escape does not throw the key away; Done does.
     fireEvent.keyDown(reveal, { key: 'Escape' });
     expect(screen.getByRole('dialog', { name: 'Your API key' })).toBeInTheDocument();
-    fireEvent.click(within(reveal).getByRole('button', { name: 'Done' }));
+    aMomentLater(() => fireEvent.click(within(reveal).getByRole('button', { name: 'Done' })));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Your API key' })).not.toBeInTheDocument());
     expect(screen.queryByDisplayValue('cozy_new0000secret')).not.toBeInTheDocument();
     expect(screen.getByText('Importer')).toBeInTheDocument();
@@ -137,8 +139,11 @@ describe('ApiKeysSection', () => {
     const reveal = await screen.findByRole('dialog', { name: 'Your new key' });
     expect(regenerateApiKey).toHaveBeenCalledWith('k1', 'my password');
     expect(within(reveal).getByText(/the key it replaces has stopped working/)).toBeInTheDocument();
+    // On the page before it says anything, which a screen reader needs to read it.
+    const places = within(reveal).getAllByRole('status');
     fireEvent.click(within(reveal).getByRole('button', { name: 'Copy' }));
     expect(await within(reveal).findByText(/Copy failed/)).toBeInTheDocument();
+    expect(places.filter((at) => /^Copy failed/.test(at.textContent ?? ''))).toHaveLength(1);
   });
 
   it('asks for the password to regenerate, and keeps the question open after a wrong one', async () => {
@@ -160,6 +165,39 @@ describe('ApiKeysSection', () => {
     fireEvent.click(within(confirm).getByRole('button', { name: 'Regenerate' }));
     expect(await screen.findByRole('dialog', { name: 'Your new key' })).toBeInTheDocument();
     expect(regenerateApiKey).toHaveBeenLastCalledWith('k1', 'right');
+  });
+
+  it('regenerates on Enter in the password box, as its button does', async () => {
+    const user = userEvent.setup();
+    regenerateApiKey.mockResolvedValueOnce({ apiKey: KEY, key: 'cozy_replaced' });
+    render(<ApiKeysSection />);
+    await user.click(await screen.findByRole('button', { name: 'Regenerate Party dashboard' }));
+    const confirm = await screen.findByRole('dialog', { name: 'Regenerate this key?' });
+
+    await user.click(within(confirm).getByLabelText('Current password'));
+    await user.keyboard('{Enter}');
+    expect(await within(confirm).findByRole('alert')).toHaveTextContent('Enter your current password');
+    expect(regenerateApiKey).not.toHaveBeenCalled();
+
+    await user.keyboard('right{Enter}');
+    expect(await screen.findByRole('dialog', { name: 'Your new key' })).toBeInTheDocument();
+    expect(regenerateApiKey.mock.calls).toEqual([['k1', 'right']]);
+  });
+
+  it('regenerates once however often Enter is pressed meanwhile', async () => {
+    const user = userEvent.setup();
+    let answer: (made: unknown) => void = () => undefined;
+    regenerateApiKey.mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+    render(<ApiKeysSection />);
+    await user.click(await screen.findByRole('button', { name: 'Regenerate Party dashboard' }));
+    const confirm = await screen.findByRole('dialog', { name: 'Regenerate this key?' });
+
+    await user.click(within(confirm).getByLabelText('Current password'));
+    await user.keyboard('right{Enter}{Enter}');
+    expect(regenerateApiKey).toHaveBeenCalledTimes(1);
+
+    await act(async () => { answer({ apiKey: KEY, key: 'cozy_replaced' }); });
+    expect(await screen.findByRole('dialog', { name: 'Your new key' })).toBeInTheDocument();
   });
 
   it('sends the password with a change only when one was typed', async () => {
@@ -261,6 +299,10 @@ describe('ApiKeysSection', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Edit Party dashboard' }));
     const dialog = await screen.findByRole('dialog', { name: 'Edit API key' });
     expect(within(dialog).getByText(/a permission your account can no longer use/)).toBeInTheDocument();
+    // There as the window opens, too late for a place that is listened at: the box the window opens in says it.
+    expect(within(dialog).getByRole('textbox', { name: 'Name' })).toHaveAccessibleDescription(
+      'This key holds a permission your account can no longer use. Saving removes it.'
+    );
     fireEvent.click(within(dialog).getByRole('button', { name: 'Save changes' }));
     await waitFor(() => expect(updateApiKey).toHaveBeenCalled());
     expect(updateApiKey.mock.calls[0][1].permissions).toEqual({ campaigns: 'read' });
@@ -314,5 +356,28 @@ describe('ApiKeysSection', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Revoke' }));
     await waitFor(() => expect(deleteApiKey).toHaveBeenCalledWith('k1'));
     expect(await screen.findByText('You have no API keys yet.')).toBeInTheDocument();
+  });
+
+  it('keeps the keyboard in the list after a key is revoked, and on its heading after the last', async () => {
+    listApiKeys.mockResolvedValue({ apiKeys: [KEY, { ...KEY, id: 'k2', name: 'Dice log' }, { ...KEY, id: 'k3', name: 'Map backup' }] });
+    deleteApiKey.mockResolvedValue(undefined);
+    render(<ApiKeysSection />);
+    const revoke = async (name: string) => {
+      const opener = await screen.findByRole('button', { name: `Revoke ${name}` });
+      opener.focus();
+      fireEvent.click(opener);
+      const answer = await screen.findByRole('button', { name: 'Revoke' });
+      answer.focus();
+      fireEvent.click(answer);
+      await waitFor(() => expect(opener).not.toBeInTheDocument());
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    };
+    const rowOf = (name: string) => screen.getByText(name).closest('li');
+    await revoke('Dice log');
+    expect(rowOf('Map backup')).toHaveFocus();
+    await revoke('Map backup');
+    expect(rowOf('Party dashboard')).toHaveFocus();
+    await revoke('Party dashboard');
+    expect(screen.getByRole('heading', { name: 'API Keys' })).toHaveFocus();
   });
 });

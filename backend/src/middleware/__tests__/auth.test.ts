@@ -14,7 +14,7 @@ import { requireAuth, requireAdmin, requireRole } from '../auth';
 
 interface Answer {
   status?: number;
-  body?: { error?: string; message?: string };
+  body?: { error?: string; message?: string; code?: string };
   nexted: boolean;
 }
 
@@ -51,13 +51,15 @@ describe.each([
     const answer = run(guard, {});
     expect(answer.nexted).toBe(false);
     expect(answer.status).toBe(401);
+    // What a page tells it from a wrong password or code by, which is 401 too.
+    expect(answer.body?.code).toBe('NOT_SIGNED_IN');
   });
 
   it('refuses a session still waiting at the two-factor step, even one holding a user id', () => {
     const answer = run(guard, { ...signedInAdmin, mfaPending: true, mfaPendingUserId: 'u1' });
     expect(answer.nexted).toBe(false);
     expect(answer.status).toBe(401);
-    expect(answer.body?.message).toBe('MFA verification required. Please complete MFA login.');
+    expect(answer.body).toMatchObject({ code: 'NOT_SIGNED_IN', message: 'MFA verification required. Please complete MFA login.' });
   });
 });
 

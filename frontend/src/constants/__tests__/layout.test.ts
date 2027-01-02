@@ -100,3 +100,15 @@ describe('the short screen query', () => {
     expect(variants).toEqual([SHORT_SCREEN_QUERY]);
   });
 });
+
+describe('the phone: variant', () => {
+  // Narrower than Tailwind's sm, as its max-sm: asks, or a short screen: one
+  // variant, so a class for a phone held upright is there on its side too.
+  it("is a screen narrower than Tailwind's sm, or a short one", () => {
+    const variants = Object.entries(SOURCES)
+      .filter(([file]) => file.endsWith('.css'))
+      .flatMap(([, css]) => [...css.matchAll(/@custom-variant\s+phone\s+\{\s*@media\s+([^{]+?)\s*\{/g)].map((m) => m[1]));
+    const sm = /--breakpoint-sm\s*:\s*([^;}]+)/.exec(tailwindTheme)?.[1].trim();
+    expect(variants).toEqual([`(width < ${sm}), ${SHORT_SCREEN_QUERY}`]);
+  });
+});

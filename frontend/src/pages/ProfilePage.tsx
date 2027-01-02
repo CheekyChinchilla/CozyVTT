@@ -3,7 +3,7 @@
 // Protected route - requires authentication
 // ============================================
 
-import { useState, useRef, useCallback, useEffect, useId } from 'react';
+import { useState, useRef, useCallback, useEffect, useId, type ReactNode } from 'react';
 import { useNavigate } from 'react-router';
 import { useAuth } from '@/contexts/AuthContext';
 import { useTheme } from '@/contexts/ThemeContext';
@@ -17,6 +17,7 @@ import ThemePicker, { DEFAULT_CUSTOM_COLORS, type ThemePickerColors } from '@/co
 import { AssetType } from '@/types';
 import type { UserPreferences } from '@/types';
 import { useServerConfigQuery } from '@/hooks/queries';
+import { useLeavePage } from '@/hooks/useLeaveGuard';
 import { getUploadLimit, formatUploadLimit } from '@/utils/uploadLimits';
 import {
   Upload,
@@ -35,13 +36,21 @@ import CurrentPasswordInput from '@/components/profile/CurrentPasswordInput';
 import CurrentPasswordLabel from '@/components/profile/CurrentPasswordLabel';
 import Button from '@/components/ui/Button';
 import Modal from '@/components/ui/Modal';
+import KeptWhileSignedOut from '@/components/common/KeptWhileSignedOut';
+import SignedOutNotice from '@/components/common/SignedOutNotice';
+import ErrorLine from '@/components/common/ErrorLine';
 import { AboutButton } from '@/components/common/AboutDialog';
+import SignInAgain from '@/components/common/SignInAgain';
 import { cn } from '@/utils/cn';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
+import { useSignedOut } from '@/hooks/useSignedOut';
+import { useUnsavedWorkGuard } from '@/hooks/useUnsavedWorkGuard';
 import { SIDEWAYS_QUERY } from '@/constants/layout';
-import { apiErrorMessage } from '@/utils/errors';
+import { apiErrorMessage, signInHasEnded } from '@/utils/errors';
+import { saidByNotice } from '@/utils/signedOut';
 import { isStrongPassword } from '@/utils/validation';
-import { DISPLAY_NAME_MIN_LENGTH, DISPLAY_NAME_MAX_LENGTH } from '@/constants/accountLimits';
+import { BIO_MAX_LENGTH, DISPLAY_NAME_MIN_LENGTH, DISPLAY_NAME_MAX_LENGTH } from '@/constants/accountLimits';
+import { unlessBusy } from '@/utils/unlessBusy';
 
 /** How long a dragged custom colour has to stay put before it is saved. */
 const PREFS_SAVE_DELAY_MS = 400;
@@ -246,7 +255,7 @@ function AvatarCropModal({ imageSrc, onConfirm, onClose }: AvatarCropModalProps)
             onKeyDown={handleKeyDown}
             className={cn(
               'relative aspect-square rounded-full overflow-hidden border-2 border-moss-green/30',
-              'touch-none cursor-grab active:cursor-grabbing focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand',
+              'touch-none cursor-grab active:cursor-grabbing focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand-ink',
               sideways ? 'w-[min(300px,calc(90dvh-7.5rem))]' : 'w-[min(300px,100%,calc(90dvh-18rem))]'
             )}
           >
@@ -277,7 +286,7 @@ function AvatarCropModal({ imageSrc, onConfirm, onClose }: AvatarCropModalProps)
               step={0.05}
               value={zoom}
               onChange={(e) => handleZoomChange(Number(e.target.value))}
-              className="flex-1 min-w-0 accent-moss-green touch-target"
+              className="flex-1 min-w-0 touch-target"
             />
             <ZoomIn className="w-4 h-4 text-stone-gray shrink-0" aria-hidden="true" />
           </div>
@@ -316,17 +325,24 @@ function SaveBar({
 }) {
   return (
     <div className="flex items-center gap-3 pt-4 border-t border-moss-green/10 mt-4">
-      {error && <p className="text-xs text-danger-ink flex-1">{error}</p>}
-      {success && (
-        <p className="text-xs text-brand-ink flex items-center gap-1 flex-1">
-          <CheckCircle className="w-3.5 h-3.5" /> {success}
-        </p>
-      )}
-      {!error && !success && <span className="flex-1" />}
-      <Button type="button" onClick={onCancel} disabled={saving} variant="secondary" className="text-sm py-1.5 px-3">
+      {error && <p role="alert" className="text-xs text-danger-ink flex-1 has-[.notice-target]:py-3">{error}<SignInAgain /></p>}
+      {/* It stays in the page, so that a screen reader reads what comes into it.
+          With nothing to say it holds the buttons to the right. */}
+      <p
+        aria-live="polite"
+        aria-atomic="true"
+        className={success ? 'text-xs text-brand-ink flex items-center gap-1 flex-1' : error ? 'empty:no-room' : 'flex-1'}
+      >
+        {success ? (
+          <>
+            <CheckCircle className="w-3.5 h-3.5" /> {success}
+          </>
+        ) : null}
+      </p>
+      <Button type="button" onClick={onCancel} disabled={saving} aria-label="Cancel editing your profile" variant="secondary" className="text-sm py-1.5 px-3">
         Cancel
       </Button>
-      <Button type="button" onClick={onSave} disabled={saving} className="text-sm py-1.5 px-3 flex items-center gap-2">
+      <Button type="button" onClick={onSave} busy={saving} className="text-sm py-1.5 px-3 flex items-center gap-2">
         {saving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
         Save Changes
       </Button>
@@ -338,12 +354,24 @@ function SaveBar({
 // Main Page
 // ============================================
 
+/** The caption over a profile field: a label while there is a box for it to name, plain text while the value is only shown. */
+function FieldCaption({ boxId, children }: { boxId?: string; children: ReactNode }) {
+  const className = 'block text-xs font-medium text-stone-gray mb-1';
+  return boxId
+    ? <label htmlFor={boxId} className={className}>{children}</label>
+    : <span className={className}>{children}</span>;
+}
+
 export default function ProfilePage() {
   const { user, logout, refreshUser, changePassword } = useAuth();
   const { data: serverConfig } = useServerConfigQuery();
   const { appearance: systemAppearance, applyUserPreferences } = useTheme();
   const navigate = useNavigate();
+  const leavePage = useLeavePage();
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  // The labels below name their boxes by ids made from this.
+  const fieldId = useId();
 
   // ── Profile info edit ──
   const [editingProfile, setEditingProfile] = useState(false);
@@ -352,6 +380,10 @@ export default function ProfilePage() {
   const [profileSaving, setProfileSaving] = useState(false);
   const [profileSuccess, setProfileSuccess] = useState('');
   const [profileError, setProfileError] = useState('');
+
+  // Saved with the ends trimmed, so those alone are no change.
+  const profileUnsaved = editingProfile && user !== null && (displayName.trim() !== user.displayName || bio.trim() !== (user.bio ?? ''));
+  const signedOut = useUnsavedWorkGuard(profileUnsaved);
 
   // ── Avatar crop ──
   const [cropSrc, setCropSrc] = useState<string | null>(null);
@@ -381,6 +413,8 @@ export default function ProfilePage() {
   const prefsRef = useRef<UserPreferences>({});
   // Changes not yet sent, and the timer that sends them (see savePref).
   const unsentPrefsRef = useRef<Partial<UserPreferences>>({});
+  // From a change until the server has it, so a lost sign-in does not take it.
+  const [prefsUnsaved, setPrefsUnsaved] = useState(false);
   const sendTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Which save is the latest: an answer to an older one is ignored.
   const saveCountRef = useRef(0);
@@ -403,8 +437,7 @@ export default function ProfilePage() {
 
   // ── Logout ──
   const handleLogout = async () => {
-    await logout();
-    navigate('/auth/login');
+    if (await logout()) navigate('/auth/login', { replace: true });
   };
 
   // ──────────────────────────────────────────
@@ -435,7 +468,7 @@ export default function ProfilePage() {
       setProfileError(`Display name must be ${DISPLAY_NAME_MAX_LENGTH} characters or fewer`);
       return;
     }
-    if (bio.length > 500) {
+    if (bio.length > BIO_MAX_LENGTH) {
       setProfileError('Bio must be 500 characters or less');
       return;
     }
@@ -451,7 +484,8 @@ export default function ProfilePage() {
       setProfileSuccess('Profile updated!');
       setTimeout(() => { setProfileSuccess(''); setEditingProfile(false); }, 1500);
     } catch (err) {
-      setProfileError(apiErrorMessage(err) || 'Failed to update profile');
+      if (saidByNotice(err)) return;
+      setProfileError(apiErrorMessage(err) || 'Failed to update profile. Try again.');
     } finally {
       setProfileSaving(false);
     }
@@ -498,6 +532,7 @@ export default function ProfilePage() {
     }
 
     setAvatarUploading(true);
+    setAvatarError('');
     try {
       const file = new File([blob], 'avatar.jpg', { type: 'image/jpeg' });
       // Show preview immediately
@@ -507,7 +542,7 @@ export default function ProfilePage() {
       setAvatarSuccess('Avatar updated!');
       setTimeout(() => setAvatarSuccess(''), 3000);
     } catch (err) {
-      setAvatarError(apiErrorMessage(err) || 'Failed to upload avatar');
+      setAvatarError(apiErrorMessage(err) || 'Failed to upload avatar. Try again.');
       setAvatarPreview(null);
     } finally {
       setAvatarUploading(false);
@@ -525,7 +560,7 @@ export default function ProfilePage() {
       setAvatarSuccess('Avatar removed');
       setTimeout(() => setAvatarSuccess(''), 3000);
     } catch (err) {
-      setAvatarError(apiErrorMessage(err) || 'Failed to remove avatar');
+      setAvatarError(apiErrorMessage(err) || 'Failed to remove avatar. Try again.');
     } finally {
       setAvatarUploading(false);
     }
@@ -554,7 +589,8 @@ export default function ProfilePage() {
       setPwConfirm('');
       setTimeout(() => setPwSuccess(''), 4000);
     } catch (err) {
-      setPwError(apiErrorMessage(err) || 'Failed to change password');
+      if (saidByNotice(err)) return;
+      setPwError(apiErrorMessage(err) || 'Failed to change password. Try again.');
     } finally {
       setPwSaving(false);
     }
@@ -574,7 +610,7 @@ export default function ProfilePage() {
         prefsRef.current = fetched ?? {};
         setPrefs(prefsRef.current);
       } catch (err) {
-        if (!cancelled) setPrefsError(apiErrorMessage(err) || 'Failed to load preferences');
+        if (!cancelled) setPrefsError(apiErrorMessage(err) || 'Failed to load preferences. Reload the page to try again.');
       } finally {
         if (!cancelled) setPrefsLoaded(true);
       }
@@ -595,6 +631,7 @@ export default function ProfilePage() {
       try {
         const persisted = await api.updateUserPreferences(user.id, updates);
         if (count !== saveCountRef.current) return;
+        setPrefsUnsaved(Object.keys(unsentPrefsRef.current).length > 0);
         prefsRef.current = persisted;
         setPrefs(persisted);
         // Refresh AuthContext so user.preferences in /auth/me stays in sync —
@@ -606,7 +643,14 @@ export default function ProfilePage() {
         if (savedTimerRef.current) clearTimeout(savedTimerRef.current);
         savedTimerRef.current = setTimeout(() => setPrefsSaved(false), 2000);
       } catch (err) {
-        if (count === saveCountRef.current) setPrefsError(apiErrorMessage(err) || 'Failed to save preferences');
+        if (signInHasEnded(err)) {
+          // Sent again once signed in, beneath anything changed since.
+          unsentPrefsRef.current = { ...updates, ...unsentPrefsRef.current };
+          setPrefsUnsaved(true);
+        } else if (count === saveCountRef.current) {
+          setPrefsUnsaved(Object.keys(unsentPrefsRef.current).length > 0);
+          setPrefsError(apiErrorMessage(err) || 'Failed to save preferences. Try again.');
+        }
       } finally {
         if (count === saveCountRef.current) setPrefsSaving(false);
       }
@@ -630,7 +674,7 @@ export default function ProfilePage() {
    * the colour picker changes many times a second, so `wait` holds the save
    * until the changes stop for PREFS_SAVE_DELAY_MS, and sends them as one.
    * On failure the error is shown and the value kept; reloading the page
-   * reconciles.
+   * reconciles. Signed out, the change waits here and is sent once signed in.
    */
   const savePref = useCallback(
     (updates: Partial<UserPreferences>, { wait = false }: { wait?: boolean } = {}) => {
@@ -640,6 +684,7 @@ export default function ProfilePage() {
       prefsRef.current = merged;
       setPrefs(merged);
       applyUserPreferences(merged);
+      setPrefsUnsaved(true);
 
       unsentPrefsRef.current = { ...unsentPrefsRef.current, ...updates };
       if (sendTimerRef.current) clearTimeout(sendTimerRef.current);
@@ -656,6 +701,12 @@ export default function ProfilePage() {
   const sendUnsentPrefsRef = useRef(sendUnsentPrefs);
   sendUnsentPrefsRef.current = sendUnsentPrefs;
   useEffect(() => () => sendUnsentPrefsRef.current(), []);
+  const isSignedOut = useSignedOut();
+  const wasSignedOut = useRef(isSignedOut);
+  useEffect(() => {
+    if (wasSignedOut.current && !isSignedOut) sendUnsentPrefsRef.current();
+    wasSignedOut.current = isSignedOut;
+  }, [isSignedOut]);
 
   useEffect(() => {
     return () => {
@@ -681,10 +732,11 @@ export default function ProfilePage() {
     setDeleting(true);
     try {
       await profileService.deleteAccount(deletePassword);
-      await logout();
-      navigate('/auth/login');
+      await logout({ accountGone: true });
+      navigate('/auth/login', { replace: true });
     } catch (err) {
-      setDeleteError(apiErrorMessage(err) || 'Failed to delete account');
+      if (saidByNotice(err)) return;
+      setDeleteError(apiErrorMessage(err) || 'Failed to delete account. Try again.');
     } finally {
       setDeleting(false);
     }
@@ -706,7 +758,7 @@ export default function ProfilePage() {
       <header className="bg-moss-green/10 border-b border-moss-green/20">
         <div className="max-w-4xl mx-auto px-4 py-5 flex items-center gap-4">
           <button
-            onClick={() => navigate('/dashboard')}
+            onClick={() => leavePage('/dashboard')}
             className="p-2 rounded-lg hover:bg-moss-green/10 transition-colors text-brand-ink"
             aria-label="Back to dashboard"
           >
@@ -732,6 +784,8 @@ export default function ProfilePage() {
             )}
           </div>
 
+          {signedOut && <SignedOutNotice then="then come back and press Save Changes." />}
+
           <div className="flex items-start gap-6">
             {/* Avatar */}
             <div className="shrink-0">
@@ -740,7 +794,7 @@ export default function ProfilePage() {
               <button
                 type="button"
                 aria-label={avatarDisplayUrl ? 'Change avatar' : 'Choose avatar'}
-                className="relative group block cursor-pointer rounded-full focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand"
+                className="relative group block cursor-pointer rounded-full focus:outline-hidden focus-visible:ring-2 focus-visible:ring-brand-ink"
                 onClick={() => fileInputRef.current?.click()}
               >
                 {avatarDisplayUrl ? (
@@ -772,26 +826,28 @@ export default function ProfilePage() {
               {avatarDisplayUrl && !avatarPreview && (
                 <button
                   type="button"
-                  onClick={handleRemoveAvatar}
-                  disabled={avatarUploading}
+                  onClick={unlessBusy(avatarUploading, handleRemoveAvatar)}
+                  aria-disabled={avatarUploading}
                   className="mt-2 block w-20 text-center text-xs text-stone-gray hover:text-danger-ink underline disabled:opacity-50"
                 >
                   Remove Avatar
                 </button>
               )}
-              {avatarError && <p className="mt-1 text-xs text-danger-ink max-w-20">{avatarError}</p>}
-              {avatarSuccess && (
-                <p className="mt-1 text-xs text-brand-ink flex items-center gap-1">
-                  <CheckCircle className="w-3 h-3" /> {avatarSuccess}
-                </p>
-              )}
+              {avatarError && <p role="alert" className="mt-1 text-xs text-danger-ink max-w-20 has-[.notice-target]:py-3">{avatarError}<SignInAgain /></p>}
+              <p aria-live="polite" aria-atomic="true" className={avatarSuccess ? 'mt-1 text-xs text-brand-ink flex items-center gap-1' : 'empty:no-room'}>
+                {avatarSuccess ? (
+                  <>
+                    <CheckCircle className="w-3 h-3" /> {avatarSuccess}
+                  </>
+                ) : null}
+              </p>
             </div>
 
             {/* Fields */}
             <div className="flex-1 space-y-4">
               {/* Display name */}
               <div>
-                <label htmlFor="profile-display-name" className="block text-xs font-medium text-stone-gray mb-1">Display Name</label>
+                <FieldCaption boxId={editingProfile ? 'profile-display-name' : undefined}>Display Name</FieldCaption>
                 {editingProfile ? (
                   <>
                     <input
@@ -803,7 +859,7 @@ export default function ProfilePage() {
                       className="input-cozy w-full"
                       autoFocus
                     />
-                    <p className="text-xs text-warm-gray/70 mt-0.5 text-right">{displayName.length}/{DISPLAY_NAME_MAX_LENGTH}</p>
+                    <p className="text-xs text-warm-gray mt-0.5 text-right">{displayName.length}/{DISPLAY_NAME_MAX_LENGTH}</p>
                   </>
                 ) : (
                   <p className="text-brand-ink font-medium">{user?.displayName}</p>
@@ -812,7 +868,7 @@ export default function ProfilePage() {
 
               {/* Email */}
               <div>
-                <label className="block text-xs font-medium text-stone-gray mb-1">Email</label>
+                <FieldCaption>Email</FieldCaption>
                 <p className="text-brand-ink break-all">{user?.email}</p>
                 {user && (
                   <ChangeEmailForm
@@ -827,7 +883,7 @@ export default function ProfilePage() {
 
               {/* Role (read-only) */}
               <div>
-                <label className="block text-xs font-medium text-stone-gray mb-1">Platform Role</label>
+                <FieldCaption>Platform Role</FieldCaption>
                 <span className="inline-block px-2 py-0.5 rounded-sm text-xs font-medium bg-moss-green/10 text-brand-ink border border-moss-green/20">
                   {user?.platformRole}
                 </span>
@@ -835,24 +891,25 @@ export default function ProfilePage() {
 
               {/* Bio */}
               <div>
-                <label className="block text-xs font-medium text-stone-gray mb-1">
+                <FieldCaption boxId={editingProfile ? `${fieldId}-bio` : undefined}>
                   Bio <span className="font-normal text-warm-gray">(optional)</span>
-                </label>
+                </FieldCaption>
                 {editingProfile ? (
                   <>
                     <textarea
+                      id={`${fieldId}-bio`}
                       value={bio}
                       onChange={(e) => setBio(e.target.value)}
-                      maxLength={500}
+                      maxLength={BIO_MAX_LENGTH}
                       rows={3}
                       placeholder="Tell the table a bit about yourself..."
                       className="input-cozy w-full resize-none text-sm"
                     />
-                    <p className="text-xs text-warm-gray/70 mt-0.5 text-right">{bio.length}/500</p>
+                    <p className="text-xs text-warm-gray mt-0.5 text-right">{bio.length}/{BIO_MAX_LENGTH}</p>
                   </>
                 ) : (
                   <p className="text-sm text-warm-gray">
-                    {user?.bio || <span className="italic opacity-60">No bio yet.</span>}
+                    {user?.bio || <span className="italic">No bio yet.</span>}
                   </p>
                 )}
               </div>
@@ -894,19 +951,27 @@ export default function ProfilePage() {
           <div className="border-t border-moss-green/10 pt-6" hidden={user?.hasPassword === false}>
             <h3 className="text-sm font-semibold text-brand-ink mb-4">Change Password</h3>
             <form onSubmit={handleChangePassword} className="space-y-3 max-w-sm">
+              <KeptWhileSignedOut typed={pwCurrent !== '' || pwNew !== '' || pwConfirm !== ''} then="then come back and press Change Password." />
               {pwError && (
-                <div className="p-3 rounded-lg bg-danger/10 border border-danger/30 text-sm text-danger-ink">{pwError}</div>
+                <ErrorLine className="p-3 rounded-lg bg-danger/10 border border-danger/30 text-sm text-danger-ink">{pwError}<SignInAgain /></ErrorLine>
               )}
-              {pwSuccess && (
-                <div className="p-3 rounded-lg bg-success/10 border border-success/30 text-sm text-success-ink flex items-center gap-2">
-                  <CheckCircle className="w-4 h-4" /> {pwSuccess}
-                </div>
-              )}
+              <div
+                aria-live="polite"
+                aria-atomic="true"
+                className={pwSuccess ? 'p-3 rounded-lg bg-success/10 border border-success/30 text-sm text-success-ink flex items-center gap-2' : 'empty:no-room'}
+              >
+                {pwSuccess ? (
+                  <>
+                    <CheckCircle className="w-4 h-4" /> {pwSuccess}
+                  </>
+                ) : null}
+              </div>
 
               <div>
-                <label className="block text-xs font-medium text-stone-gray mb-1">Current Password</label>
+                <label htmlFor={`${fieldId}-current-password`} className="block text-xs font-medium text-stone-gray mb-1">Current Password</label>
                 <div className="relative">
                   <input
+                    id={`${fieldId}-current-password`}
                     type={showPwCurrent ? 'text' : 'password'}
                     value={pwCurrent}
                     onChange={(e) => setPwCurrent(e.target.value)}
@@ -917,7 +982,7 @@ export default function ProfilePage() {
                   <button
                     type="button"
                     onClick={() => setShowPwCurrent((v) => !v)}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-stone-gray/50 hover:text-stone-gray"
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-stone-gray hover:text-ink"
                     aria-label={showPwCurrent ? 'Hide current password' : 'Show current password'}
                   >
                     {showPwCurrent ? <EyeOff className="w-4 h-4" aria-hidden="true" /> : <Eye className="w-4 h-4" aria-hidden="true" />}
@@ -926,9 +991,10 @@ export default function ProfilePage() {
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-stone-gray mb-1">New Password</label>
+                <label htmlFor={`${fieldId}-new-password`} className="block text-xs font-medium text-stone-gray mb-1">New Password</label>
                 <div className="relative">
                   <input
+                    id={`${fieldId}-new-password`}
                     type={showPwNew ? 'text' : 'password'}
                     value={pwNew}
                     onChange={(e) => setPwNew(e.target.value)}
@@ -939,7 +1005,7 @@ export default function ProfilePage() {
                   <button
                     type="button"
                     onClick={() => setShowPwNew((v) => !v)}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-stone-gray/50 hover:text-stone-gray"
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-stone-gray hover:text-ink"
                     aria-label={showPwNew ? 'Hide new password' : 'Show new password'}
                   >
                     {showPwNew ? <EyeOff className="w-4 h-4" aria-hidden="true" /> : <Eye className="w-4 h-4" aria-hidden="true" />}
@@ -948,23 +1014,27 @@ export default function ProfilePage() {
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-stone-gray mb-1">Confirm New Password</label>
+                <label htmlFor={`${fieldId}-confirm-password`} className="block text-xs font-medium text-stone-gray mb-1">Confirm New Password</label>
                 <input
+                  id={`${fieldId}-confirm-password`}
                   type="password"
                   value={pwConfirm}
                   onChange={(e) => setPwConfirm(e.target.value)}
-                  className={`input-cozy w-full ${pwConfirm && pwNew !== pwConfirm ? 'border-danger/60' : ''}`}
+                  className="input-cozy w-full"
                   placeholder="Repeat new password"
                   autoComplete="new-password"
+                  aria-invalid={!!pwConfirm && pwNew !== pwConfirm}
+                  aria-describedby={pwConfirm && pwNew !== pwConfirm ? `${fieldId}-confirm-error` : undefined}
                 />
                 {pwConfirm && pwNew !== pwConfirm && (
-                  <p className="text-xs text-danger-ink mt-0.5">Passwords do not match</p>
+                  <p id={`${fieldId}-confirm-error`} className="text-xs text-danger-ink mt-0.5">Passwords do not match</p>
                 )}
               </div>
 
               <Button
                 type="submit"
-                disabled={pwSaving || !pwCurrent || !pwNew || !pwConfirm}
+                busy={pwSaving}
+                disabled={!pwCurrent || !pwNew || !pwConfirm}
                 className="text-sm py-2 px-4 flex items-center gap-2"
               >
                 {pwSaving && <Loader2 className="w-4 h-4 animate-spin" />}
@@ -985,18 +1055,25 @@ export default function ProfilePage() {
             </div>
             <div className="flex items-center gap-2">
               {prefsSaving && <Loader2 className="w-3.5 h-3.5 animate-spin text-warm-gray" />}
-              {prefsSaved && !prefsSaving && (
-                <p className="text-xs text-brand-ink flex items-center gap-1">
-                  <CheckCircle className="w-3.5 h-3.5" /> Saved
-                </p>
-              )}
+              <p aria-live="polite" aria-atomic="true" className={prefsSaved && !prefsSaving ? 'text-xs text-brand-ink flex items-center gap-1' : 'empty:no-room'}>
+                {prefsSaved && !prefsSaving ? (
+                  <>
+                    <CheckCircle className="w-3.5 h-3.5" /> Saved
+                  </>
+                ) : null}
+              </p>
             </div>
           </div>
 
+          <KeptWhileSignedOut
+            typed={prefsUnsaved}
+            kept="Your theme, colors and font are still here, but they can't be saved until you sign in again."
+            then="then come back: they are saved by themselves."
+          />
           {prefsError && (
-            <div className="bg-danger/10 border border-danger/30 text-danger-ink rounded-lg p-3 text-sm">
-              {prefsError}
-            </div>
+            <ErrorLine className="bg-danger/10 border border-danger/30 text-danger-ink rounded-lg p-3 text-sm">
+              {prefsError}<SignInAgain />
+            </ErrorLine>
           )}
 
           {!prefsLoaded ? (
@@ -1088,31 +1165,35 @@ export default function ProfilePage() {
                   </div>
                 </div>
 
+                <KeptWhileSignedOut typed={deletePassword !== '' || deleteConfirmText !== ''} then="then come back and press Delete My Account." />
                 {deleteError && (
-                  <p className="text-sm text-danger-ink bg-danger/10 border border-danger/30 rounded-sm p-2">{deleteError}</p>
+                  <ErrorLine className="text-sm text-danger-ink bg-danger/10 border border-danger/30 rounded-sm p-3">{deleteError}<SignInAgain /></ErrorLine>
                 )}
 
                 <div>
-                  <label className="block text-xs font-medium text-danger-ink mb-1">
+                  <label htmlFor={`${fieldId}-delete-word`} className="block text-xs font-medium text-danger-ink mb-1">
                     Type <strong>DELETE</strong> to confirm
                   </label>
                   <input
+                    // No shared limit: it confirms a deletion.
+                    id={`${fieldId}-delete-word`}
                     type="text"
                     aria-label="Type DELETE to confirm"
                     value={deleteConfirmText}
                     onChange={(e) => setDeleteConfirmText(e.target.value)}
-                    className="input-cozy w-full border-danger/30 focus:ring-danger"
+                    className="input-cozy w-full"
                     placeholder="DELETE"
                     autoComplete="off"
                   />
                 </div>
 
                 <div>
-                  <CurrentPasswordLabel className="block text-xs font-medium text-danger-ink mb-1">Your Password</CurrentPasswordLabel>
+                  <CurrentPasswordLabel htmlFor={`${fieldId}-delete-password`} className="block text-xs font-medium text-danger-ink mb-1">Your Password</CurrentPasswordLabel>
                   <CurrentPasswordInput
+                    id={`${fieldId}-delete-password`}
                     value={deletePassword}
                     onValue={setDeletePassword}
-                    className="input-cozy w-full border-danger/30 focus:ring-danger"
+                    className="input-cozy w-full"
                     placeholder="Enter your password"
                   />
                 </div>
@@ -1122,13 +1203,16 @@ export default function ProfilePage() {
                     type="button"
                     onClick={() => { setDeleteConfirmOpen(false); setDeletePassword(''); setDeleteConfirmText(''); setDeleteError(''); }}
                     disabled={deleting}
+                    aria-label="Cancel deleting your account"
                     variant="secondary" className="flex-1 text-sm"
                   >
                     Cancel
                   </Button>
                   <button
                     type="submit"
-                    disabled={deleting || deleteConfirmText !== 'DELETE' || !deletePassword}
+                    aria-disabled={deleting}
+                    disabled={deleteConfirmText !== 'DELETE' || !deletePassword}
+                    onClick={unlessBusy(deleting)}
                     className="flex-1 flex items-center justify-center gap-2 py-2 px-4 rounded-lg bg-danger-fill hover:bg-danger-fill text-white text-sm font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     {deleting && <Loader2 className="w-4 h-4 animate-spin" />}

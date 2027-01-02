@@ -56,6 +56,7 @@ vi.mock('@/services/api', () => {
 vi.mock('../DiceMacroManager', () => ({ default: () => null }));
 
 import DiceRoller from '../DiceRoller';
+import { api } from '@/services/api';
 
 beforeAll(() => {
   Object.defineProperty(HTMLElement.prototype, 'scrollTo', { value: () => undefined, configurable: true });
@@ -146,4 +147,14 @@ it('rolls a saved roll made while the session is paused as its own character, fo
   expect(rollDice).not.toHaveBeenCalled();
   expect(await screen.findByText(/Hobgoblin/)).toBeTruthy();
   expect(screen.getByText(/Longsword attack/)).toBeTruthy();
+});
+
+// They were missing, as for someone who has saved none.
+it('says so when the saved rolls cannot be loaded, and shows them once asked again', async () => {
+  vi.mocked(api.listDiceMacros).mockRejectedValueOnce(new Error('no answer'));
+  render(<DiceRoller />);
+  await waitFor(() => expect(screen.getByText('Your saved rolls could not be loaded.')).toBeInTheDocument());
+  fireEvent.click(screen.getByRole('button', { name: /^Try again/ }));
+  expect(await screen.findByRole('button', { name: 'Longsword' })).toBeInTheDocument();
+  expect(screen.queryByText('Your saved rolls could not be loaded.')).not.toBeInTheDocument();
 });

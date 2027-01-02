@@ -231,12 +231,13 @@ function backendExecLines(rel: string): string[] {
 
 // The backend's memory ceiling was fixed at 512 MB in the compose file, so a
 // server with more memory could not give a large campaign import more room
-// without an override file. It is a setting now, with the old default; below
-// the 256 MB reservation Docker refuses to create the container.
+// without an override file. It is a setting now; below the 256 MB reservation
+// Docker refuses to create the container. What it is when unset is written in
+// each file that tells of it (keepInStep.test.ts).
 describe("the backend's memory limit", () => {
-  it('is BACKEND_MEMORY_LIMIT, 512M when unset, above a 256M reservation', () => {
+  it('is BACKEND_MEMORY_LIMIT, 768M when unset, above a 256M reservation', () => {
     const block = service('docker-compose.yml', 'backend');
-    expect(block).toMatch(/limits:\n {10}memory: \$\{BACKEND_MEMORY_LIMIT:-512M\}\n/);
+    expect(block).toMatch(/limits:\n {10}memory: \$\{BACKEND_MEMORY_LIMIT:-768M\}\n/);
     expect(block).toMatch(/reservations:\n {10}memory: 256M\n/);
   });
 
@@ -317,7 +318,7 @@ describe('the containers', () => {
     const backend = service('docker-compose.yml', 'backend');
     expect(backend).toMatch(/\n {4}read_only: true\n/);
     // A backup's dump of the whole database and a restore's unpacked archive
-    // go to /tmp; in memory they would count against the backend's 512 MB.
+    // go to /tmp; in memory they would count against the backend's memory limit.
     expect(listed(backend, 'tmpfs')).toEqual([]);
     expect(listed(backend, 'volumes')).toContain('backend_tmp:/tmp');
     expect(topLevelVolumes()).toContain('backend_tmp');

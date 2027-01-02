@@ -11,11 +11,15 @@
 
 import { useEffect, useId, useRef, useState } from 'react';
 import { CheckCircle } from 'lucide-react';
+import ErrorLine from '@/components/common/ErrorLine';
+import SignInAgain from '@/components/common/SignInAgain';
 import CurrentPasswordInput from '@/components/profile/CurrentPasswordInput';
 import CurrentPasswordLabel from '@/components/profile/CurrentPasswordLabel';
 import Button from '@/components/ui/Button';
+import KeptWhileSignedOut from '@/components/common/KeptWhileSignedOut';
 import { profileService } from '@/services/profile.service';
 import { apiErrorMessage } from '@/utils/errors';
+import { saidByNotice } from '@/utils/signedOut';
 import { isValidEmail, MAX_EMAIL_LENGTH } from '@/utils/validation';
 
 interface ChangeEmailFormProps {
@@ -107,7 +111,8 @@ export default function ChangeEmailForm({ userId, currentEmail, sendsEmail, onCh
       if (successTimer.current) clearTimeout(successTimer.current);
       successTimer.current = setTimeout(() => setSuccess(''), 6000);
     } catch (err) {
-      refuse(apiErrorMessage(err) || 'Failed to change email');
+      if (saidByNotice(err)) return;
+      refuse(apiErrorMessage(err) || 'Failed to change email. Try again.');
     } finally {
       setSaving(false);
     }
@@ -123,8 +128,9 @@ export default function ChangeEmailForm({ userId, currentEmail, sendsEmail, onCh
 
   const formElement = (
     <form onSubmit={handleSubmit} onKeyDown={handleKeyDown} className="mt-2 space-y-3 max-w-sm" noValidate>
+      <KeptWhileSignedOut typed={newEmail !== '' || password !== ''} then="then come back and press Change Email." />
       {error && (
-        <div role="alert" className="p-3 rounded-lg bg-danger/10 border border-danger/30 text-sm text-danger-ink">{error}</div>
+        <ErrorLine className="p-3 rounded-lg bg-danger/10 border border-danger/30 text-sm text-danger-ink">{error}<SignInAgain /></ErrorLine>
       )}
       <div>
         <label htmlFor={emailId} className="block text-xs font-medium text-stone-gray mb-1">New Email Address</label>
@@ -142,7 +148,7 @@ export default function ChangeEmailForm({ userId, currentEmail, sendsEmail, onCh
         />
       </div>
       <div>
-        <CurrentPasswordLabel htmlFor={passwordId} className="block text-xs font-medium text-stone-gray mb-1">Current Password</CurrentPasswordLabel>
+        <CurrentPasswordLabel htmlFor={passwordId} className="block text-xs font-medium text-stone-gray mb-1">Current Password<span className="sr-only"> to change your email</span></CurrentPasswordLabel>
         <CurrentPasswordInput
           id={passwordId}
           value={password}
@@ -155,7 +161,7 @@ export default function ChangeEmailForm({ userId, currentEmail, sendsEmail, onCh
         <Button type="submit" loading={saving} disabled={!newEmail.trim() || !password} className="text-sm py-1.5 px-3">
           {saving ? 'Changing...' : 'Change Email'}
         </Button>
-        <Button type="button" variant="secondary" onClick={close} disabled={saving} className="text-sm py-1.5 px-3">
+        <Button type="button" variant="secondary" onClick={close} disabled={saving} aria-label="Cancel changing your email" className="text-sm py-1.5 px-3">
           Cancel
         </Button>
       </div>

@@ -465,6 +465,7 @@
       "handlers": [
         "<anonymous>",
         "takePackageUpload",
+        "refuseWhereDatabaseWasReplaced",
         "refuseNulCharacters",
         "<anonymous>"
       ]
@@ -475,6 +476,7 @@
       "handlers": [
         "<anonymous>",
         "takePackageUpload",
+        "refuseWhereDatabaseWasReplaced",
         "refuseNulCharacters",
         "<anonymous>"
       ]
@@ -486,6 +488,7 @@
         "installedPackage",
         "<anonymous>",
         "takePackageUpload",
+        "refuseWhereDatabaseWasReplaced",
         "refuseNulCharacters",
         "<anonymous>"
       ]
@@ -584,7 +587,7 @@
       "path": "/api/campaigns",
       "handlers": [
         "requireAuth",
-        "<anonymous>"
+        "inTheirTurn"
       ]
     },
     {
@@ -612,7 +615,7 @@
         "requireAuth",
         "loadCampaignMembership",
         "requireCampaignMember",
-        "<anonymous>"
+        "inTheirTurn"
       ]
     },
     {
@@ -744,7 +747,7 @@
       "handlers": [
         "requireAuth",
         "requireAdmin",
-        "<anonymous>"
+        "inTheirTurn"
       ]
     },
     {
@@ -939,6 +942,7 @@
         "oneCampaignArchiveAtATime",
         "<anonymous>",
         "takeImportUpload",
+        "refuseWhereDatabaseWasReplaced",
         "refuseNulCharacters",
         "<anonymous>"
       ]
@@ -1028,7 +1032,7 @@
       "path": "/api/characters",
       "handlers": [
         "requireAuth",
-        "<anonymous>"
+        "inTheirTurn"
       ]
     },
     {
@@ -1052,7 +1056,7 @@
       "path": "/api/characters/:id",
       "handlers": [
         "requireAuth",
-        "<anonymous>"
+        "inTheirTurn"
       ]
     },
     {
@@ -1060,7 +1064,7 @@
       "path": "/api/characters/:id/validate",
       "handlers": [
         "requireAuth",
-        "<anonymous>"
+        "inTheirTurn"
       ]
     },
     {
@@ -1068,7 +1072,7 @@
       "path": "/api/characters/:id",
       "handlers": [
         "requireAuth",
-        "<anonymous>"
+        "inTheirTurn"
       ]
     },
     {
@@ -1076,7 +1080,7 @@
       "path": "/api/characters/:id/retired/:partId",
       "handlers": [
         "requireAuth",
-        "<anonymous>"
+        "inTheirTurn"
       ]
     },
     {
@@ -1092,7 +1096,7 @@
       "path": "/api/characters/:id/assign",
       "handlers": [
         "requireAuth",
-        "<anonymous>"
+        "inTheirTurn"
       ]
     },
     {
@@ -1100,7 +1104,7 @@
       "path": "/api/characters/:id/copy",
       "handlers": [
         "requireAuth",
-        "<anonymous>"
+        "inTheirTurn"
       ]
     },
     {
@@ -1116,7 +1120,7 @@
       "path": "/api/character-templates/:id",
       "handlers": [
         "requireAuth",
-        "<anonymous>"
+        "inTheirTurn"
       ]
     },
     {
@@ -1124,7 +1128,7 @@
       "path": "/api/character-templates",
       "handlers": [
         "requireAuth",
-        "<anonymous>"
+        "inTheirTurn"
       ]
     },
     {
@@ -1132,7 +1136,7 @@
       "path": "/api/character-templates/:id",
       "handlers": [
         "requireAuth",
-        "<anonymous>"
+        "inTheirTurn"
       ]
     },
     {
@@ -1140,7 +1144,7 @@
       "path": "/api/character-templates/:id/retired/:partId",
       "handlers": [
         "requireAuth",
-        "<anonymous>"
+        "inTheirTurn"
       ]
     },
     {
@@ -1238,6 +1242,7 @@
         "requireAuth",
         "<anonymous>",
         "<anonymous>",
+        "refuseWhereDatabaseWasReplaced",
         "refuseNulCharacters",
         "<anonymous>",
         "validateFileSize",
@@ -1294,6 +1299,7 @@
         "<anonymous>",
         "<anonymous>",
         "<anonymous>",
+        "refuseWhereDatabaseWasReplaced",
         "refuseNulCharacters",
         "validateFileSize",
         "validateFileType",
@@ -1394,6 +1400,7 @@
         "<anonymous>",
         "<anonymous>",
         "receiveUvtt",
+        "refuseWhereDatabaseWasReplaced",
         "refuseNulCharacters",
         "<anonymous>"
       ]
@@ -1417,7 +1424,7 @@
         "requireAuth",
         "loadCampaignMembership",
         "requireCampaignMember",
-        "<anonymous>"
+        "inTheirTurn"
       ]
     },
     {
@@ -1467,7 +1474,7 @@
         "requireAuth",
         "loadCampaignMembership",
         "requireCampaignMember",
-        "<anonymous>"
+        "inTheirTurn"
       ]
     },
     {
@@ -1567,7 +1574,7 @@
         "requireAuth",
         "loadCampaignMembership",
         "requireCampaignMember",
-        "<anonymous>"
+        "inTheirTurn"
       ]
     },
     {
@@ -1666,7 +1673,7 @@
         "requireAuth",
         "loadCampaignMembership",
         "requireGM",
-        "<anonymous>"
+        "inTheirTurn"
       ]
     },
     {
@@ -1726,7 +1733,7 @@
         "requireAuth",
         "loadCampaignMembership",
         "requireGM",
-        "<anonymous>"
+        "inTheirTurn"
       ]
     },
     {
@@ -1746,7 +1753,7 @@
         "requireAuth",
         "loadCampaignMembership",
         "requireGM",
-        "<anonymous>"
+        "inTheirTurn"
       ]
     },
     {
@@ -1827,7 +1834,7 @@
       "route": false
     },
     {
-      "name": "jsonParser",
+      "name": "readJson",
       "path": "",
       "route": false
     },
@@ -1842,6 +1849,11 @@
       "route": false
     },
     {
+      "name": "countBodyRead",
+      "path": "",
+      "route": false
+    },
+    {
       "name": "refuseNulCharacters",
       "path": "",
       "route": false
@@ -1849,6 +1861,11 @@
     {
       "name": "refuseWhileDatabaseIsReplaced",
       "path": "/api",
+      "route": false
+    },
+    {
+      "name": "noteSignInRead",
+      "path": "",
       "route": false
     },
     {
@@ -1876,12 +1893,22 @@
       "route": false
     },
     {
+      "name": "countAsItsSenders",
+      "path": "/api",
+      "route": false
+    },
+    {
       "name": "requirePasswordChanged",
       "path": "/api",
       "route": false
     },
     {
       "name": "requireAdminMfa",
+      "path": "/api",
+      "route": false
+    },
+    {
+      "name": "countChangesUnderWay",
       "path": "/api",
       "route": false
     },

@@ -145,3 +145,38 @@ describe('computeVisibility', () => {
     expect(isPointVisible({ x: 480, y: 100 }, result)).toBe(false);
   });
 });
+
+// One end that is no number, in the angles sight is cast along, sorts nowhere
+// and leaves the outline open on the viewer's left.
+describe('a wall with no place, and a viewer with none', () => {
+  const NO_PLACE = JSON.parse('[{"x1":"a","y1":null},{"x1":0,"y1":0,"x2":10},{"x1":0,"y1":0,"x2":10,"y2":"ten"},{}]')
+    .map((ends: object): WallSegment => ({ ...wall(0, 0, 0, 0), x2: NaN, ...ends }));
+  const behind = { x: 50, y: 300 };
+
+  it('leaves what stands behind the other walls unseen, few or many', () => {
+    const viewer = { x: 400, y: 300 };
+    const across = wall(200, 0, 200, MAP_H);
+    const many = Array.from({ length: 250 }, (_, i) => wall(700, i, 710, i));
+    for (const walls of [[across, ...NO_PLACE], [across, ...many, ...NO_PLACE]]) {
+      const result = computeVisibility(viewer, walls, MAP_W, MAP_H);
+      expect(isPointVisible(behind, result)).toBe(false);
+      expect(isPointVisible({ x: 300, y: 300 }, result)).toBe(true);
+    }
+  });
+
+  // The canvas draws such a wall where its ends say, and it hides what is behind it there.
+  it('leaves what stands behind a wall whose ends are text or null unseen, few or many', () => {
+    const stored: WallSegment[] = [{ x1: '200', y1: '0', x2: '200', y2: String(MAP_H) }, { x1: 200, y1: null, x2: 200, y2: MAP_H }]
+      .map((ends) => ({ ...wall(0, 0, 0, 0), ...JSON.parse(JSON.stringify(ends)) }));
+    const many = Array.from({ length: 250 }, (_, i) => wall(700, i, 710, i));
+    for (const across of stored) {
+      for (const walls of [[across], [across, ...many]]) {
+        expect(isPointVisible(behind, computeVisibility({ x: 400, y: 300 }, walls, MAP_W, MAP_H))).toBe(false);
+      }
+    }
+  });
+
+  it('sees nothing from a position that is no pair of numbers', () => {
+    expect(computeVisibility({ x: NaN, y: 300 }, [], MAP_W, MAP_H).points).toEqual([]);
+  });
+});

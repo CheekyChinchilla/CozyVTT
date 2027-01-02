@@ -112,8 +112,10 @@ export default function AtmospherePlayer() {
   // Only a non-looping track can end. The GM's client answers for the table:
   // it re-asserts the current vibe's track, or clears the finished one from
   // the stored state so a late joiner does not start it from the top. If the
-  // GM's browser is closed when the track ends, the table stays quiet until
-  // they are back, which is the price of the server not hearing audio.
+  // GM's browser is closed or off the table when the track ends, the table
+  // stays quiet until they are back, which is the price of the server not
+  // hearing audio. Nobody asked for this change, so nobody is told of one
+  // that is not sent.
 
   useEffect(() => {
     const audio = audioRef.current;
@@ -121,7 +123,7 @@ export default function AtmospherePlayer() {
     const onEnded = () => {
       const { isGM, vibeTrackId, volume } = endStateRef.current;
       const target = trackEndTarget(isGM, vibeTrackId);
-      if (target) {
+      if (target && socket.isAtTable()) {
         socket.emitAtmosphereAudioSet({ assetId: target.assetId, volume, loop: true });
       }
     };

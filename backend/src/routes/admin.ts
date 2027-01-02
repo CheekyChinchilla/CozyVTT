@@ -13,12 +13,12 @@ import fs from 'fs/promises';
 import type { FileHandle } from 'fs/promises';
 import path from 'path';
 import multer from 'multer';
-import { Router, type RequestHandler } from 'express';
+import { Router, type Request, type RequestHandler } from 'express';
 import { Prisma } from '@prisma/client';
-import { requireAuth, requireAdmin } from '../middleware/auth';
+import { NOT_SIGNED_IN, requireAuth, requireAdmin } from '../middleware/auth';
 import { assertSignedInSession } from '../middleware/apiKeys';
 import { prisma } from '../config/database';
-import { errorCode, errorMessage, errorStderr } from '../utils/errors';
+import { errorCode, errorMessage, errorStderr, programEnd } from '../utils/errors';
 import {
   getSystemSettings,
   updateSystemSettings,
@@ -26,17 +26,27 @@ import {
 import { sanitizeInput, validateEmail, isSameOriginPath } from '../utils/validation';
 import { UpdateSystemSettingsSchema } from '../validators/systemSettings';
 import { parseDisplayName, MAX_DISPLAY_NAME_LENGTH } from '../validators/users';
-import { hashPassword, sanitizeUser, answeredBusy } from '../services/auth';
-import { isSmtpConfigured, sendTestEmail, sendWelcomeEmail, sendInvitationEmail } from '../services/email';
+import { INSTANCE_NAME_MAX_LENGTH } from '../validators/accountLimits';
+import { firstIssueMessage } from '../validators/issueMessages';
+import { hashPassword, sanitizeUser } from '../services/auth';
+import { LINK_NOT_SENT, beforeAnEmail, isSmtpConfigured, sendTestEmail, sendWelcomeEmail, sendInvitationEmail } from '../services/email';
 import { voidOutstandingResetLinks, issueResetToken } from '../services/passwordResetTokens';
+import { destroyUserLoginSessions, endSignInsMadeMeanwhile } from '../services/sessionStore';
 import { writeAdminLog } from '../services/systemLog';
 import { clearSignInLock } from '../middleware/authLimiters';
 import { hashingPerAddress } from '../middleware/hashingPerAddress';
+import { holdToSignIn, refusalNow } from '../middleware/stillAllowed';
+import { whoSent } from '../services/gmNow';
 import { toJson } from '../utils/prisma-json';
 import { convertStoredHorrorD100Sheets } from '../legacy/storedHorrorD100Sheets';
 import * as loadedGameSystems from '../services/loadedGameSystems';
-import { restartAdminMfaGrace } from '../services/adminMfaPolicy';
-import { buildDumpArgs, buildRestoreArgs, prepareDumpForRestore, pgConnection, type PreparedDump } from '../utils/pgRestore';
+import { resetAdminMfaPolicyCache, restartAdminMfaGrace } from '../services/adminMfaPolicy';
+import { DatabaseReplaced, LIVE_CHANGE, changeThatWaits } from '../services/changeThatWaits';
+import { NOT_AN_ADMIN, NotAnAdminNow, askAdminAgain, beginAsAdmin, changeAsAdmin } from '../services/platformAdmins';
+import { isAdminNow } from '../services/permissions';
+import { SIGN_IN_ASKED } from '../services/signedIn';
+import { keepSignInFromRunningOut } from '../services/signInOfRequest';
+import { buildDumpArgs, buildRestoreArgs, loadCertainlyFailed, prepareDumpForRestore, pgConnection, type PreparedDump } from '../utils/pgRestore';
 import { SERVER_BUILT_PATH, UPLOAD_LIMITS, getUploadsDirectory } from '../utils/fileUtils';
 import { sessionMaxAge, rememberMeMaxAge } from '../config/sessionDurations';
 import { extractArchiveSafely, openArchiveFile, isSafeArchivePath, ArchiveRefusedError, ArchiveLimitError } from '../utils/archive';
@@ -45,19 +55,28 @@ import { writeZipTo, ZipInputError, type ZipEntrySource } from '../utils/zipWrit
 import {
   startRestore,
   startReplacingDatabase,
+  databaseWasReplaced,
   endRestore,
   restoreRunning,
+  restoresInProgress,
   restoreUploadName,
   removeLeftoverRestoreUploads,
 } from '../services/restoreState';
 import { resolveBackupDir, ensureBackupDir } from '../utils/backupDir';
 import { MULTIPART_FIELD_LIMITS, MULTIPART_NAME_CHARSET } from '../utils/multipartLimits';
-import { endEveryLiveSocket, getSocketInstance } from '../websocket/utils';
+import { endEveryLiveSocket, endLiveSockets, getSocketInstance } from '../websocket/utils';
+import { forgetSentMessages } from '../websocket/handlers/chat';
+import { forgetUnwrittenReveals } from '../websocket/handlers/exploration';
 import { clearAllState as clearAllCombatState } from '../websocket/initiativeState';
 import { forgetSetupComplete } from '../middleware/setup';
 import { backupsInProgress } from '../services/backupsInProgress';
 import { uploadsDiskUsage } from '../services/uploadsDisk';
 import logger from '../utils/logger';
+import { waitAMomentFor } from '../utils/backgroundWork';
+import { within } from '../utils/within';
+import { noteDone } from '../utils/whoseWork';
+import { NO_TURN, NotMade, Refused } from '../utils/refused';
+import { route, sendRefusal } from '../middleware/route';
 
 const execFileAsync = promisify(execFile);
 const UPLOADS_DIR = getUploadsDirectory();
@@ -158,61 +177,58 @@ function generateTemporaryPassword(): string {
 // GET /api/admin/stats
 // Returns aggregate counts for the dashboard.
 // ============================================
-router.get('/stats', async (_req, res) => {
-  try {
-    const [
-      userCount,
-      campaignCount,
-      activeCampaignCount,
-      assetStats,
-      activeSessionCount,
-      sessionCount,
-      characterCount,
-      mapCount,
-      assetBreakdownRaw,
-      uploadsDisk,
-    ] = await Promise.all([
-      prisma.user.count(),
-      prisma.campaign.count(),
-      prisma.campaign.count({ where: { status: 'ACTIVE' } }),
-      prisma.asset.aggregate({ _sum: { fileSize: true } }),
-      prisma.session.count({ where: { endedAt: null } }),
-      prisma.session.count(),
-      prisma.character.count(),
-      prisma.map.count(),
-      prisma.asset.groupBy({
-        by: ['type'],
-        _count: { id: true },
-        _sum: { fileSize: true },
-      }),
-      // How full the uploads' disk is, for the dashboard's warning. Null when
-      // it cannot be read. No per-user quota is enforced; this is the check.
-      uploadsDiskUsage(),
-    ]);
+router.get('/stats', route('fetch stats', async (_req, res) => {
+  const [
+    userCount,
+    campaignCount,
+    activeCampaignCount,
+    assetStats,
+    activeSessionCount,
+    sessionCount,
+    characterCount,
+    mapCount,
+    assetBreakdownRaw,
+    uploadsDisk,
+  ] = await Promise.all([
+    prisma.user.count(),
+    prisma.campaign.count(),
+    prisma.campaign.count({ where: { status: 'ACTIVE' } }),
+    prisma.asset.aggregate({ _sum: { fileSize: true } }),
+    prisma.session.count({ where: { endedAt: null } }),
+    prisma.session.count(),
+    prisma.character.count(),
+    prisma.map.count(),
+    prisma.asset.groupBy({
+      by: ['type'],
+      // Ends in no id: there is one row for each type.
+      orderBy: { type: 'asc' },
+      _count: { id: true },
+      _sum: { fileSize: true },
+    }),
+    // How full the uploads' disk is, for the dashboard's warning. Null when
+    // it cannot be read. No per-user quota is enforced; this is the check.
+    uploadsDiskUsage(),
+  ]);
 
-    const assetBreakdown = assetBreakdownRaw.map((row) => ({
-      type: row.type,
-      count: row._count.id,
-      sizeBytes: row._sum.fileSize ?? 0,
-    }));
+  const assetBreakdown = assetBreakdownRaw.map((row) => ({
+    type: row.type,
+    count: row._count.id,
+    sizeBytes: row._sum.fileSize ?? 0,
+  }));
 
-    return res.json({
-      userCount,
-      campaignCount,
-      activeCampaignCount,
-      totalStorageBytes: assetStats._sum.fileSize ?? 0,
-      activeSessionCount,
-      sessionCount,
-      characterCount,
-      mapCount,
-      assetBreakdown,
-      uploadsDisk,
-    });
-  } catch (error) {
-    logger.error('Error fetching admin stats', { err: error });
-    return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to fetch stats' });
-  }
-});
+  return res.json({
+    userCount,
+    campaignCount,
+    activeCampaignCount,
+    totalStorageBytes: assetStats._sum.fileSize ?? 0,
+    activeSessionCount,
+    sessionCount,
+    characterCount,
+    mapCount,
+    assetBreakdown,
+    uploadsDisk,
+  });
+}));
 
 // ============================================
 // GET /api/admin/health
@@ -246,15 +262,10 @@ router.get('/health', async (_req, res) => {
 // GET /api/admin/settings
 // Returns current system settings.
 // ============================================
-router.get('/settings', async (_req, res) => {
-  try {
-    const settings = await getSystemSettings();
-    return res.json({ settings });
-  } catch (error) {
-    logger.error('Error fetching system settings', { err: error });
-    return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to fetch settings' });
-  }
-});
+router.get('/settings', route('fetch settings', async (_req, res) => {
+  const settings = await getSystemSettings();
+  return res.json({ settings });
+}));
 
 /** Whether two stored settings are the same value, however their object keys are ordered. */
 function sameSetting(a: unknown, b: unknown): boolean {
@@ -271,172 +282,156 @@ function sameSetting(a: unknown, b: unknown): boolean {
 // PUT /api/admin/settings
 // Updates system settings.
 // ============================================
-router.put('/settings', async (req, res) => {
+router.put('/settings', route('update settings', async (req, res) => {
   const parsed = UpdateSystemSettingsSchema.safeParse(req.body);
   if (!parsed.success) {
-    const issue = parsed.error.issues[0];
-    return res.status(400).json({
-      error: 'Validation Error',
-      message: issue ? `${issue.path.join('.') || 'settings'}: ${issue.message}` : 'Invalid settings',
-    });
+    return res.status(400).json({ error: 'Validation Error', message: firstIssueMessage(parsed.error, 'Invalid settings') });
   }
-  try {
-    const {
-      instanceName, allowRegistration, requireAdminApproval, apiKeysEnabled,
-      themeId, customThemeColors, fontId,
-      customLogoUrl, customFaviconUrl, customMascotUrl,
-    } = parsed.data;
+  const {
+    instanceName, allowRegistration, requireAdminApproval, apiKeysEnabled,
+    themeId, customThemeColors, fontId,
+    customLogoUrl, customFaviconUrl, customMascotUrl,
+  } = parsed.data;
 
-    // Who may sign up and sign in, and whether API keys work at all, are a
-    // signed-in administrator's to change, never a key's. Sending the stored
-    // value is no change, so a key may still save the settings page whole.
-    const stored = await getSystemSettings();
-    const changesSignIn =
-      (allowRegistration !== undefined && allowRegistration !== stored.allowRegistration) ||
-      (requireAdminApproval !== undefined && requireAdminApproval !== stored.requireAdminApproval) ||
-      (apiKeysEnabled !== undefined && apiKeysEnabled !== stored.apiKeysEnabled);
-    if (changesSignIn && !assertSignedInSession(req, res, 'Sign-in and API key settings need a signed-in session')) return;
+  // Who may sign up and sign in, and whether API keys work at all, are a
+  // signed-in administrator's to change, never a key's. Sending the stored
+  // value is no change, so a key may still save the settings page whole.
+  const stored = await getSystemSettings();
+  const changesSignIn =
+    (allowRegistration !== undefined && allowRegistration !== stored.allowRegistration) ||
+    (requireAdminApproval !== undefined && requireAdminApproval !== stored.requireAdminApproval) ||
+    (apiKeysEnabled !== undefined && apiKeysEnabled !== stored.apiKeysEnabled);
+  if (changesSignIn && !assertSignedInSession(req, res, 'Sign-in and API key settings need a signed-in session')) return;
 
-    const updateData: Parameters<typeof updateSystemSettings>[0] = {};
+  const updateData: Parameters<typeof updateSystemSettings>[1] = {};
 
-    if (instanceName !== undefined) {
-      updateData.instanceName = sanitizeInput(instanceName).slice(0, 100);
-    }
-    if (allowRegistration !== undefined) {
-      updateData.allowRegistration = allowRegistration;
-    }
-    if (requireAdminApproval !== undefined) {
-      updateData.requireAdminApproval = requireAdminApproval;
-    }
-    if (apiKeysEnabled !== undefined) {
-      updateData.apiKeysEnabled = apiKeysEnabled;
-    }
-    if (themeId !== undefined) {
-      updateData.themeId = themeId;
-    }
-    if (customThemeColors !== undefined) {
-      updateData.customThemeColors = customThemeColors;
-    }
-    if (fontId !== undefined) {
-      updateData.fontId = fontId;
-    }
-    // Branding images are files this instance serves. See isSameOriginPath.
-    const branding = {
-      customLogoUrl,
-      customFaviconUrl,
-      customMascotUrl,
-    } satisfies Record<string, string | null | undefined>;
-    for (const [field, value] of Object.entries(branding)) {
-      if (value === undefined) continue;
-      if (typeof value === 'string' && value !== '' && !isSameOriginPath(value)) {
-        return res.status(400).json({
-          error: 'Validation Error',
-          message: `${field} must be a path served by this instance, such as /default-logo.png. Replace the images in frontend/public/ and rebuild to change the branding.`,
-        });
-      }
-      const stored = typeof value === 'string' && value !== '' ? value : null;
-      updateData[field as 'customLogoUrl' | 'customFaviconUrl' | 'customMascotUrl'] = stored;
-    }
-
-    // The page sends every setting it shows, so the log lists the ones whose
-    // value differs from what was stored, with that value before and after,
-    // and a save that changes nothing writes nothing.
-    const before = await getSystemSettings();
-    const settings = await updateSystemSettings(updateData);
-
-    const changes: Record<string, { from: unknown; to: unknown }> = {};
-    for (const field of Object.keys(updateData) as (keyof typeof updateData)[]) {
-      if (!sameSetting(before[field], updateData[field])) changes[field] = { from: before[field], to: updateData[field] };
-    }
-    if (Object.keys(changes).length > 0) {
-      await writeAdminLog(
-        req.session.userId!,
-        `Updated system settings: ${Object.keys(changes).join(', ')}`,
-        'INFO',
-        { changes: toJson(changes) }
-      );
-    }
-
-    return res.json({ message: 'Settings updated successfully', settings });
-  } catch (error) {
-    logger.error('Error updating system settings', { err: error });
-    return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to update settings' });
+  if (instanceName !== undefined) {
+    updateData.instanceName = sanitizeInput(instanceName).slice(0, INSTANCE_NAME_MAX_LENGTH);
   }
-});
+  if (allowRegistration !== undefined) {
+    updateData.allowRegistration = allowRegistration;
+  }
+  if (requireAdminApproval !== undefined) {
+    updateData.requireAdminApproval = requireAdminApproval;
+  }
+  if (apiKeysEnabled !== undefined) {
+    updateData.apiKeysEnabled = apiKeysEnabled;
+  }
+  if (themeId !== undefined) {
+    updateData.themeId = themeId;
+  }
+  if (customThemeColors !== undefined) {
+    updateData.customThemeColors = customThemeColors;
+  }
+  if (fontId !== undefined) {
+    updateData.fontId = fontId;
+  }
+  // Branding images are files this instance serves. See isSameOriginPath.
+  const branding = {
+    customLogoUrl,
+    customFaviconUrl,
+    customMascotUrl,
+  } satisfies Record<string, string | null | undefined>;
+  for (const [field, value] of Object.entries(branding)) {
+    if (value === undefined) continue;
+    if (typeof value === 'string' && value !== '' && !isSameOriginPath(value)) {
+      return res.status(400).json({
+        error: 'Validation Error',
+        message: `${field} must be a path served by this instance, such as /default-logo.png. Replace the images in frontend/public/ and rebuild to change the branding.`,
+      });
+    }
+    const stored = typeof value === 'string' && value !== '' ? value : null;
+    updateData[field as 'customLogoUrl' | 'customFaviconUrl' | 'customMascotUrl'] = stored;
+  }
+
+  // The page sends every setting it shows, so the log lists the ones whose
+  // value differs from what was stored, with that value before and after,
+  // and a save that changes nothing writes nothing.
+  const before = await getSystemSettings();
+  const settings = await updateSystemSettings(whoSent(req), updateData);
+
+  const changes: Record<string, { from: unknown; to: unknown }> = {};
+  for (const field of Object.keys(updateData) as (keyof typeof updateData)[]) {
+    if (!sameSetting(before[field], updateData[field])) changes[field] = { from: before[field], to: updateData[field] };
+  }
+  if (Object.keys(changes).length > 0) {
+    await writeAdminLog(
+      req.session.userId!,
+      `Updated system settings: ${Object.keys(changes).join(', ')}`,
+      'INFO',
+      { changes: toJson(changes) }
+    );
+  }
+
+  return res.json({ message: 'Settings updated successfully', settings });
+}));
 
 // ============================================
 // POST /api/admin/users
 // Creates a new user account with a temporary password.
 // ============================================
-router.post('/users', hashingPerAddress, async (req, res) => {
-  try {
-    const { platformRole } = req.body;
-    const fields = newAccountFields(req.body.email, req.body.displayName);
-    if (!fields.ok) {
-      return res.status(400).json({ error: 'Bad Request', message: fields.message });
-    }
-
-    const existing = await prisma.user.findUnique({ where: { email: fields.email } });
-    if (existing) {
-      return res.status(409).json(ADDRESS_TAKEN);
-    }
-
-    const role = platformRole === 'ADMIN' ? 'ADMIN' : 'USER';
-    const temporaryPassword = generateTemporaryPassword();
-    const passwordHash = await hashPassword(temporaryPassword);
-
-    let user;
-    try {
-      user = await prisma.user.create({
-        data: {
-          email: fields.email,
-          displayName: fields.displayName,
-          passwordHash,
-          platformRole: role,
-          mustChangePassword: true,
-        },
-      });
-    } catch (error) {
-      // Another request made an account with this address since the check.
-      if (isAddressTaken(error)) return res.status(409).json(ADDRESS_TAKEN);
-      throw error;
-    }
-
-    await writeAdminLog(
-      req.session.userId!,
-      `Created user ${user.email} with role ${role}`,
-      'INFO',
-      { targetUserId: user.id, role }
-    );
-
-    // Send the welcome email if SMTP is configured. Awaited, because whether it
-    // succeeded decides if the admin needs to see the password at all.
-    let emailSent = false;
-    if (isSmtpConfigured()) {
-      try {
-        await sendWelcomeEmail(user.email, user.displayName, temporaryPassword);
-        emailSent = true;
-      } catch (err) {
-        logger.error(`[admin] Failed to send welcome email to ${user.email}`, { err: err });
-      }
-    }
-
-    return res.status(201).json({
-      message: emailSent
-        ? `User created. Sign-in details were emailed to ${user.email}.`
-        : 'User created successfully',
-      user: sanitizeUser(user),
-      emailSent,
-      // Withheld once the user has it by email — no reason for the admin to
-      // hold a working credential for someone else's account
-      ...(emailSent ? {} : { temporaryPassword }),
-    });
-  } catch (error) {
-    if (answeredBusy(res, error)) return;
-    logger.error('Error creating user', { err: error });
-    return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to create user' });
+router.post('/users', hashingPerAddress, route('create user', async (req, res) => {
+  const role = req.body.platformRole === 'ADMIN' ? 'ADMIN' : 'USER';
+  const fields = newAccountFields(req.body.email, req.body.displayName);
+  if (!fields.ok) {
+    return res.status(400).json({ error: 'Bad Request', message: fields.message });
   }
-});
+
+  const existing = await prisma.user.findUnique({ where: { email: fields.email } });
+  if (existing) {
+    return res.status(409).json(ADDRESS_TAKEN);
+  }
+
+  const temporaryPassword = generateTemporaryPassword();
+  const passwordHash = await hashPassword(temporaryPassword);
+
+  let user;
+  try {
+    user = await changeAsAdmin(whoSent(req), (tx) => tx.user.create({
+      data: {
+        email: fields.email,
+        displayName: fields.displayName,
+        passwordHash,
+        platformRole: role,
+        mustChangePassword: true,
+      },
+    }), isSmtpConfigured() ? beforeAnEmail() : undefined);
+  } catch (error) {
+    // Another request made an account with this address since the check.
+    if (isAddressTaken(error)) return res.status(409).json(ADDRESS_TAKEN);
+    throw error;
+  }
+
+  await writeAdminLog(
+    req.session.userId!,
+    `Created user ${user.email} with role ${role}`,
+    'INFO',
+    { targetUserId: user.id, role }
+  );
+
+  // Send the welcome email if SMTP is configured. Awaited, because whether it
+  // succeeded decides if the admin needs to see the password at all.
+  let emailSent = false;
+  if (isSmtpConfigured()) {
+    try {
+      await sendWelcomeEmail(user.email, user.displayName, temporaryPassword);
+      emailSent = true;
+    } catch (err) {
+      logger.error(`[admin] Failed to send welcome email to ${user.email}`, { err: err });
+    }
+  }
+
+  return res.status(201).json({
+    message: emailSent
+      ? `User created. Sign-in details were emailed to ${user.email}.`
+      : 'User created successfully',
+    user: sanitizeUser(user),
+    emailSent,
+    // Withheld once the user has it by email — no reason for the admin to
+    // hold a working credential for someone else's account
+    ...(emailSent ? {} : { temporaryPassword }),
+  });
+}));
 
 // ============================================
 // POST /api/admin/users/invite
@@ -445,38 +440,44 @@ router.post('/users', hashingPerAddress, async (req, res) => {
 // so there is nothing to hand over manually.
 // ============================================
 
-router.post('/users/invite', hashingPerAddress, async (req, res) => {
+router.post('/users/invite', hashingPerAddress, route('invite user', async (req, res) => {
+  if (!isSmtpConfigured()) {
+    return res.status(503).json({
+      error: 'Service Unavailable',
+      message:
+        'SMTP is not configured on this instance, so invitations cannot be emailed. Configure SMTP in your .env, or use Create User to generate a temporary password instead.',
+    });
+  }
+
+  const role = req.body.platformRole === 'ADMIN' ? 'ADMIN' : 'USER';
+  const fields = newAccountFields(req.body.email, req.body.displayName);
+  if (!fields.ok) {
+    return res.status(400).json({ error: 'Bad Request', message: fields.message });
+  }
+
+  const existing = await prisma.user.findUnique({ where: { email: fields.email } });
+  if (existing) {
+    return res.status(409).json(ADDRESS_TAKEN);
+  }
+
+  // The account is created with an unusable password: a hash of random bytes
+  // that are discarded immediately. Nobody — including this admin — holds a
+  // credential for it. The invitation token is the only way in.
+  const unusablePassword = crypto.randomBytes(32).toString('hex');
+  const passwordHash = await hashPassword(unusablePassword);
+
+  // Whose name the email gives: read before the change, which the email then follows whatever becomes of the database.
+  const inviter = await prisma.user.findUnique({
+    where: { id: req.session.userId! },
+    select: { displayName: true },
+  });
+
+  // Its email may follow, and then taking the account back, and the page
+  // waits as long for the three as for one: this has as long as the last.
+  let user, token;
   try {
-    if (!isSmtpConfigured()) {
-      return res.status(503).json({
-        error: 'Service Unavailable',
-        message:
-          'SMTP is not configured on this instance, so invitations cannot be emailed. Configure SMTP in your .env, or use Create User to generate a temporary password instead.',
-      });
-    }
-
-    const { platformRole } = req.body;
-    const fields = newAccountFields(req.body.email, req.body.displayName);
-    if (!fields.ok) {
-      return res.status(400).json({ error: 'Bad Request', message: fields.message });
-    }
-
-    const existing = await prisma.user.findUnique({ where: { email: fields.email } });
-    if (existing) {
-      return res.status(409).json(ADDRESS_TAKEN);
-    }
-
-    const role = platformRole === 'ADMIN' ? 'ADMIN' : 'USER';
-
-    // The account is created with an unusable password: a hash of random bytes
-    // that are discarded immediately. Nobody — including this admin — holds a
-    // credential for it. The invitation token is the only way in.
-    const unusablePassword = crypto.randomBytes(32).toString('hex');
-    const passwordHash = await hashPassword(unusablePassword);
-
-    let user;
-    try {
-      user = await prisma.user.create({
+    ({ user, token } = await changeAsAdmin(whoSent(req), async (tx) => {
+      const made = await tx.user.create({
         data: {
           email: fields.email,
           displayName: fields.displayName,
@@ -487,108 +488,16 @@ router.post('/users/invite', hashingPerAddress, async (req, res) => {
           mustChangePassword: false,
         },
       });
-    } catch (error) {
-      // Another request made an account with this address since the check.
-      if (isAddressTaken(error)) return res.status(409).json(ADDRESS_TAKEN);
-      throw error;
-    }
-
-    // Stored as its hash; the token itself goes only into the email.
-    const token = await issueResetToken(user.id, INVITE_EXPIRY_DAYS * 24 * 60 * 60 * 1000);
-
-    const inviter = await prisma.user.findUnique({
-      where: { id: req.session.userId! },
-      select: { displayName: true },
-    });
-
-    try {
-      await sendInvitationEmail(
-        user.email,
-        token,
-        user.displayName,
-        inviter?.displayName || 'An administrator',
-        INVITE_EXPIRY_DAYS
-      );
-    } catch (err) {
-      // The account exists but is unreachable without the emailed link, so roll
-      // it back rather than leaving an unusable account behind
-      await prisma.user.delete({ where: { id: user.id } }).catch(() => undefined);
-      logger.error(`[admin] Failed to send invitation to ${user.email}`, { err });
-      return res.status(502).json({
-        error: 'Email Delivery Failed',
-        message: 'The invitation could not be emailed, so the account was not created. Check your SMTP settings and try again.',
-      });
-    }
-
-    await writeAdminLog(
-      req.session.userId!,
-      `Invited user ${user.email} with role ${role}`,
-      'INFO',
-      { targetUserId: user.id, role }
-    );
-
-    return res.status(201).json({
-      message: `Invitation sent to ${user.email}`,
-      user: sanitizeUser(user),
-      expiresInDays: INVITE_EXPIRY_DAYS,
-    });
+      // Stored as its hash; the token itself goes only into the email.
+      return { user: made, token: await issueResetToken(made.id, INVITE_EXPIRY_DAYS * 24 * 60 * 60 * 1000, tx) };
+    }, LIVE_CHANGE));
   } catch (error) {
-    if (answeredBusy(res, error)) return;
-    logger.error('Error inviting user', { err: error });
-    return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to invite user' });
+    // Another request made an account with this address since the check.
+    if (isAddressTaken(error)) return res.status(409).json(ADDRESS_TAKEN);
+    throw error;
   }
-});
 
-// ============================================
-// POST /api/admin/users/:id/resend-invite
-// Issues a fresh invitation link, invalidating any outstanding one.
-// ============================================
-
-router.post('/users/:id/resend-invite', async (req, res) => {
   try {
-    if (!isSmtpConfigured()) {
-      return res.status(503).json({
-        error: 'Service Unavailable',
-        message: 'SMTP is not configured on this instance, so invitations cannot be emailed.',
-      });
-    }
-
-    const { id } = req.params;
-    const user = await prisma.user.findUnique({ where: { id } });
-
-    if (!user) {
-      return res.status(404).json({ error: 'Not Found', message: 'User not found' });
-    }
-
-    // An invitation is for an account nobody has signed in to yet, as the
-    // Admin Panel offers it. Anyone else has a password of their own, and a
-    // reset link (POST /api/users/:id/send-reset-link) lasts an hour, not 7 days.
-    if (user.lastLoginAt !== null) {
-      return res.status(409).json({
-        error: 'Conflict',
-        message: 'This account has already signed in, so there is no invitation to resend. Use Send Reset Link to email them a link to set a new password.',
-      });
-    }
-
-    // An invitation is a link to set a password. An account the sign-in
-    // provider made has none, and signs in there.
-    if (user.passwordHash === null) {
-      return res.status(409).json({
-        error: 'Conflict',
-        message: 'This account signs in through the sign-in provider and has no password, so there is no invitation to send.',
-      });
-    }
-
-    // Invalidate outstanding links so only the newest one works
-    await voidOutstandingResetLinks(id);
-
-    const token = await issueResetToken(id, INVITE_EXPIRY_DAYS * 24 * 60 * 60 * 1000);
-
-    const inviter = await prisma.user.findUnique({
-      where: { id: req.session.userId! },
-      select: { displayName: true },
-    });
-
     await sendInvitationEmail(
       user.email,
       token,
@@ -596,62 +505,147 @@ router.post('/users/:id/resend-invite', async (req, res) => {
       inviter?.displayName || 'An administrator',
       INVITE_EXPIRY_DAYS
     );
-
-    await writeAdminLog(
-      req.session.userId!,
-      `Resent invitation to ${user.email}`,
-      'INFO',
-      { targetUserId: user.id }
-    );
-
-    return res.status(200).json({
-      message: `Invitation resent to ${user.email}`,
-      expiresInDays: INVITE_EXPIRY_DAYS,
+  } catch (err) {
+    // The account exists but is unreachable without the emailed link, so roll
+    // it back rather than leaving an unusable account behind
+    const { id } = user;
+    logger.error(`[admin] Failed to send invitation to ${user.email}`, { err });
+    const isGone = await changeThatWaits(req.session.userId, (tx) => tx.user.deleteMany({ where: { id } }), { ...LIVE_CHANGE, neverRefused: true }).then(() => true, (error: unknown) => {
+      logger.error('Could not remove the account of an invitation that was not sent', { err: error, userId: id });
+      if (error instanceof DatabaseReplaced) throw error;
+      return false;
     });
-  } catch (error) {
-    logger.error('Error resending invitation', { err: error });
-    return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to resend invitation' });
+    return res.status(502).json({
+      error: 'Email Delivery Failed',
+      message: isGone
+        ? 'The invitation could not be emailed, so the account was not created. Check your SMTP settings and try again.'
+        : 'The invitation could not be emailed, and the account made for it could not be removed. Check your SMTP settings, then use Invite on it in the Users tab, or delete it there.',
+    });
   }
-});
+
+  await writeAdminLog(
+    req.session.userId!,
+    `Invited user ${user.email} with role ${role}`,
+    'INFO',
+    { targetUserId: user.id, role }
+  );
+
+  return res.status(201).json({
+    message: `Invitation sent to ${user.email}`,
+    user: sanitizeUser(user),
+    expiresInDays: INVITE_EXPIRY_DAYS,
+  });
+}));
+
+// ============================================
+// POST /api/admin/users/:id/resend-invite
+// Issues a fresh invitation link, invalidating any outstanding one.
+// ============================================
+
+router.post('/users/:id/resend-invite', route('resend invitation', async (req, res) => {
+  if (!isSmtpConfigured()) {
+    return res.status(503).json({
+      error: 'Service Unavailable',
+      message: 'SMTP is not configured on this instance, so invitations cannot be emailed.',
+    });
+  }
+
+  const { id } = req.params;
+  const user = await prisma.user.findUnique({ where: { id } });
+
+  if (!user) {
+    return res.status(404).json({ error: 'Not Found', message: 'User not found' });
+  }
+
+  // An invitation is for an account nobody has signed in to yet, as the
+  // Admin Panel offers it. Anyone else has a password of their own, and a
+  // reset link (POST /api/users/:id/send-reset-link) lasts an hour, not 7 days.
+  if (user.lastLoginAt !== null) {
+    return res.status(409).json({
+      error: 'Conflict',
+      message: 'This account has already signed in, so there is no invitation to resend. Use Send Reset Link to email them a link to set a new password.',
+    });
+  }
+
+  // An invitation is a link to set a password. An account the sign-in
+  // provider made has none, and signs in there.
+  if (user.passwordHash === null) {
+    return res.status(409).json({
+      error: 'Conflict',
+      message: 'This account signs in through the sign-in provider and has no password, so there is no invitation to send.',
+    });
+  }
+
+  const inviter = await prisma.user.findUnique({
+    where: { id: req.session.userId! },
+    select: { displayName: true },
+  });
+
+  // Invalidate outstanding links so only the newest one works
+  const token = await changeAsAdmin(whoSent(req), async (tx) => {
+    await voidOutstandingResetLinks(id, tx);
+    return issueResetToken(id, INVITE_EXPIRY_DAYS * 24 * 60 * 60 * 1000, tx);
+  }, beforeAnEmail());
+
+  try {
+    await sendInvitationEmail(
+      user.email,
+      token,
+      user.displayName,
+      inviter?.displayName || 'An administrator',
+      INVITE_EXPIRY_DAYS
+    );
+  } catch (err) {
+    logger.error('Failed to send an invitation again', { err, userId: id });
+    return res.status(502).json(LINK_NOT_SENT);
+  }
+
+  await writeAdminLog(
+    req.session.userId!,
+    `Resent invitation to ${user.email}`,
+    'INFO',
+    { targetUserId: user.id }
+  );
+
+  return res.status(200).json({
+    message: `Invitation resent to ${user.email}`,
+    expiresInDays: INVITE_EXPIRY_DAYS,
+  });
+}));
 
 // ============================================
 // POST /api/admin/users/:id/approve
 // Approves a pending user account.
 // ============================================
-router.post('/users/:id/approve', async (req, res) => {
-  try {
-    const { id } = req.params;
+router.post('/users/:id/approve', route('approve user', async (req, res) => {
+  const { id } = req.params;
 
-    const target = await prisma.user.findUnique({
-      where: { id },
-      select: { id: true, email: true, isApproved: true },
-    });
+  const target = await prisma.user.findUnique({
+    where: { id },
+    select: { id: true, email: true, isApproved: true },
+  });
 
-    if (!target) {
-      return res.status(404).json({ error: 'Not Found', message: 'User not found' });
-    }
-    if (target.isApproved) {
-      return res.status(400).json({ error: 'Bad Request', message: 'User is already approved' });
-    }
-
-    await prisma.user.update({
-      where: { id },
-      data: { isApproved: true },
-    });
-
-    await writeAdminLog(
-      req.session.userId!,
-      `Approved account for user ${target.email}`,
-      'INFO',
-      { targetUserId: id }
-    );
-
-    return res.json({ message: 'User account approved.' });
-  } catch (error) {
-    logger.error('Error approving user', { err: error });
-    return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to approve user' });
+  if (!target) {
+    return res.status(404).json({ error: 'Not Found', message: 'User not found' });
   }
-});
+  if (target.isApproved) {
+    return res.status(400).json({ error: 'Bad Request', message: 'User is already approved' });
+  }
+
+  await changeAsAdmin(whoSent(req), (tx) => tx.user.update({
+    where: { id },
+    data: { isApproved: true },
+  }));
+
+  await writeAdminLog(
+    req.session.userId!,
+    `Approved account for user ${target.email}`,
+    'INFO',
+    { targetUserId: id }
+  );
+
+  return res.json({ message: 'User account approved.' });
+}));
 
 // ============================================
 // DELETE /api/admin/users/:id/sign-in-lock
@@ -659,54 +653,51 @@ router.post('/users/:id/approve', async (req, res) => {
 // forgotten, so the right ones sign in at once. By user id, so it never says
 // whether an address has an account.
 // ============================================
-router.delete('/users/:id/sign-in-lock', async (req, res) => {
-  try {
-    const { id } = req.params;
-    const target = await prisma.user.findUnique({ where: { id }, select: { id: true, email: true } });
-    if (!target) {
-      return res.status(404).json({ error: 'Not Found', message: 'User not found' });
-    }
-
-    clearSignInLock(target);
-    await writeAdminLog(req.session.userId!, `Cleared the sign-in lock on ${target.email}`, 'INFO', { targetUserId: target.id });
-
-    return res.json({ message: 'Sign-in lock cleared.' });
-  } catch (error) {
-    logger.error('Error clearing a sign-in lock', { err: error });
-    return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to clear the sign-in lock' });
+router.delete('/users/:id/sign-in-lock', route('clear the sign-in lock', async (req, res) => {
+  const { id } = req.params;
+  const target = await prisma.user.findUnique({ where: { id }, select: { id: true, email: true } });
+  if (!target) {
+    return res.status(404).json({ error: 'Not Found', message: 'User not found' });
   }
-});
+
+  await holdToSignIn(req, prisma);
+  clearSignInLock(target);
+  await writeAdminLog(req.session.userId!, `Cleared the sign-in lock on ${target.email}`, 'INFO', { targetUserId: target.id });
+
+  return res.json({ message: 'Sign-in lock cleared.' });
+}));
 
 // ============================================
 // POST /api/admin/users/:id/reset-mfa
-// Resets MFA for a locked-out user (forces re-enrollment).
+// Resets MFA for a locked-out user (forces re-enrollment), and signs them out
+// everywhere, as a password reset does.
 // ============================================
-router.post('/users/:id/reset-mfa', async (req, res) => {
-  try {
-    const { id } = req.params;
+router.post('/users/:id/reset-mfa', route('reset MFA', async (req, res) => {
+  const { id } = req.params;
 
-    // Turning off one's own MFA asks for the current password and a code
-    // (POST /api/auth/mfa/disable); a session alone must not get round that.
-    if (id === req.session.userId) {
-      return res.status(400).json({
-        error: 'Bad Request',
-        message: 'You cannot reset your own MFA from here. Use the two-factor settings on your profile, which ask for your password.',
-      });
-    }
-
-    const target = await prisma.user.findUnique({
-      where: { id },
-      select: { id: true, email: true, mfaEnabled: true },
+  // Turning off one's own MFA asks for the current password and a code
+  // (POST /api/auth/mfa/disable); a session alone must not get round that.
+  if (id === req.session.userId) {
+    return res.status(400).json({
+      error: 'Bad Request',
+      message: 'You cannot reset your own MFA from here. Use the two-factor settings on your profile, which ask for your password.',
     });
+  }
 
-    if (!target) {
-      return res.status(404).json({ error: 'Not Found', message: 'User not found' });
-    }
-    if (!target.mfaEnabled) {
-      return res.status(400).json({ error: 'Bad Request', message: 'MFA is not enabled for this user' });
-    }
+  const target = await prisma.user.findUnique({
+    where: { id },
+    select: { id: true, email: true, mfaEnabled: true },
+  });
 
-    await prisma.user.update({
+  if (!target) {
+    return res.status(404).json({ error: 'Not Found', message: 'User not found' });
+  }
+  if (!target.mfaEnabled) {
+    return res.status(400).json({ error: 'Bad Request', message: 'MFA is not enabled for this user' });
+  }
+
+  await changeAsAdmin(whoSent(req), async (tx) => {
+    await tx.user.update({
       where: { id },
       data: {
         mfaEnabled: false,
@@ -714,22 +705,22 @@ router.post('/users/:id/reset-mfa', async (req, res) => {
         mfaBackupCodes: [],
       },
     });
+    await destroyUserLoginSessions(id, undefined, tx);
+  });
+  await endSignInsMadeMeanwhile(id);
+  await endLiveSockets(id, 'An administrator reset your two-factor authentication. Sign in again.');
 
-    // The activity-log line for the reset; its time also starts the account's
-    // 7 days to set MFA up again, should it be an administrator.
-    await restartAdminMfaGrace({
-      targetUserId: id,
-      byUserId: req.session.userId!,
-      level: 'WARNING',
-      message: `Reset MFA for user ${target.email}`,
-    });
+  // The activity-log line for the reset; its time also starts the account's
+  // 7 days to set MFA up again, should it be an administrator.
+  await restartAdminMfaGrace({
+    targetUserId: id,
+    byUserId: req.session.userId!,
+    level: 'WARNING',
+    message: `Reset MFA for user ${target.email}`,
+  });
 
-    return res.json({ message: 'MFA has been reset. The user signs in with their password alone until they turn it on again; an administrator is asked to set it up again within 7 days.' });
-  } catch (error) {
-    logger.error('Error resetting MFA', { err: error });
-    return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to reset MFA' });
-  }
-});
+  return res.json({ message: 'MFA has been reset. The user signs in with their password alone until they turn it on again; an administrator is asked to set it up again within 7 days.' });
+}));
 
 // ============================================
 // GET /api/admin/activity
@@ -738,97 +729,95 @@ router.post('/users/:id/reset-mfa', async (req, res) => {
 // administrator who acted.
 // Online users are queried from the connect-pg-simple session table.
 // ============================================
-router.get('/activity', async (_req, res) => {
-  try {
-    // Who is signed in, from the connect-pg-simple session table: one row per
-    // user with their latest expiry, worked out by the database. Loading every
-    // live session into Node and searching them per user grew with the table,
-    // which a sign-in script could make very large.
-    const rawSessions = await prisma.$queryRaw<{ userId: string; expire: Date }[]>`
-      SELECT DISTINCT ON (sess->>'userId') sess->>'userId' AS "userId", expire
-      FROM session
-      WHERE expire > NOW() AND sess->>'userId' IS NOT NULL
-      ORDER BY sess->>'userId', expire DESC
-    `;
-    const latestExpiry = new Map(rawSessions.map((s) => [s.userId, s.expire]));
-    const onlineUserIds = [...latestExpiry.keys()];
+router.get('/activity', route('fetch activity', async (_req, res) => {
+  // Who is signed in, from the connect-pg-simple session table: one row per
+  // user with their latest expiry, worked out by the database. Loading every
+  // live session into Node and searching them per user grew with the table,
+  // which a sign-in script could make very large.
+  const rawSessions = await prisma.$queryRaw<{ userId: string; expire: Date }[]>`
+    SELECT DISTINCT ON (sess->>'userId') sess->>'userId' AS "userId", expire
+    FROM session
+    WHERE expire > NOW() AND sess->>'userId' IS NOT NULL
+    ORDER BY sess->>'userId', expire DESC
+  `;
+  const latestExpiry = new Map(rawSessions.map((s) => [s.userId, s.expire]));
+  const onlineUserIds = [...latestExpiry.keys()];
 
-    const [recentUsers, recentSessions, onlineUsersData, recentLogs] = await Promise.all([
-      prisma.user.findMany({
-        orderBy: { createdAt: 'desc' },
-        take: 50,
-        select: {
-          id: true,
-          email: true,
-          displayName: true,
-          platformRole: true,
-          mfaEnabled: true,
-          createdAt: true,
-          lastLoginAt: true,
+  const [recentUsers, recentSessions, onlineUsersData, recentLogs] = await Promise.all([
+    prisma.user.findMany({
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: 50,
+      select: {
+        id: true,
+        email: true,
+        displayName: true,
+        platformRole: true,
+        mfaEnabled: true,
+        createdAt: true,
+        lastLoginAt: true,
+      },
+    }),
+    prisma.session.findMany({
+      orderBy: [{ startedAt: 'desc' }, { id: 'desc' }],
+      take: 20,
+      // A paused session's holds every token of its map, and nothing here is asked of it.
+      omit: { savedState: true },
+      include: {
+        campaign: {
+          select: { id: true, name: true },
         },
-      }),
-      prisma.session.findMany({
-        orderBy: { startedAt: 'desc' },
-        take: 20,
-        include: {
-          campaign: {
-            select: { id: true, name: true },
+      },
+    }),
+    onlineUserIds.length > 0
+      ? prisma.user.findMany({
+          where: { id: { in: onlineUserIds } },
+          orderBy: [{ displayName: 'asc' }, { id: 'asc' }],
+          select: {
+            id: true,
+            email: true,
+            displayName: true,
+            platformRole: true,
+            lastLoginAt: true,
           },
-        },
-      }),
-      onlineUserIds.length > 0
-        ? prisma.user.findMany({
-            where: { id: { in: onlineUserIds } },
-            select: {
-              id: true,
-              email: true,
-              displayName: true,
-              platformRole: true,
-              lastLoginAt: true,
-            },
-          })
-        : Promise.resolve([]),
-      prisma.systemLog.findMany({
-        orderBy: { createdAt: 'desc' },
-        take: 100,
-        select: {
-          id: true,
-          level: true,
-          message: true,
-          userId: true,
-          context: true,
-          createdAt: true,
-        },
-      }),
-    ]);
-
-    const onlineUsers = onlineUsersData.map((u) => ({
-      ...u,
-      sessionExpiry: latestExpiry.get(u.id) ?? null,
-    }));
-
-    // The administrator who wrote each line, looked up now: a line keeps only
-    // the account's id, so one whose account has since been deleted, like the
-    // instance's own lines, names no one (actor null).
-    const actorIds = [...new Set(recentLogs.flatMap((log) => (log.userId ? [log.userId] : [])))];
-    const actors = actorIds.length > 0
-      ? await prisma.user.findMany({
-          where: { id: { in: actorIds } },
-          select: { id: true, email: true, displayName: true },
         })
-      : [];
-    const actorById = new Map(actors.map((a) => [a.id, a]));
-    const logs = recentLogs.map((log) => ({
-      ...log,
-      actor: (log.userId && actorById.get(log.userId)) || null,
-    }));
+      : Promise.resolve([]),
+    prisma.systemLog.findMany({
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: 100,
+      select: {
+        id: true,
+        level: true,
+        message: true,
+        userId: true,
+        context: true,
+        createdAt: true,
+      },
+    }),
+  ]);
 
-    return res.json({ recentUsers, recentSessions, onlineUsers, recentLogs: logs });
-  } catch (error) {
-    logger.error('Error fetching admin activity', { err: error });
-    return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to fetch activity' });
-  }
-});
+  const onlineUsers = onlineUsersData.map((u) => ({
+    ...u,
+    sessionExpiry: latestExpiry.get(u.id) ?? null,
+  }));
+
+  // The administrator who wrote each line, looked up now: a line keeps only
+  // the account's id, so one whose account has since been deleted, like the
+  // instance's own lines, names no one (actor null).
+  const actorIds = [...new Set(recentLogs.flatMap((log) => (log.userId ? [log.userId] : [])))];
+  const actors = actorIds.length > 0
+    ? await prisma.user.findMany({
+        where: { id: { in: actorIds } },
+        select: { id: true, email: true, displayName: true },
+      })
+    : [];
+  const actorById = new Map(actors.map((a) => [a.id, a]));
+  const logs = recentLogs.map((log) => ({
+    ...log,
+    actor: (log.userId && actorById.get(log.userId)) || null,
+  }));
+
+  return res.json({ recentUsers, recentSessions, onlineUsers, recentLogs: logs });
+}));
 
 // ============================================
 // GET /api/admin/config
@@ -854,29 +843,31 @@ router.get('/config', (_req, res) => {
 // POST /api/admin/smtp/test
 // Sends a test email to the calling admin to verify SMTP.
 // ============================================
-router.post('/smtp/test', async (req, res) => {
+router.post('/smtp/test', route('send test email', async (req, res) => {
   if (!isSmtpConfigured()) {
     return res.status(400).json({ error: 'Bad Request', message: 'SMTP is not configured. Set SMTP_HOST, SMTP_USER, and SMTP_PASS environment variables.' });
   }
 
-  try {
-    const admin = await prisma.user.findUnique({
-      where: { id: req.session.userId! },
-      select: { email: true, displayName: true },
-    });
-    if (!admin) {
-      return res.status(404).json({ error: 'Not Found', message: 'Admin user not found' });
-    }
-
-    await sendTestEmail(admin.email, admin.displayName);
-    await writeAdminLog(req.session.userId!, `Sent SMTP test email to ${admin.email}`, 'INFO');
-
-    return res.json({ message: `Test email sent to ${admin.email}` });
-  } catch (error: unknown) {
-    logger.error('SMTP test error', { err: error });
-    return res.status(500).json({ error: 'SMTP Error', message: errorMessage(error) || 'Failed to send test email' });
+  const admin = await prisma.user.findUnique({
+    where: { id: req.session.userId! },
+    select: { email: true, displayName: true },
+  });
+  if (!admin) {
+    return res.status(404).json({ error: 'Not Found', message: 'Admin user not found' });
   }
-});
+
+  try {
+    await sendTestEmail(admin.email, admin.displayName);
+  } catch (error) {
+    logger.error('SMTP test error', { err: error });
+    // The mail server's own reason: an administrator asked for it.
+    const reason = (errorMessage(error) ?? '').replace(/[\s.]+$/, '');
+    return res.status(500).json({ error: 'SMTP Error', message: `The test email could not be sent${reason && `: ${reason}`}. Check your SMTP settings, then try again.` });
+  }
+  await writeAdminLog(req.session.userId!, `Sent SMTP test email to ${admin.email}`, 'INFO');
+
+  return res.json({ message: `Test email sent to ${admin.email}` });
+}));
 
 /**
  * pg_dump did not produce a dump. Carries only what is safe to log: the exec
@@ -909,6 +900,8 @@ class TempFolderUnusable extends Error {
     super('temporary folder unusable');
   }
 }
+
+const DATABASE_URL_NOT_SET = 'DATABASE_URL is not set. Set it in the backend\'s environment, then restart the backend.';
 
 const TOOL_MISSING_REPLY = {
   error: 'Tool Not Available',
@@ -1081,6 +1074,7 @@ async function writeBackupZip(dbUrl: string, withUploads: boolean): Promise<{ fi
 
     // Complete: only now does it take a backup's name.
     await fs.rename(partialPath, zipPath).catch((error: unknown) => { throw inBackupsFolder(error); });
+    noteDone();
     const stat = await fs.stat(zipPath);
     return { filename, sizeBytes: stat.size };
   } catch (error) {
@@ -1100,10 +1094,10 @@ async function writeBackupZip(dbUrl: string, withUploads: boolean): Promise<{ fi
 // files bundled into a single downloadable ZIP archive.
 // Requires pg_dump, which the backend Dockerfiles install.
 // ============================================
-router.post('/backups', async (req, res) => {
+router.post('/backups', route('create backup', 'It may have been made all the same, so look in the list before you make another.', async (req, res) => {
   const dbUrl = process.env.DATABASE_URL;
   if (!dbUrl) {
-    return res.status(500).json({ error: 'Configuration Error', message: 'DATABASE_URL is not set' });
+    return res.status(500).json({ error: 'Configuration Error', message: DATABASE_URL_NOT_SET });
   }
   // A backup taken while a restore replaces the database would hold neither.
   if (restoreRunning()) {
@@ -1129,11 +1123,11 @@ router.post('/backups', async (req, res) => {
       ...(warning ? { warning } : {}),
     });
 
+    // Copying a large instance takes many minutes, and nobody else is told of a backup.
+    await askAdminAgain(whoSent(req));
     return res.status(201).json({ filename, sizeBytes, createdAt: new Date().toISOString(), ...(warning ? { warning } : {}) });
   } catch (error) {
-    if (error instanceof ToolMissing) {
-      return res.status(500).json(TOOL_MISSING_REPLY);
-    }
+    if (error instanceof ToolMissing) return res.status(500).json(TOOL_MISSING_REPLY);
     if (error instanceof TempFolderUnusable) {
       logger.error('Backup could not make its temporary folder', { code: error.code, tmpdir: os.tmpdir() });
       return res.status(500).json(tempFolderReply());
@@ -1146,10 +1140,9 @@ router.post('/backups', async (req, res) => {
       logger.error('pg_dump error', { stderr: error.stderr, code: error.code });
       return res.status(500).json({ error: 'Backup Failed', message: 'Database dump failed. Check server logs for details.' });
     }
-    logger.error('Backup error', { err: error });
-    return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to create backup' });
+    throw error;
   }
-});
+}));
 
 // ============================================
 // GET /api/admin/backups
@@ -1180,7 +1173,7 @@ router.get('/backups', async (_req, res) => {
           return { filename: f, sizeBytes: stat.size, createdAt: stat.mtime.toISOString() };
         })
     );
-    backups.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    backups.sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.filename.localeCompare(a.filename));
     return res.json({ backups });
   } catch (error) {
     // Not an empty list: that reads as every backup being gone.
@@ -1222,6 +1215,7 @@ router.delete('/backups/:filename', async (req, res) => {
   }
 
   const filepath = path.join(BACKUP_DIR, filename);
+  noteDone();
   try {
     await fs.unlink(filepath);
   } catch {
@@ -1288,16 +1282,67 @@ const takeRestoreUpload: RequestHandler = (req, res, next) => {
  * upload is taken: two at once each loaded their dump in turn and copied
  * their uploaded files over each other's. Released when the restore ends,
  * by takeRestoreUpload when the upload is refused and by the route otherwise.
+ * Neither would hear of a caller who had hung up before the claim, so that
+ * request is let go here, with nobody left to answer.
+ *
+ * The sign-in it is asked with is asked for again before anything is replaced,
+ * and the upload alone may take the hour a sign-in lasts with no other
+ * request, so it is kept from running out until the restore ends.
  */
-const oneRestoreAtATime: RequestHandler = (_req, res, next) => {
+const oneRestoreAtATime: RequestHandler = (req, res, next) => {
+  if (res.destroyed) return;
   if (!startRestore()) {
     return res.status(409).json({
       error: 'Conflict',
       message: 'A restore is already running. Wait for it to finish, then try again if you still need to.',
     });
   }
+  const letSignInRunOut = keepSignInFromRunningOut(req);
+  void restoresInProgress.finished().then(letSignInRunOut);
   return next();
 };
+
+/**
+ * The end of what a restore answers where it is refused once its safety copy
+ * is made. The copy is not named: whoever asked may be no administrator now,
+ * and nobody else is told of a backup.
+ */
+const SAFETY_COPY_KEPT = 'The backup of the current database that was made first is kept in the backup list.';
+/** Why, for each way it can be: every one says that nothing was restored. */
+export const NOTHING_RESTORED = {
+  role: 'You are no longer an administrator, so nothing was restored.',
+  roleUnread: 'The server could not check that you are still an administrator, so nothing was restored. Try again in a moment.',
+  tooManyWaiting: 'You have too many changes waiting already, so nothing was restored. Try again in a moment.',
+  signIn: 'Your sign-in ended before the database was replaced, so nothing was restored. Sign in again, then restore the backup.',
+  signInUnread: 'The server could not check that you are still signed in, so nothing was restored. Try again in a moment.',
+} as const;
+/** The same once the safety copy is made. */
+export const NOT_RESTORED: Readonly<Record<keyof typeof NOTHING_RESTORED, string>> = {
+  role: `${NOTHING_RESTORED.role} ${SAFETY_COPY_KEPT}`,
+  roleUnread: `${NOTHING_RESTORED.roleUnread} ${SAFETY_COPY_KEPT}`,
+  tooManyWaiting: `${NOTHING_RESTORED.tooManyWaiting} ${SAFETY_COPY_KEPT}`,
+  signIn: `${NOTHING_RESTORED.signIn} ${SAFETY_COPY_KEPT}`,
+  signInUnread: `${NOTHING_RESTORED.signInUnread} ${SAFETY_COPY_KEPT}`,
+};
+/** The Retry-After of those that say to try again, in seconds. */
+const RESTORE_AGAIN_SECONDS = 5;
+
+/** What stops a restore because of who asked for it, said as in `why`; any other error as it is. */
+function notRestored(error: unknown, why: typeof NOT_RESTORED): unknown {
+  if (error instanceof NotAnAdminNow) return new Refused({ ...NOT_AN_ADMIN, message: why.role });
+  if (error instanceof NotMade) return new Refused({ ...error.refusal, message: error.refusal.status === 429 ? why.tooManyWaiting : why.roleUnread, retryAfter: RESTORE_AGAIN_SECONDS });
+  return error;
+}
+
+/** Ask that the sign-in a restore was asked with has not ended since. Throws what is answered otherwise, said as in `why`. */
+async function holdRestoreToSignIn(req: Request, why: typeof NOT_RESTORED): Promise<void> {
+  const asked = refusalNow(req, 'signedIn', { isAfterAWait: true });
+  const ended = await within(SIGN_IN_ASKED.atMostMs, 'Asking whether whoever asked for a restore is signed in', asked).catch((err: unknown) => {
+    logger.error('Could not read the session store to ask for a sign-in again', { err });
+    throw new Refused({ ...NO_TURN, message: why.signInUnread, retryAfter: RESTORE_AGAIN_SECONDS });
+  });
+  if (ended) throw new Refused({ ...ended, code: NOT_SIGNED_IN, message: why.signIn });
+}
 
 router.post('/backups/restore', oneRestoreAtATime, takeRestoreUpload, async (req, res) => {
   if (!req.file) {
@@ -1305,8 +1350,12 @@ router.post('/backups/restore', oneRestoreAtATime, takeRestoreUpload, async (req
     return res.status(400).json({ error: 'Bad Request', message: 'No backup file provided' });
   }
 
+  // Each of its answers says itself what was done.
+  noteDone();
   const uploadedZip = req.file.path;
   let tempDir: string | null = null;
+  /** Once the database is the backup's: what every answer from then on ends with. */
+  let restoredUndo: string | null = null;
 
   try {
     // The upload is a backup too, written by multer with the default mode;
@@ -1368,7 +1417,7 @@ router.post('/backups/restore', oneRestoreAtATime, takeRestoreUpload, async (req
 
     const dbUrl = process.env.DATABASE_URL;
     if (!dbUrl) {
-      return res.status(500).json({ error: 'Configuration Error', message: 'DATABASE_URL is not set' });
+      return res.status(500).json({ error: 'Configuration Error', message: DATABASE_URL_NOT_SET });
     }
 
     // 3. Check the dump is a complete CozyVTT backup that runs nothing but
@@ -1396,6 +1445,16 @@ router.post('/backups/restore', oneRestoreAtATime, takeRestoreUpload, async (req
     }
     if (skipped.settings.length > 0 || skipped.ownership > 0 || skipped.privileges > 0) {
       logger.info('Restore: skipped statements this server would reject', skipped);
+    }
+
+    // The upload and the unpacking may have taken many minutes, and a copy of
+    // the whole database is written only for one who may restore one still.
+    // Asked again before the database is replaced (step 5).
+    try {
+      if (!(await isAdminNow(prisma, req.session.userId!, true))) throw new NotAnAdminNow();
+      await holdRestoreToSignIn(req, NOTHING_RESTORED);
+    } catch (error) {
+      throw notRestored(error, NOTHING_RESTORED);
     }
 
     // 4. Keep the database as it is now, so the restore can be undone. A
@@ -1427,6 +1486,8 @@ router.post('/backups/restore', oneRestoreAtATime, takeRestoreUpload, async (req
       });
     }
     const undo = `The database as it was before is saved as ${safetyBackup} in the backup list.`;
+    // The backup's API keys come with it, and what was there before is kept.
+    const undoOnceReplaced = `${API_KEYS_AFTER_RESTORE} ${undo}`;
 
     // 5. Load the prepared dump. One transaction, stopped at the first
     // failure, so a load that fails leaves the existing database as it was.
@@ -1437,8 +1498,46 @@ router.post('/backups/restore', oneRestoreAtATime, takeRestoreUpload, async (req
     // ends a new connection and every API request are refused
     // (services/restoreState.ts). Each socket is told with campaign.access.revoked;
     // best-effort, since a socket layer that is not up has none to end.
-    startReplacingDatabase();
+    //
+    // The safety copy may have taken many minutes, so whoever asked is asked
+    // for their role and their sign-in once more: the database is replaced only for one who still is an
+    // administrator, and whose sign-in nothing has ended meanwhile, such as a
+    // new password. (No API key reaches this route.)
+    try {
+      await beginAsAdmin(req.session.userId!, async () => {
+        await holdRestoreToSignIn(req, NOT_RESTORED);
+        startReplacingDatabase();
+      });
+    } catch (error) {
+      throw notRestored(error, NOT_RESTORED);
+    }
     await endEveryLiveSocket('The instance is being restored from a backup. Sign in again once it has finished.');
+    /**
+     * Leave behind what was kept of the database there was, once it is replaced
+     * or may be. The live connections ended before the load and new ones are
+     * refused until the restore ends; ending any that got in regardless is a
+     * cheap safety net, since such a socket would keep the identity and
+     * campaign role it cached from the replaced database. The in-memory combat
+     * state belonged to the old data, as did what players had seen of a map and
+     * was not yet stored, and which chat messages were.
+     */
+    const leaveTheDatabaseBefore = async (): Promise<void> => {
+      databaseWasReplaced();
+      await endEveryLiveSocket('The instance was restored from a backup. Sign in again.');
+      clearAllCombatState();
+      forgetUnwrittenReveals();
+      forgetSentMessages();
+      // The restored database may be one that was never set up.
+      forgetSetupComplete();
+      // An administrator's days to set up two-factor sign-in are counted from
+      // the activity log, which is the restored one now.
+      resetAdminMfaPolicyCache();
+      // The registry holds the replaced database's game system packages. None
+      // of them answers for a row of the restored one: every package is
+      // forgotten here, which closes its sheets, and step 8c loads the
+      // restored ones.
+      await loadedGameSystems.forgetInstalledSystems();
+    };
     try {
       await execFileAsync('psql', buildRestoreArgs(dbUrl, restorePath), { env: pgConnection(dbUrl).env });
     } catch (execError: unknown) {
@@ -1449,7 +1548,22 @@ router.post('/backups/restore', oneRestoreAtATime, takeRestoreUpload, async (req
         });
       }
       // stderr only: the error's message repeats the command line, database URL and password included.
-      logger.error('psql restore error', { stderr: errorStderr(execError), code: errorCode(execError) });
+      logger.error('psql restore error', { stderr: errorStderr(execError), ...programEnd(execError) });
+      if (!loadCertainlyFailed(execError)) {
+        restoredUndo = undo;
+        await leaveTheDatabaseBefore();
+        // The server may still be at the load, which has the log's table until it ends.
+        await waitAMomentFor('the activity log line of a restore', () =>
+          writeAdminLog(req.session.userId!, 'A restore from a backup failed, and may have replaced the database', 'WARNING', { safetyBackup }));
+        return res.status(500).json({
+          error: 'Restore Incomplete',
+          message:
+            'The load of the backup stopped without saying how it ended, so the database may have been replaced. ' +
+            'Restart the backend (docker compose restart backend), then check the server logs and sign in to see which one is there. ' +
+            "If it is the backup's, its uploaded files were not copied, so restore it again to have them, and its API keys came with it, so review API keys on this instance in the Settings tab. " +
+            undo,
+        });
+      }
       return res.status(500).json({
         error: 'Restore Failed',
         message: `Database restore failed and the existing database is unchanged. Check server logs for details. ${undo}`,
@@ -1457,23 +1571,9 @@ router.post('/backups/restore', oneRestoreAtATime, takeRestoreUpload, async (req
     }
 
     // 6. The database is the backup's from here on, whatever the steps below
-    // do. It holds no login sessions, so everyone signs in again. The live
-    // connections ended before the load and new ones are refused until the
-    // restore ends; ending any that got in regardless is a cheap safety net,
-    // since such a socket would keep the identity and campaign role it cached
-    // from the replaced database. The in-memory combat state belonged to the
-    // old data.
-    await endEveryLiveSocket('The instance was restored from a backup. Sign in again.');
-    clearAllCombatState();
-    // The backup's API keys came with it: every answer from here on says so.
-    const restoredUndo = `${API_KEYS_AFTER_RESTORE} ${undo}`;
-    // The restored database may be one that was never set up.
-    forgetSetupComplete();
-    // The registry holds the replaced database's game system packages. None
-    // of them answers for a row of the restored one: every package is
-    // forgotten here, which closes its sheets, and step 8c loads the
-    // restored ones.
-    await loadedGameSystems.forgetInstalledSystems();
+    // do. It holds no login sessions, so everyone signs in again.
+    restoredUndo = undoOnceReplaced;
+    await leaveTheDatabaseBefore();
 
     // 7. Copy the archive's uploaded files over the existing ones. A backup
     // without any is fine; a copy that fails is not, and is reported after the
@@ -1611,8 +1711,11 @@ router.post('/backups/restore', oneRestoreAtATime, takeRestoreUpload, async (req
       apiKeys: API_KEYS_AFTER_RESTORE,
     });
   } catch (error) {
+    if (error instanceof Refused && restoredUndo === null) return sendRefusal(res, error.refusal);
     logger.error('Restore error', { err: error });
-    return res.status(500).json({ error: 'Restore Failed', message: 'An unexpected error occurred during restore' });
+    return res.status(500).json(restoredUndo !== null
+      ? { error: 'Restore Incomplete', message: `The database was replaced, but an unexpected error stopped the restore after that. Restart the backend (docker compose restart backend), then check the server logs. ${restoredUndo}` }
+      : { error: 'Restore Failed', message: 'An unexpected error stopped the restore, so nothing was restored. The reason is in the server log.' });
   } finally {
     // The restore is over once it has answered; its files are removed after,
     // each under a name of its own.

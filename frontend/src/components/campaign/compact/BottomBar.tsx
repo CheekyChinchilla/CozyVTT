@@ -19,7 +19,7 @@
 import { Ellipsis, Map as MapIcon, Users, type LucideIcon } from 'lucide-react';
 import { useGameStore } from '@/stores/gameStore';
 import { cn } from '@/utils/cn';
-import { SESSION_TAB_LOOKS, unreadBadge, type SessionTab } from '@/components/campaign/sessionTabs';
+import { SESSION_TAB_LOOKS, TAB_AT_REST, unreadBadge, type SessionTab } from '@/components/campaign/sessionTabs';
 import { SHEET_WIDTH } from './BottomSheet';
 
 /**
@@ -100,15 +100,15 @@ export default function BottomBar({ active, expanded = active, onSelect, sheetId
               aria-controls={tab === 'map' ? undefined : sheetIds?.[tab]}
               onClick={() => onSelect(tab)}
               className={cn(
-                'relative flex min-w-0 flex-col items-center justify-center gap-0.5 transition-colors',
-                'focus:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand',
+                'group relative flex min-w-0 flex-col items-center justify-center gap-0.5 transition-colors',
+                'focus:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-ink',
                 inHeader ? 'h-12 w-13 min-w-11 rounded-cozy text-[10px]' : 'text-[11px] md:text-xs',
-                open ? 'font-semibold text-brand-ink' : 'font-medium text-ink-muted hover:text-ink',
+                open ? 'font-semibold text-brand-ink' : `font-medium ${TAB_AT_REST.icon} hover:text-ink`,
                 open && inHeader && 'bg-brand/10'
               )}
             >
               <Icon className="h-5 w-5 shrink-0" aria-hidden="true" />
-              <span className="max-w-full truncate px-0.5">{label}</span>
+              <span className={cn('max-w-full truncate px-0.5', !open && TAB_AT_REST.words)}>{label}</span>
               {badge && (
                 <span
                   aria-label={badge.label}

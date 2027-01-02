@@ -11,10 +11,11 @@
 
 import request from 'supertest';
 import type express from 'express';
-import type { PrismaClient, User } from '@prisma/client';
+import type { Prisma, PrismaClient, User } from '@prisma/client';
 import { createPrismaClient } from '../../config/prismaClient';
 import { createIsolatedSchema, type IsolatedSchema } from '../../__tests__/helpers/isolatedSchema';
 import { CLIENT_ID, CLIENT_SECRET, startOpenidProvider, type Person, type TestProvider } from '../../__tests__/helpers/openidProvider';
+import { restored } from '../../__tests__/helpers/restored';
 
 jest.setTimeout(60000);
 
@@ -210,9 +211,9 @@ describe('addresses that are not http:// or https://', () => {
   });
 
   it('are refused when saved, and ignored in an environment variable', async () => {
-    for (const fields of [{ tokenEndpoint: 'ftp://id.example.com/token' }, { jwksUri: 'id.example.com/keys' }]) {
+    for (const [fields, named] of [[{ tokenEndpoint: 'ftp://id.example.com/token' }, 'Token endpoint'], [{ jwksUri: 'id.example.com/keys' }, 'Jwks uri']] as const) {
       const res = await admin.put('/api/admin/sign-in').send({ ...fields, currentPassword: PASSWORD });
-      expect([fields, res.status, res.body.message]).toEqual([fields, 400, `${Object.keys(fields)[0]}: must be an http:// or https:// address`]);
+      expect([fields, res.status, res.body.message]).toEqual([fields, 400, `${named} must be an http:// or https:// address`]);
     }
     const logger = (require('../../utils/logger') as typeof import('../../utils/logger')).default;
     const warn = jest.spyOn(logger, 'warn');
@@ -255,18 +256,18 @@ describe('plain http:// addresses in production', () => {
     for (const fields of [{ tokenEndpoint: 'http://id.example.com/token' }, { jwksUri: 'http://169.254.169.254/keys' }, { issuerUrl: 'http://id.example.com' }]) {
       const [status, message] = await save(fields);
       expect([fields, status]).toEqual([fields, 400]);
-      expect(message).toMatch(/: must be an https:\/\/ address\. Put the provider behind HTTPS\./);
+      expect(message).toMatch(/^[A-Z][\w ]+ must be an https:\/\/ address\. Put the provider behind HTTPS\./);
     }
     // Each person's browser opens this one.
     expect(await save({ authorizationEndpoint: 'http://localhost:8080/authorize' })).toEqual([200, undefined]);
     const [status, message] = await save({ authorizationEndpoint: 'http://keycloak:8080/authorize' });
     expect(status).toBe(400);
-    expect(message).toMatch(/^authorizationEndpoint: must be an https:\/\/ address\..*only for localhost/);
+    expect(message).toMatch(/^Authorization endpoint must be an https:\/\/ address\..*only for localhost/);
   });
 
   it('are refused for Autopopulate, and in what the provider\'s discovery document names', async () => {
     const res = await admin.post('/api/admin/sign-in/discover').send({ issuerUrl: 'http://id.example.com' });
-    expect([res.status, res.body.message]).toEqual([400, expect.stringMatching(/^issuerUrl: must be an https:\/\/ address\./)]);
+    expect([res.status, res.body.message]).toEqual([400, expect.stringMatching(/^Issuer URL must be an https:\/\/ address\./)]);
 
     provider.discovery = { authorization_endpoint: 'http://10.0.0.5/authorize' };
     const named = await admin.post('/api/admin/sign-in/discover').send({ issuerUrl: provider.issuer });
@@ -701,6 +702,70 @@ describe('what an attacker might try', () => {
     expect((await agent.get('/api/auth/me')).body.user.email).toBe('sparrow@test.invalid');
   });
 
+  it('is not left signed in to an account that is deleted meanwhile', async () => {
+    const { id } = await account('dotterel@test.invalid', { oidcIssuer: provider.issuer, oidcSubject: 'dotterel' });
+    const session = require('../../utils/session') as typeof import('../../utils/session');
+    const regenerate = session.regenerateSession;
+    const once = jest.spyOn(session, 'regenerateSession').mockImplementationOnce(async (req) => {
+      await db.user.delete({ where: { id } });
+      return regenerate(req);
+    });
+    const { agent, to } = await signIn({ sub: 'dotterel' });
+    once.mockRestore();
+    expect(to).toBe(refused('no_account'));
+    expect((await agent.get('/api/campaigns')).status).toBe(401);
+  });
+
+  it.each([
+    ['redshank', 'got a temporary password', { mustChangePassword: true }],
+    ['garganey', 'was given another role', { platformRole: 'ADMIN' }],
+  ] as const)('is not left signed in where %s %s meanwhile', async (sub, _what, data) => {
+    const { id } = await account(`${sub}@test.invalid`, { oidcIssuer: provider.issuer, oidcSubject: sub });
+    const session = require('../../utils/session') as typeof import('../../utils/session');
+    const regenerate = session.regenerateSession;
+    const once = jest.spyOn(session, 'regenerateSession').mockImplementationOnce(async (req) => {
+      await db.user.update({ where: { id }, data });
+      return regenerate(req);
+    });
+    const { agent, to } = await signIn({ sub });
+    once.mockRestore();
+    expect(to).toBe(refused('expired'));
+    expect((await agent.get('/api/campaigns')).status).toBe(401);
+  });
+
+  it.each([[false, 'expired'], [true, null]] as const)('is not left signed in without a code where two-factor sign-in was turned on meanwhile, unless the provider is trusted with it (%s)', async (skipTwoFactor, refusal) => {
+    await set({ skipTwoFactor });
+    const sub = `dunlin-${skipTwoFactor}`;
+    const { id } = await account(`${sub}@test.invalid`, { oidcIssuer: provider.issuer, oidcSubject: sub });
+    const session = require('../../utils/session') as typeof import('../../utils/session');
+    const regenerate = session.regenerateSession;
+    const once = jest.spyOn(session, 'regenerateSession').mockImplementationOnce(async (req) => {
+      await db.user.update({ where: { id }, data: { mfaEnabled: true, mfaSecret: 'JBSWY3DPEHPK3PXP' } });
+      return regenerate(req);
+    });
+    const { agent, to } = await signIn({ sub });
+    once.mockRestore();
+    expect(to).toBe(refusal === null ? '/dashboard' : refused(refusal));
+    expect((await agent.get('/api/campaigns')).status).toBe(refusal === null ? 200 : 401);
+  });
+
+  it.each([['signed in', false], ['at the code step', true]])('is not left %s where a restore replaces the database as the session is stored', async (_what, mfaEnabled) => {
+    const sub = `knot-${mfaEnabled}`;
+    await account(`${sub}@test.invalid`, { oidcIssuer: provider.issuer, oidcSubject: sub, mfaEnabled, mfaSecret: mfaEnabled ? 'JBSWY3DPEHPK3PXP' : null });
+    const session = require('../../utils/session') as typeof import('../../utils/session');
+    const save = session.saveSession;
+    const once = jest.spyOn(session, 'saveSession').mockImplementationOnce(async (req) => {
+      await restored();
+      return save(req);
+    });
+    const { agent, to } = await signIn({ sub });
+    once.mockRestore();
+    expect(to).toBe(refused('restoring'));
+    // The code MFA_PENDING would say that a code is waited for.
+    expect((await agent.get('/api/auth/me')).body).toEqual({ error: 'Unauthorized', message: expect.any(String) });
+    expect((await signIn({ sub }, agent)).to).toBe(mfaEnabled ? '/auth/mfa-verify?next=%2Fdashboard' : '/dashboard');
+  });
+
   it('cannot sign in with an unsigned ID token', async () => {
     provider.next = { person: { sub: 'wren' }, unsigned: true };
     expect((await signIn({ sub: 'wren' })).to).toBe(refused('provider'));
@@ -795,6 +860,64 @@ describe('the client secret', () => {
   });
 });
 
+it('leaves how people sign in as it was where who changes it is no administrator by the time it would be stored', async () => {
+  const { NOT_AN_ADMIN_MESSAGE } = require('../../services/platformAdmins') as typeof import('../../services/platformAdmins');
+  const { askedWhileHeld } = require('../../__tests__/helpers/lockWaits') as typeof import('../../__tests__/helpers/lockWaits');
+  const { id } = await db.user.findUniqueOrThrow({ where: { email: 'admin@test.invalid' } });
+  try {
+    const { status, body } = await askedWhileHeld(db, {
+      lock: (tx) => tx.user.update({ where: { id }, data: { platformRole: 'USER' } }),
+      ask: () => admin.put('/api/admin/sign-in').send({ autoRegister: false, currentPassword: PASSWORD }),
+      meanwhile: () => Promise.resolve(),
+    });
+    expect([status, body]).toEqual([403, { error: 'Forbidden', message: NOT_AN_ADMIN_MESSAGE }]);
+    expect((await db.signInSettings.findFirstOrThrow()).autoRegister).toBe(true);
+  } finally {
+    await db.user.update({ where: { id }, data: { platformRole: 'ADMIN' } });
+  }
+});
+
+describe('a password that is replaced while what it confirmed is under way', () => {
+  /** What comes of `ask` where the account has another password once that has waited for its row, or for what `also` holds. */
+  const askedAsReplaced = (id: string, ask: () => PromiseLike<request.Response>, also?: (tx: Prisma.TransactionClient) => Promise<unknown>) => {
+    const { askedWhileHeld } = require('../../__tests__/helpers/lockWaits') as typeof import('../../__tests__/helpers/lockWaits');
+    return askedWhileHeld(db, {
+      lock: async (tx) => {
+        await tx.user.update({ where: { id }, data: { passwordHash: 'another' } });
+        await also?.(tx);
+      },
+      ask,
+      meanwhile: () => Promise.resolve(),
+    });
+  };
+
+  it('leaves how people sign in as it was', async () => {
+    const { id } = await db.user.findUniqueOrThrow({ where: { email: 'admin@test.invalid' } });
+    try {
+      const { status, body } = await askedAsReplaced(id, () => admin.put('/api/admin/sign-in').send({ autoRegister: false, currentPassword: PASSWORD }),
+        (tx) => tx.signInSettings.update({ where: { id: 1 }, data: { autoRegister: true } }));
+      expect([status, body]).toEqual([401, { error: 'Authentication Failed', message: 'Current password is incorrect' }]);
+      expect((await db.signInSettings.findFirstOrThrow()).autoRegister).toBe(true);
+    } finally {
+      await db.user.update({ where: { id }, data: { passwordHash } });
+    }
+  });
+
+  it.each(['before the provider sends its owner back', 'after'] as const)('connects nobody to the account: replaced %s', async (when) => {
+    const sub = when === 'after' ? 'avocet' : 'phalarope';
+    const { id } = await account(`${sub}@test.invalid`);
+    const agent = browser();
+    await agent.post('/api/auth/login').send({ email: `${sub}@test.invalid`, password: PASSWORD });
+    const start = await agent.post('/api/auth/openid/connect').send({ currentPassword: PASSWORD });
+    provider.next = { person: { sub } };
+    const back = () => agent.get('/api/auth/openid/callback').query(flowAt(start.body.url));
+    if (when !== 'after') await db.user.update({ where: { id }, data: { passwordHash: 'another' } });
+    const { headers } = await (when === 'after' ? askedAsReplaced(id, back) : back());
+    expect(headers.location).toBe('/profile?openid_error=expired');
+    expect(await db.user.count({ where: { oidcSubject: sub } })).toBe(0);
+  });
+});
+
 describe('confirming a change without a password', () => {
   const now = () => Math.floor(Date.now() / 1000);
   const setup = (agent: Agent) => agent.post('/api/auth/mfa/setup').send({});
@@ -818,6 +941,76 @@ describe('confirming a change without a password', () => {
       expect((await setup(agent)).status).toBe(401);
     }
     expect((await browser().get('/api/auth/openid/confirm')).status).toBe(401);
+  });
+});
+
+describe('a sign-in that was ended', () => {
+  /** The server with its sessions where it keeps them, on this file's schema. `beforeRedirect` runs before each answer that sends the browser on. */
+  function kept(beforeRedirect: () => Promise<unknown> = () => Promise.resolve()): Agent {
+    const { sessionConfig } = require('../../config/session') as typeof import('../../config/session');
+    const { createApp } = require('../../app') as typeof import('../../app');
+    const express = require('express') as typeof import('express');
+    const outer = express();
+    outer.use((_req, res, next) => {
+      res.redirect = (to: string | number) => {
+        void beforeRedirect().then(() => {
+          Reflect.deleteProperty(res, 'redirect');
+          res.redirect(String(to));
+        });
+      };
+      next();
+    });
+    outer.use(createApp({ session: sessionConfig, generalApiLimiter: false, setupGate: false }));
+    return request.agent(outer).set('X-Forwarded-For', '10.2.0.1') as Agent;
+  }
+  const end = (id: string) => (require('../../services/sessionStore') as typeof import('../../services/sessionStore')).destroyUserLoginSessions(id);
+  const expectEnded = async (agent: Agent) => {
+    expect(await db.$queryRaw`SELECT sid FROM session`).toEqual([]);
+    expect((await agent.get('/api/auth/me')).status).toBe(401);
+  };
+  afterAll(async () => {
+    await (require('../../config/session') as typeof import('../../config/session')).sessionPool.end();
+  });
+
+  it('stays ended where that came before it was answered', async () => {
+    const { id } = await account('wheatear@test.invalid', { oidcIssuer: provider.issuer, oidcSubject: 'wheatear' });
+    // Its session is stored by then, and found to stand.
+    const ended: number[] = [];
+    const { agent, to } = await signIn({ sub: 'wheatear' }, kept(async () => { ended.push(await end(id)); }));
+    expect(to).toBe('/dashboard');
+    // Sent to the provider, and back.
+    expect(ended).toEqual([0, 1]);
+    await expectEnded(agent);
+  });
+
+  it('is ended before anything is logged, where the provider takes the account over', async () => {
+    const { id } = await account('whinchat@test.invalid');
+    const agent = kept();
+    expect((await agent.post('/api/auth/login').send({ email: 'whinchat@test.invalid', password: PASSWORD })).status).toBe(200);
+    await set({ matchBy: 'email' });
+    // As where the server stops there.
+    const systemLog = require('../../services/systemLog') as typeof import('../../services/systemLog');
+    const logged = jest.spyOn(systemLog, 'writeSystemLog').mockRejectedValueOnce(new Error('Stopped'));
+    await signIn({ sub: 'whinchat', email: 'whinchat@test.invalid', email_verified: true });
+    expect(logged).toHaveBeenCalledWith(expect.objectContaining({ userId: id }));
+    logged.mockRestore();
+    expect((await db.user.findUniqueOrThrow({ where: { id } })).oidcSubject).toBe('whinchat');
+    await expectEnded(agent);
+  });
+
+  it('stays ended where its owner was confirming a change at the provider', async () => {
+    const session = require('../../utils/session') as typeof import('../../utils/session');
+    const { agent } = await signIn({ sub: 'fieldfare', email: 'fieldfare@test.invalid', email_verified: true }, kept());
+    const { id } = (await agent.get('/api/auth/me')).body.user as { id: string };
+    const save = session.saveSession;
+    const saved = jest.spyOn(session, 'saveSession').mockImplementationOnce(async (req) => {
+      expect(await end(id)).toBe(1);
+      return save(req);
+    });
+    expect((await signIn({ sub: 'fieldfare', auth_time: Math.floor(Date.now() / 1000) }, agent, '/api/auth/openid/confirm?next=/profile')).to).toBe('/profile');
+    expect(saved).toHaveBeenCalledTimes(1);
+    saved.mockRestore();
+    await expectEnded(agent);
   });
 });
 
@@ -884,6 +1077,59 @@ describe('a confirmation the provider did not give', () => {
     info.mockClear();
     expect((await signIn({ sub: 'godwit', auth_time: now() }, agent, '/api/auth/openid/confirm?next=/profile')).to).toBe('/profile');
     expect(refusals()).toEqual([]);
+  });
+});
+
+describe('signing out in another tab while the provider is asked, or an account waited for', () => {
+  const now = () => Math.floor(Date.now() / 1000);
+  const me = async (agent: Agent) => (await agent.get('/api/auth/me')).status;
+  /** Signs a browser out with its cookie alone, as another tab of it does. */
+  async function signOut(agent: Agent) {
+    const { value } = agent.jar.getCookie('cozyvtt.sid', { domain: '127.0.0.1', path: '/', secure: false, script: false }) ?? {};
+    expect((await browser().post('/api/auth/logout').set('Cookie', `cozyvtt.sid=${value}`)).status).toBe(200);
+  }
+
+  beforeEach(() => {
+    const { SIGN_IN_ASKED } = require('../../services/signedIn') as typeof import('../../services/signedIn');
+    jest.replaceProperty(SIGN_IN_ASKED, 'againAfterMs', 0);
+  });
+  afterEach(() => jest.restoreAllMocks());
+
+  it('connects nobody', async () => {
+    const { id } = await account('greenshank@test.invalid');
+    const agent = browser();
+    await agent.post('/api/auth/login').send({ email: 'greenshank@test.invalid', password: PASSWORD });
+    const start = await agent.post('/api/auth/openid/connect').send({ currentPassword: PASSWORD });
+    provider.next = { person: { sub: 'greenshank' }, meanwhile: () => signOut(agent) };
+    const end = await agent.get('/api/auth/openid/callback').query(flowAt(start.body.url));
+    expect(end.headers.location).toBe('/profile?openid_error=expired');
+    expect((await db.user.findUniqueOrThrow({ where: { id } })).oidcSubject).toBeNull();
+    expect(await me(agent)).toBe(401);
+  });
+
+  it('confirms nothing, and does not sign the browser in again', async () => {
+    const { agent } = await signIn({ sub: 'corncrake', email: 'corncrake@test.invalid', email_verified: true });
+    const start = await agent.get('/api/auth/openid/confirm?next=/profile');
+    provider.next = { person: { sub: 'corncrake', auth_time: now() }, meanwhile: () => signOut(agent) };
+    const end = await agent.get('/api/auth/openid/callback').query(flowAt(start.headers.location));
+    expect(end.headers.location).toBe('/profile?openid_error=not_confirmed');
+    expect(await me(agent)).toBe(401);
+  });
+
+  it('changes nothing that was confirmed', async () => {
+    const { agent } = await signIn({ sub: 'stonechat', email: 'stonechat@test.invalid', email_verified: true });
+    const { id } = await db.user.findUniqueOrThrow({ where: { email: 'stonechat@test.invalid' } });
+    expect((await signIn({ sub: 'stonechat', auth_time: now() }, agent, '/api/auth/openid/confirm?next=/profile')).to).toBe('/profile');
+    // Loaded here, as the app is: they read the database's address when they are.
+    const { askedWhileHeld } = require('../../__tests__/helpers/lockWaits') as typeof import('../../__tests__/helpers/lockWaits');
+    const { NOT_SIGNED_IN } = require('../../__tests__/helpers/signedIn') as typeof import('../../__tests__/helpers/signedIn');
+    const { status, body } = await askedWhileHeld(db, {
+      lock: (tx) => tx.$queryRaw`SELECT id FROM "User" WHERE id = ${id} FOR UPDATE`,
+      ask: () => agent.post('/api/auth/mfa/setup').send({}),
+      meanwhile: () => signOut(agent),
+    });
+    expect({ status, body: body as unknown }).toEqual(NOT_SIGNED_IN);
+    expect((await db.user.findUniqueOrThrow({ where: { id } })).mfaSecret).toBeNull();
   });
 });
 

@@ -33,13 +33,13 @@ describe('the active tab', () => {
     ['the Fantasy d20 editor', () => render(<FantasyD20CharacterEditor character={fantasyD20Character({ themeColor: 'Royal Blue' })} onSave={noop} onCancel={vi.fn()} />)],
   ])('on %s is underlined in the header colour', (_name, show) => {
     show();
-    expect(activeTab()).toHaveStyle({ borderBottomColor: '#1d4ed8' });
+    expect(activeTab()).toHaveStyle({ boxShadow: 'inset 0 -2px 0 0 #1d4ed8' });
     expect(activeTab()).toHaveClass('text-ink');
   });
 
   it('is underlined in a custom colour', () => {
     render(<FifthEditionCharacterView character={fifthEditionCharacter({ themeColor: '#123456' })} />);
-    expect(activeTab()).toHaveStyle({ borderBottomColor: '#123456' });
+    expect(activeTab()).toHaveStyle({ boxShadow: 'inset 0 -2px 0 0 #123456' });
   });
 });
 
@@ -62,7 +62,7 @@ describe('the Horror d100 sheet', () => {
 
   it('underlines the open tab in a custom colour', () => {
     render(<HorrorD100CharacterView character={horrorD100Character({ themeColor: '#123456' })} />);
-    expect(screen.getByRole('tab', { name: /^Overview$/ })).toHaveStyle({ borderBottomColor: '#123456' });
+    expect(screen.getByRole('tab', { name: /^Overview$/ })).toHaveStyle({ boxShadow: 'inset 0 -2px 0 0 #123456' });
   });
 
   it('ticks a skill in a custom colour, with a tick that reads on it', () => {

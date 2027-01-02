@@ -29,8 +29,6 @@ import { withMapsLocked, writersWaitingFor } from '../../utils/mapTokens';
 import { readTokens, toJson } from '../../utils/prisma-json';
 import type { Token } from '../../websocket/shared';
 
-jest.setTimeout(30000);
-
 const app = createTestApp();
 let server: WsTestServer;
 let gmId: string;
@@ -179,13 +177,29 @@ describe('a move to the last column while the GM grows the token', () => {
   });
 });
 
+describe('a new size for a token, sent with no position', () => {
+  const grow = () => gm.put(tokenUrl()).send({ size: { width: 3, height: 3 } }).then((r) => r);
+
+  it('is fitted where a move that landed meanwhile put it', async () => {
+    const res = await changeTokenWhileWaiting(grow, (t) => ({ ...t, position: { x: 9, y: 8 } }));
+    expect(res.status).toBe(200);
+    expect(await storedHero()).toMatchObject({ position: { x: 7, y: 7 }, size: { width: 3, height: 3 } });
+  });
+
+  it('is fitted on the map a resize left meanwhile', async () => {
+    const res = await whileWriteWaits(grow, (tx) => tx.map.update({ where: { id: mapId }, data: { width: 3, height: 10 } }));
+    expect(res.status).toBe(200);
+    expect(await storedHero()).toMatchObject({ position: { x: 0, y: 1 }, size: { width: 3, height: 3 } });
+  });
+});
+
 describe('a drop while the GM hides the token', () => {
   it('is not sent to another player, and the GM is still told', async () => {
     const page = await server.connectAndAuth(await server.loginAs(playerId), campaignId);
     const other = await server.connectAndAuth(await server.loginAs(otherPlayerId), campaignId);
     const gmPage = await server.connectAndAuth(await server.loginAs(gmId), campaignId);
     try {
-      const gmTold = waitForEvent<{ tokenId: string; x: number; y: number }>(gmPage, 'token.moved', 5000);
+      const gmTold = waitForEvent<{ tokenId: string; x: number; y: number }>(gmPage, 'token.moved');
       const otherSaw = recordEvents(other, ['token.moved']);
       await changeTokenWhileWaiting(
         async () => { page.emit('token.move.end', { tokenId: HERO, mapId, x: 5, y: 1 }); },
@@ -210,7 +224,7 @@ describe('a drop while the GM turns dynamic lighting on', () => {
     const other = await server.connectAndAuth(await server.loginAs(otherPlayerId), campaignId);
     const gmPage = await server.connectAndAuth(await server.loginAs(gmId), campaignId);
     try {
-      const gmTold = waitForEvent<{ tokenId: string; x: number; y: number }>(gmPage, 'token.moved', 5000);
+      const gmTold = waitForEvent<{ tokenId: string; x: number; y: number }>(gmPage, 'token.moved');
       const otherSaw = recordEvents(other, ['token.moved', 'token:appeared']);
       await whileWriteWaits(
         async () => { page.emit('token.move.end', { tokenId: HERO, mapId, x: 5, y: 1 }); },
@@ -243,7 +257,7 @@ describe('a drop while the GM closes a door on a lit map', () => {
     const other = await server.connectAndAuth(await server.loginAs(otherPlayerId), campaignId);
     const gmPage = await server.connectAndAuth(await server.loginAs(gmId), campaignId);
     try {
-      const gmTold = waitForEvent<{ tokenId: string; x: number; y: number }>(gmPage, 'token.moved', 5000);
+      const gmTold = waitForEvent<{ tokenId: string; x: number; y: number }>(gmPage, 'token.moved');
       const otherSaw = recordEvents(other, ['token.moved', 'token:appeared']);
       await whileWriteWaits(
         async () => { page.emit('token.move.end', { tokenId: HERO, mapId, x: 7, y: 1 }); },

@@ -7,7 +7,7 @@ import Button from '@/components/ui/Button';
 
 export default function ServerUnreachablePanel({ onRetry }: { onRetry: () => void }) {
   return (
-    <div className="min-h-page flex items-center justify-center bg-linear-to-br/srgb from-soft-cream via-parchment to-warm-amber/20 px-4">
+    <main id="main-content" className="min-h-page flex items-center justify-center bg-linear-to-br/srgb from-soft-cream via-parchment to-warm-amber/20 px-4">
       <div role="alert" className="glass-panel max-w-md w-full p-8 text-center space-y-4">
         <h1 className="text-2xl font-bold text-brand-ink font-heading">Can't reach the server</h1>
         <p className="text-stone-gray">
@@ -18,6 +18,6 @@ export default function ServerUnreachablePanel({ onRetry }: { onRetry: () => voi
           Try Again
         </Button>
       </div>
-    </div>
+    </main>
   );
 }

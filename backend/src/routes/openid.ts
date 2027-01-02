@@ -12,25 +12,28 @@
  * address says is ever shown as text: anyone can make such a link.
  */
 
-import type {} from '../types/express';
+import type { } from '../types/express';
 import { Router, type Request, type Response } from 'express';
 import { rateLimit } from 'express-rate-limit';
 import { z } from 'zod';
 import { prisma } from '../config/database';
-import { holdForMfa, recordSignIn } from './auth';
-import { requireAuth } from '../middleware/auth';
+import { holdForMfa, passwordMark, signIn } from './auth';
+import { notSignedIn, requireAuth } from '../middleware/auth';
 import { passwordCheckLimiter } from '../middleware/authLimiters';
 import { hashingPerAddress } from '../middleware/hashingPerAddress';
-import { answeredBusy } from '../services/auth';
-import { confirmIdentity } from '../services/confirmIdentity';
+import { refusalNow } from '../middleware/stillAllowed';
+import { DatabaseReplaced } from '../services/changeThatWaits';
+import { confirmIdentity, PasswordReplaced } from '../services/confirmIdentity';
 import { getSignInConfig, type SignInConfig } from '../services/signInSettings';
 import { SignInRefused, accountFor, connectAccount } from '../services/openid/account';
 import { authorizationUrl, identityFor, randomText, type ProviderIdentity } from '../services/openid/provider';
 import { seal, unseal } from '../utils/sealed';
-import { regenerateSession, saveSession } from '../utils/session';
+import { saveSession } from '../utils/session';
 import { isSameOriginPath } from '../utils/validation';
 import { ConnectProviderSchema } from '../validators/signInSettings';
 import logger from '../utils/logger';
+import { Refused } from '../utils/refused';
+import { route } from '../middleware/route';
 
 const router = Router();
 
@@ -60,6 +63,8 @@ const FlowSchema = z.object({
   confirming: z.string().optional(),
   /** Set when a signed-in person is connecting their account to the provider. */
   connecting: z.string().optional(),
+  /** Which password they gave for that (`passwordMark`), null where the account had none. */
+  connectingMark: z.string().nullable().optional(),
 });
 type Flow = z.infer<typeof FlowSchema>;
 
@@ -94,7 +99,7 @@ async function startFlow(
   req: Request,
   res: Response,
   config: SignInConfig,
-  about: Pick<Flow, 'next' | 'confirming' | 'connecting'>,
+  about: Pick<Flow, 'next' | 'confirming' | 'connecting' | 'connectingMark'>,
 ): Promise<string> {
   const flow: Flow = { state: randomText(), nonce: randomText(), verifier: randomText(), startedAt: Date.now(), ...about };
   const url = await authorizationUrl(config, flow, (about.confirming ?? about.connecting) !== undefined);
@@ -119,18 +124,13 @@ async function sendToProvider(req: Request, res: Response, confirming?: string):
  * GET /api/auth/openid
  * What the sign-in page offers. Public.
  */
-router.get('/', async (_req: Request, res: Response) => {
-  try {
-    const config = await getSignInConfig();
-    return res.json({
-      passwordSignIn: config.passwordSignIn,
-      openid: config.openidReady ? { autoLaunch: config.settings.autoLaunch, buttonText: config.settings.buttonText } : null,
-    });
-  } catch (error) {
-    logger.error('Error reading the sign-in settings', { err: error });
-    return res.status(500).json({ error: 'Internal Server Error', message: 'Failed to read the sign-in settings' });
-  }
-});
+router.get('/', route('read the sign-in settings', async (_req, res) => {
+  const config = await getSignInConfig();
+  return res.json({
+    passwordSignIn: config.passwordSignIn,
+    openid: config.openidReady ? { autoLaunch: config.settings.autoLaunch, buttonText: config.settings.buttonText } : null,
+  });
+}));
 
 /**
  * GET /api/auth/openid/login?next=/page
@@ -151,29 +151,26 @@ router.get('/confirm', openidLimiter, requireAuth, (req: Request, res: Response)
  * to this one. Whoever is connected can sign in from then on, so it asks for
  * the current password.
  */
-router.post('/connect', requireAuth, hashingPerAddress, passwordCheckLimiter, async (req: Request, res: Response) => {
+router.post('/connect', requireAuth, hashingPerAddress, passwordCheckLimiter, route('start connecting the account', async (req, res) => {
   const body = ConnectProviderSchema.safeParse(req.body);
   if (!body.success) return res.status(400).json({ error: 'Validation Error', message: 'Enter your current password' });
   try {
     const config = await getSignInConfig();
     if (!config.openidReady) return res.status(409).json({ error: 'Conflict', message: 'Signing in through a provider is not set up on this server' });
     const userId = req.session.userId!;
-    const user = await prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { passwordHash: true } });
-    const confirmed = await confirmIdentity(req, user, body.data.currentPassword, {
+    const user = await prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { id: true, passwordHash: true } });
+    await confirmIdentity(req, user, body.data.currentPassword, {
       missing: 'Enter your current password',
       wrong: 'Current password is incorrect',
+      limiter: passwordCheckLimiter,
     });
-    if (!confirmed.ok) {
-      if (confirmed.wrongPassword) passwordCheckLimiter.recordFailure(req);
-      return res.status(confirmed.status).json(confirmed.body);
-    }
-    return res.json({ url: await startFlow(req, res, config, { next: '/profile', connecting: userId }) });
+    return res.json({ url: await startFlow(req, res, config, { next: '/profile', connecting: userId, connectingMark: passwordMark(user.passwordHash) }) });
   } catch (error) {
-    if (answeredBusy(res, error)) return;
+    if (error instanceof Refused) throw error;
     logger.error('Could not start connecting an account to the OpenID Connect provider', { err: error });
-    return res.status(502).json({ error: 'Provider Error', message: 'Your sign-in provider could not be reached. Try again later.' });
+    throw new Refused({ status: 502, error: 'Provider Error', message: 'Your sign-in provider could not be reached. Try again later.' });
   }
-});
+}));
 
 /** Whether `auth_time`, when the provider last took the person's credentials, is before this sign-in was started. */
 const signedInEarlier = (authTime: number, flow: Flow): boolean => authTime * 1000 < flow.startedAt - CLOCK_TOLERANCE_MS;
@@ -194,7 +191,8 @@ function logNotConfirmed(userId: string, path: 'confirming' | 'connecting', reas
  * sign in: null when they did, or the check that failed.
  */
 async function notConfirmed(req: Request, confirming: string, flow: Flow, identity: ProviderIdentity): Promise<NotConfirmed | null> {
-  if (req.session.userId !== confirming) return 'other_session';
+  // The provider was asked meanwhile, and a sign-out ends what this would confirm.
+  if (req.session.userId !== confirming || (await refusalNow(req)) !== null) return 'other_session';
   const authTime = identity.claims.auth_time;
   if (typeof authTime !== 'number') return 'no_auth_time';
   if (signedInEarlier(authTime, flow)) return 'signed_in_earlier';
@@ -246,30 +244,33 @@ router.get('/callback', openidLimiter, async (req: Request, res: Response) => {
         logNotConfirmed(flow.connecting, 'connecting', 'signed_in_earlier');
         return failed('not_confirmed');
       }
-      await connectAccount(flow.connecting, identity);
+      // The password they gave, which may have been replaced since.
+      const account = await prisma.user.findUnique({ where: { id: flow.connecting }, select: { id: true, passwordHash: true } });
+      if (!account || passwordMark(account.passwordHash) !== flow.connectingMark) return failed('expired');
+      await connectAccount(req, { ...account, replaced: () => new PasswordReplaced(notSignedIn(req.session)) }, identity);
       return res.redirect(flow.next);
     }
 
     const user = await accountFor(identity, config.settings);
     if (user.mfaEnabled && !config.settings.skipTwoFactor) {
-      await holdForMfa(req, user.id, false);
-      req.session.viaOpenid = true;
-      await saveSession(req);
+      await holdForMfa(req, user.id, { rememberMe: false, passwordMark: null, viaOpenid: true });
       return res.redirect(`/auth/mfa-verify?next=${encodeURIComponent(flow.next)}`);
     }
-    await regenerateSession(req);
-    req.session.userId = user.id;
-    req.session.platformRole = user.platformRole;
-    req.session.mustChangePassword = user.mustChangePassword;
-    req.session.viaOpenid = true;
-    await recordSignIn(req, user.id);
-    await saveSession(req);
+    if (!(await signIn(req, user, { viaOpenid: true, passwordMark: null, pastTwoFactor: config.settings.skipTwoFactor }))) {
+      // The account changed while this was made, and the next try finds it as it is by then.
+      if ((await prisma.user.count({ where: { id: user.id } })) > 0) return failed('expired');
+      // Deleted meanwhile: refused as someone the server has no account for is.
+      throw new SignInRefused('no_account');
+    }
     return res.redirect(flow.next);
   } catch (error) {
+    if (error instanceof DatabaseReplaced) return failed('restoring');
     if (error instanceof SignInRefused) {
       logger.info('Refused a sign-in through the OpenID Connect provider', { reason: error.reason });
       return failed(error.reason);
     }
+    // Signed out, or the password replaced, while the provider was asked or the account's row waited for: as one who comes back signed out.
+    if (error instanceof Refused && error.refusal.status === 401) return failed('expired');
     logger.error('A sign-in through the OpenID Connect provider failed', { err: error });
     return failed('provider');
   }

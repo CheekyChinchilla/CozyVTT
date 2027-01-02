@@ -82,6 +82,16 @@ describe('the password strength indicator', () => {
     expect(setup.outerHTML).toBe(registerMarkup);
   });
 
+  it('is announced from a place that is on the sign-up page before anything is typed', () => {
+    render(<MemoryRouter><RegisterPage /></MemoryRouter>);
+    // On the page before it says anything, which a screen reader needs to read it.
+    const place = document.getElementById('password-strength');
+    expect(place).toHaveAttribute('aria-live', 'polite');
+    expect(place).toBeEmptyDOMElement();
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'abc' } });
+    expect(place).toHaveTextContent('Password Strength:');
+  });
+
   it('draws the bar and label as they always were', () => {
     expect(onRegister('abcdefgh1').outerHTML).toBe(
       '<div id="password-strength" class="mt-2" aria-live="polite">' +

@@ -45,6 +45,7 @@ function grantedAmount(text: string): number | null {
   return amount >= 1 && amount <= MAX_TEMPORARY_HIT_POINTS ? amount : null;
 }
 
+// Not kept here: it is one number, sent as it is entered.
 export default function TemporaryHpDialog({ name, current, system, words: openedWith, onTake, onClose }: TemporaryHpDialogProps) {
   const [text, setText] = useState('');
   const [choice, setChoice] = useState<{ keep: number; take: number } | null>(null);

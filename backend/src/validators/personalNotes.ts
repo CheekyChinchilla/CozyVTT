@@ -14,16 +14,7 @@
  */
 
 import { z } from 'zod';
-
-/** Long enough for a heading that fits a dropdown, short enough to render. */
-export const MAX_NOTE_TITLE_LENGTH = 120;
-
-/**
- * Roughly 35,000 words — about fifty printed pages, per note.
- *
- * Generous for the longest thing anyone writes at a table, and still bounded.
- */
-export const MAX_NOTE_CONTENT_LENGTH = 100_000;
+import { MAX_NOTE_CONTENT_LENGTH, MAX_NOTE_TITLE_LENGTH } from './noteLimits';
 
 /** Per user, per campaign. Guards the list query, not the writer's ambition. */
 export const MAX_NOTES_PER_CAMPAIGN = 200;

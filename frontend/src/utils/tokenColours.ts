@@ -52,12 +52,14 @@ export const hueColour = (channels: string): string => `rgb(${channels})`;
 
 /**
  * A disposition button that is picked, in the token editor, Token Manager and
- * Creature Library: the disposition's tint, border and readable text.
+ * Creature Library: the disposition's tint, and its
+ * readable colour for the text and for the edge with a second line inside it
+ * that a chosen button has (components/common/choice.ts).
  */
 export const DISPOSITION_PICKED = {
-  friendly: 'border-token-friendly bg-token-friendly/10 text-token-friendly-ink font-semibold',
-  neutral: 'border-token-neutral bg-token-neutral/10 text-token-neutral-ink font-semibold',
-  hostile: 'border-token-hostile bg-token-hostile/10 text-token-hostile-ink font-semibold',
+  friendly: 'border-token-friendly-ink inset-ring inset-ring-token-friendly-ink bg-token-friendly/10 text-token-friendly-ink font-semibold',
+  neutral: 'border-token-neutral-ink inset-ring inset-ring-token-neutral-ink bg-token-neutral/10 text-token-neutral-ink font-semibold',
+  hostile: 'border-token-hostile-ink inset-ring inset-ring-token-hostile-ink bg-token-hostile/10 text-token-hostile-ink font-semibold',
 } as const;
 
 /** A creature or template with no picture: its first letter on the colour the map draws it in. */

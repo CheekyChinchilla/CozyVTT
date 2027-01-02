@@ -11,8 +11,10 @@ import { api } from '@/services/api';
 import {
   isValidEmail,
   isStrongPassword,
+  MAX_EMAIL_LENGTH,
   getPasswordStrength,
 } from '@/utils/validation';
+import ErrorLine from '@/components/common/ErrorLine';
 import Button from '@/components/ui/Button';
 import PasswordStrengthIndicator from '@/components/PasswordStrengthIndicator';
 import { apiErrorMessage, apiErrorStatus, apiErrorText } from '@/utils/errors';
@@ -152,7 +154,7 @@ export default function RegisterPage() {
   if (pendingApproval) {
     return (
       <div className="min-h-page flex items-center justify-center bg-linear-to-br/srgb from-soft-cream via-parchment to-warm-amber/20 px-4">
-        <div className="glass-panel max-w-md w-full p-8 space-y-4 text-center">
+        <main id="main-content" className="glass-panel max-w-md w-full p-8 space-y-4 text-center">
           <div className="w-16 h-16 rounded-full bg-warning/10 flex items-center justify-center mx-auto">
             <span className="text-3xl">&#9203;</span>
           </div>
@@ -163,7 +165,7 @@ export default function RegisterPage() {
           <Link to="/auth/login" className="btn-primary inline-block">
             Back to Login
           </Link>
-        </div>
+        </main>
       </div>
     );
   }
@@ -184,7 +186,7 @@ export default function RegisterPage() {
 
   return (
     <div className="min-h-page flex items-center justify-center bg-linear-to-br/srgb from-soft-cream via-parchment to-warm-amber/20 px-4">
-      <div className="glass-panel max-w-md w-full p-8 space-y-6">
+      <main id="main-content" className="glass-panel max-w-md w-full p-8 space-y-6">
         {/* Header */}
         <div className="text-center">
           <h1 className="text-3xl font-bold text-brand-ink font-heading">
@@ -197,9 +199,9 @@ export default function RegisterPage() {
 
         {/* Error Alert */}
         {error && (
-          <div role="alert" className="bg-spirit-red/10 border border-spirit-red/30 rounded-lg p-4">
+          <ErrorLine className="bg-spirit-red/10 border border-spirit-red/30 rounded-lg p-4">
             <p className="text-sm text-danger-ink font-medium">{error}</p>
-          </div>
+          </ErrorLine>
         )}
 
         {/* Register Form */}
@@ -221,11 +223,7 @@ export default function RegisterPage() {
                 setDisplayName(e.target.value);
                 setFieldErrors((prev) => ({ ...prev, displayName: undefined }));
               }}
-              className={`input-cozy w-full ${
-                fieldErrors.displayName
-                  ? 'border-spirit-red focus:ring-spirit-red'
-                  : ''
-              }`}
+              className="input-cozy w-full"
               placeholder="Your name"
               disabled={loading}
               maxLength={DISPLAY_NAME_MAX_LENGTH}
@@ -253,13 +251,12 @@ export default function RegisterPage() {
               type="email"
               autoComplete="email"
               value={email}
+              maxLength={MAX_EMAIL_LENGTH}
               onChange={(e) => {
                 setEmail(e.target.value);
                 setFieldErrors((prev) => ({ ...prev, email: undefined }));
               }}
-              className={`input-cozy w-full ${
-                fieldErrors.email ? 'border-spirit-red focus:ring-spirit-red' : ''
-              }`}
+              className="input-cozy w-full"
               placeholder="your@email.com"
               disabled={loading}
               aria-required="true"
@@ -288,11 +285,7 @@ export default function RegisterPage() {
                 setPassword(e.target.value);
                 setFieldErrors((prev) => ({ ...prev, password: undefined }));
               }}
-              className={`input-cozy w-full ${
-                fieldErrors.password
-                  ? 'border-spirit-red focus:ring-spirit-red'
-                  : ''
-              }`}
+              className="input-cozy w-full"
               placeholder="At least 12 characters"
               disabled={loading}
               aria-required="true"
@@ -331,16 +324,14 @@ export default function RegisterPage() {
                   confirmPassword: undefined,
                 }));
               }}
-              className={`input-cozy w-full ${
-                fieldErrors.confirmPassword
-                  ? 'border-spirit-red focus:ring-spirit-red'
-                  : ''
-              }`}
+              className="input-cozy w-full"
               placeholder="Re-enter your password"
               disabled={loading}
+              aria-invalid={!!fieldErrors.confirmPassword}
+              aria-describedby={fieldErrors.confirmPassword ? 'reg-confirm-error' : undefined}
             />
             {fieldErrors.confirmPassword && (
-              <p className="mt-1 text-xs text-danger-ink">
+              <p id="reg-confirm-error" role="alert" className="mt-1 text-xs text-danger-ink">
                 {fieldErrors.confirmPassword}
               </p>
             )}
@@ -349,7 +340,7 @@ export default function RegisterPage() {
           {/* Submit Button */}
           <Button
             type="submit"
-            disabled={loading}
+            busy={loading}
             className="w-full"
           >
             {loading ? (
@@ -388,13 +379,13 @@ export default function RegisterPage() {
             Already have an account?{' '}
             <Link
               to="/auth/login"
-              className="text-brand-ink hover:text-brand-ink/80 font-medium transition-colors"
+              className="text-brand-ink hover:text-ink font-medium transition-colors"
             >
               Sign in
             </Link>
           </p>
         </div>
-      </div>
+      </main>
     </div>
   );
 }

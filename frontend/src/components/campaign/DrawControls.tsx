@@ -61,13 +61,15 @@ export interface DrawControlsProps {
   onKindChange: (kind: DrawToolKind) => void;
   settings: DrawSettings;
   onSettingsChange: (patch: Partial<DrawSettings>) => void;
+  /** The map has a grid to snap to; where it has none, Snap to grid is not offered. */
+  canSnap: boolean;
   /** The GM's panel offers Only I can see this and Clear drawings; a player's, Clear mine. */
   isGM: boolean;
   /**
    * A player who may not draw now (a pause, or Players may draw off) is
    * offered only the eraser and Clear mine, for their own drawings.
    */
-  onlyErase?: boolean;
+  onlyErase?: string | null;
   /** The corners of the polygon being drawn, for Done and Cancel. */
   polygonCorners: number;
   onPolygonDone: () => void;
@@ -135,11 +137,12 @@ export function ClearDrawingsDialogs({ asking, onAnswered, clearable, onClear, o
 
 const toolButton = (on: boolean) =>
   `touch-target inline-flex items-center justify-center w-8 h-8 rounded border transition-colors ${
-    on ? 'bg-amber-400/30 text-amber-200 border-amber-400/60' : 'bg-stone-700/60 text-stone-300 border-stone-600/50 hover:bg-stone-700'
+    on ? 'bg-amber-400/30 text-amber-200 border-amber-400/80 inset-ring inset-ring-amber-400/80' : 'bg-stone-700/60 text-stone-300 border-stone-400/75 hover:bg-stone-700'
   }`;
 
+// Not kept here: it sets how the next thing is drawn, or changes the one selected at once.
 export default function DrawControls({
-  kind, onKindChange, settings, onSettingsChange, isGM, onlyErase = false, polygonCorners, onPolygonDone, onPolygonCancel, clearable, onClear, members, onClearMember, onClose,
+  kind, onKindChange, settings, onSettingsChange, canSnap, isGM, onlyErase = null, polygonCorners, onPolygonDone, onPolygonCancel, clearable, onClear, members, onClearMember, onClose,
 }: DrawControlsProps) {
   const [asking, setAsking] = useState<ClearAsking>(null);
   const custom = !isNamedColour(settings.color);
@@ -147,16 +150,16 @@ export default function DrawControls({
   return (
     <section
       aria-label="Drawing tools"
-      className="flex flex-col gap-2 p-2 bg-stone-800/90 rounded-lg border border-amber-400/20 w-full text-stone-300"
+      className="focus-on-dark flex flex-col gap-2 p-2 bg-stone-800/90 rounded-lg border border-amber-400/20 w-full text-stone-300"
     >
       <div className="flex items-center justify-between">
-        <h2 className="text-xs text-amber-400/70 font-medium uppercase tracking-wide">Draw</h2>
+        <h2 className="text-xs text-amber-300 font-medium uppercase tracking-wide">Draw</h2>
         <button
           type="button"
           onClick={onClose}
           aria-label="Put the drawing tools away"
           title="Put the drawing tools away"
-          className="touch-target inline-flex items-center justify-center w-6 h-6 rounded-sm text-stone-400 hover:text-white hover:bg-stone-700"
+          className="touch-target inline-flex items-center justify-center w-6 h-6 rounded-sm text-stone-300 hover:text-white hover:bg-stone-700"
         >
           <X className="w-3.5 h-3.5" />
         </button>
@@ -180,8 +183,8 @@ export default function DrawControls({
           );
         })}
       </div>
-      <p className="text-[11px] leading-snug text-stone-400">
-        {onlyErase && 'Drawing is off for now. '}
+      <p className="text-[11px] leading-snug text-stone-300">
+        {onlyErase !== null && `${onlyErase}. `}
         {HINTS[kind]}
         {kind === 'eraser' && !isGM && ' You can erase only your own.'}
       </p>
@@ -192,14 +195,14 @@ export default function DrawControls({
             type="button"
             onClick={onPolygonDone}
             disabled={polygonCorners < 3}
-            className="touch-target flex-1 text-[11px] py-1 rounded border bg-amber-400/20 text-amber-200 border-amber-400/50 disabled:opacity-40"
+            className="touch-target flex-1 text-[11px] py-1 rounded border bg-amber-400/20 text-amber-200 border-amber-400/80 disabled:opacity-40"
           >
             Done
           </button>
           <button
             type="button"
             onClick={onPolygonCancel}
-            className="touch-target flex-1 text-[11px] py-1 rounded border bg-stone-700/60 text-stone-300 border-stone-600/50"
+            className="touch-target flex-1 text-[11px] py-1 rounded border bg-stone-700/60 text-stone-300 border-stone-400/75"
           >
             Cancel
           </button>
@@ -209,7 +212,7 @@ export default function DrawControls({
       {kind !== 'eraser' && (
         <>
           <div>
-            <span className="text-[10px] text-stone-400 block mb-1">Colour</span>
+            <span className="text-[10px] text-stone-300 block mb-1">Colour</span>
             <div className="flex flex-wrap gap-1">
               {DRAWING_LIMITS.namedColors.map((colour, i) => (
                 <button
@@ -222,12 +225,12 @@ export default function DrawControls({
                   className="touch-target inline-flex items-center justify-center w-6 h-6"
                 >
                   <span
-                    className={`block w-5 h-5 rounded-full border-2 ${settings.color === colour ? 'border-amber-300 scale-110' : 'border-stone-500'}`}
+                    className={`block w-5 h-5 rounded-full border-2 ${settings.color === colour ? 'border-amber-300 scale-110' : 'border-stone-400'}`}
                     style={{ backgroundColor: colour }}
                   />
                 </button>
               ))}
-              <label className={`touch-target inline-flex items-center justify-center w-6 h-6 rounded-full ${custom ? 'ring-2 ring-amber-300' : ''}`} title="Another colour">
+              <label className="touch-target inline-flex items-center justify-center w-6 h-6" title="Another colour">
                 <input
                   type="color"
                   aria-label="Another colour"
@@ -236,7 +239,7 @@ export default function DrawControls({
                     const colour = e.target.value.toLowerCase();
                     if (/^#[0-9a-f]{6}$/.test(colour)) onSettingsChange({ color: colour });
                   }}
-                  className="w-5 h-5 cursor-pointer border-0 bg-transparent p-0"
+                  className={`w-5 h-5 cursor-pointer rounded-sm bg-transparent p-0 ${custom ? 'border-[3px] border-amber-300' : 'border border-stone-400'}`}
                 />
               </label>
             </div>
@@ -244,7 +247,7 @@ export default function DrawControls({
 
           {kind !== 'laser' && (
             <label className="flex flex-col gap-0.5">
-              <span className="flex justify-between text-[10px] text-stone-400">
+              <span className="flex justify-between text-[10px] text-stone-300">
                 <span>Width</span>
                 <span>{settings.width}{kind === 'text' ? ` (letters ${settings.width * 4} px tall)` : ''}</span>
               </span>
@@ -263,7 +266,7 @@ export default function DrawControls({
         </>
       )}
 
-      {SHAPES.has(kind) && (
+      {(FILLABLE.has(kind) || (canSnap && SHAPES.has(kind))) && (
         <div className="flex flex-col gap-1">
           {FILLABLE.has(kind) && (
             <label className="touch-target flex items-center gap-2 text-[11px] cursor-pointer select-none">
@@ -271,10 +274,12 @@ export default function DrawControls({
               Fill shapes
             </label>
           )}
-          <label className="touch-target flex items-center gap-2 text-[11px] cursor-pointer select-none">
-            <input type="checkbox" checked={settings.snap} onChange={(e) => onSettingsChange({ snap: e.target.checked })} className="accent-amber-400" />
-            Snap to grid
-          </label>
+          {canSnap && (
+            <label className="touch-target flex items-center gap-2 text-[11px] cursor-pointer select-none">
+              <input type="checkbox" checked={settings.snap} onChange={(e) => onSettingsChange({ snap: e.target.checked })} className="accent-amber-400" />
+              Snap to grid
+            </label>
+          )}
         </div>
       )}
 
@@ -285,25 +290,25 @@ export default function DrawControls({
           Only I can see this
         </label>
       )}
-      {isGM && kind === 'laser' && <p className="text-[11px] text-stone-400">Everyone sees the laser pointer.</p>}
+      {isGM && kind === 'laser' && <p className="text-[11px] text-stone-300">Everyone sees the laser pointer.</p>}
 
       <button
         type="button"
         onClick={() => (isGM ? setAsking('all') : onClear())}
         disabled={clearable === 0}
-        className="touch-target text-[11px] py-1 rounded border bg-red-900/30 text-red-300 border-red-700/40 hover:bg-red-900/50 disabled:opacity-40"
+        className="touch-target text-[11px] py-1 rounded border bg-red-900/30 text-red-300 border-red-400 hover:bg-red-900/50 disabled:opacity-40"
       >
         {isGM ? 'Clear drawings' : 'Clear mine'}
       </button>
       {isGM && members.length > 0 && (
         <div className="flex flex-col gap-1">
-          <p className="text-[11px] text-stone-400">Or one member's:</p>
+          <p className="text-[11px] text-stone-300">Or one member's:</p>
           {members.map((member) => (
             <button
               key={member.authorId}
               type="button"
               onClick={() => setAsking(member)}
-              className="touch-target text-[11px] text-left px-2 py-1 rounded border bg-red-900/20 text-red-300 border-red-700/30 hover:bg-red-900/40"
+              className="touch-target text-[11px] text-left px-2 py-1 rounded border bg-red-900/20 text-red-300 border-red-400 hover:bg-red-900/40"
             >
               {`Clear ${drawingsOf(member)} (${member.count})`}
             </button>

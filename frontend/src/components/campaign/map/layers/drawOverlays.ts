@@ -6,16 +6,20 @@
 // ============================================
 
 import type { FogState, WallSegment, WallType } from '@/types/walls';
-import { gridDistanceLabel, gridMeasure } from '@/utils/geometry';
-import type { Viewport } from './types';
-import { mapPxToFogCell } from '../coords';
+import { distanceText } from '@/utils/distance';
+import type { MapScale } from '@/utils/rules/mapGrid';
+import { gridDistanceLabel, gridMeasure, type MeasuredMap } from '@/utils/geometry';
+import { viewportGrid, type Viewport } from './types';
+import { gridSquaresToPx, hasGridLines, isHex, mapPxToFogCell, positionPx, snapPx } from '../coords';
 import { fogRectFromDrag, fogRectToPx, fogRectSize } from '../fogSelection';
 import type { SelectionRect } from '../mapSelection';
+import type { LinePoint } from '../lineInProgress';
 
 type Pt = { x: number; y: number };
 
 export interface WallDrawOverlayState {
-  wallInProgress: readonly Pt[];
+  /** The points placed. No line is drawn to one that no wall leads to. */
+  wallInProgress: readonly LinePoint[];
   /** Raw map-px cursor position (not grid-quantised). */
   hoverMapPx: Pt | null;
   /** Grid-quantised hover (used only to gate the ghost line, as before). */
@@ -43,9 +47,9 @@ export function drawWallDrawOverlay(
   // Placed line segments
   if (wallInProgress.length > 1) {
     ctx.beginPath();
-    ctx.moveTo(wallInProgress[0].x, wallInProgress[0].y);
-    for (let i = 1; i < wallInProgress.length; i++) {
-      ctx.lineTo(wallInProgress[i].x, wallInProgress[i].y);
+    for (const pt of wallInProgress) {
+      if (pt.wallId === undefined) ctx.moveTo(pt.x, pt.y);
+      else ctx.lineTo(pt.x, pt.y);
     }
     ctx.stroke();
   }
@@ -288,13 +292,13 @@ export function drawPolygonOverlay(
 }
 
 export interface RulerOverlayState {
-  /** Grid coords of the measurement origin. */
+  /** Where the measurement starts: a square, the middle of a hex, or the exact point on a map with no grid (measuredAt). */
   origin: Pt;
-  /** Grid coords of the cursor. */
+  /** Where it ends, given the same way. */
   target: Pt;
   color: 'amber' | 'purple' | 'black';
-  feetPerSquare: number;
-  diagonalRule: 'flat' | 'alternating';
+  /** The map measured on, for its scale and diagonal rule. */
+  map: MeasuredMap;
 }
 
 /** Ruler: dashed measurement line with a distance pill near the cursor. */
@@ -303,15 +307,13 @@ export function drawRuler(
   state: RulerOverlayState,
   viewport: Viewport
 ): void {
-  const { zoom, gridSize: gs, mapHeight: mh } = viewport;
+  const { zoom } = viewport;
 
-  // Grid coords → world pixel coords (token-center convention)
-  const x0 = state.origin.x * gs + gs / 2;
-  const y0 = (mh - 1 - state.origin.y) * gs + gs / 2;
-  const x1 = state.target.x * gs + gs / 2;
-  const y1 = (mh - 1 - state.target.y) * gs + gs / 2;
+  const grid = viewportGrid(viewport);
+  const { x: x0, y: y0 } = positionPx(grid, state.origin);
+  const { x: x1, y: y1 } = positionPx(grid, state.target);
 
-  const measured = gridMeasure(state.origin, state.target, state.feetPerSquare, state.diagonalRule);
+  const measured = gridMeasure(state.origin, state.target, state.map);
 
   const rulerLineColor = state.color === 'purple' ? 'rgba(168, 85, 247, 0.9)' : state.color === 'black' ? 'rgba(0, 0, 0, 0.9)' : 'rgba(251, 191, 36, 0.9)';
   const rulerPillColor = state.color === 'black' ? 'rgba(255, 255, 255, 0.88)' : 'rgba(0, 0, 0, 0.65)';
@@ -336,7 +338,7 @@ export function drawRuler(
   ctx.fill();
 
   // Distance label near cursor
-  if (measured.feet > 0) {
+  if (measured.distance > 0) {
     const label = gridDistanceLabel(measured);
     const fontSize = Math.max(11, 13 / zoom);
     ctx.font = `bold ${fontSize}px sans-serif`;
@@ -365,14 +367,17 @@ export function drawRuler(
   ctx.restore();
 }
 
-import { cubeRect, snapToSquareCentre, squareExitPoint, squaresFor, coneOutline, type ConeRule } from '../aoeGeometry';
+import { cubeRect, exitPoint, squaresFor, coneOutline, type ConeRule } from '../aoeGeometry';
+import { areaSizes } from '../aoeSize';
 
 export type AoEShape = 'sphere' | 'cylinder' | 'cone' | 'line' | 'cube';
 
 export interface AoEConfig {
   shape: AoEShape;
-  sizeFt: number;
-  widthFt?: number; // line only, default 5
+  /** A circle's radius, and any other shape's length, in the map's unit. */
+  size: number;
+  /** A line's width; without one, the scale's own (areaSizes). */
+  width?: number;
 }
 
 /**
@@ -410,7 +415,7 @@ export interface AoEOverlayState {
   aimMapPx: Pt | null;
   /** True while Alt is held, so the un-pinned preview matches what a click does. */
   hoverExact: boolean;
-  feetPerSquare: number;
+  scale: MapScale;
   /** The campaign's game system's cone (aoeGeometry.ts). */
   coneRule: ConeRule;
 }
@@ -421,8 +426,9 @@ export function drawAoEOverlay(
   state: AoEOverlayState,
   viewport: Viewport
 ): void {
-  const { zoom, gridSize: gs } = viewport;
-  const fps = state.feetPerSquare;
+  const { zoom } = viewport;
+  const { perCell, unit } = state.scale;
+  const { size, width = areaSizes(state.scale).lineWidth } = state.config;
 
   // The anchor is the pivot the template turns about. Once pinned it is fixed —
   // deriving it from the aim is what used to make a rotating cone's apex jump
@@ -435,15 +441,16 @@ export function drawAoEOverlay(
   if (!anchor) return;
 
   // A free-placed template pivots about the exact point; otherwise about the
-  // centre of the square it was placed in.
-  const pivot = anchor.exact
-    ? anchor.point
-    : { x: snapToSquareCentre(anchor.point.x, gs), y: snapToSquareCentre(anchor.point.y, gs) };
+  // centre of the square, or the hex, it was placed in. With no grid there is
+  // neither to take, and every template is placed freely.
+  const exact = anchor.exact || !hasGridLines(viewport.gridType);
+  const grid = viewportGrid(viewport);
+  const pivot = exact ? anchor.point : snapPx(grid, anchor.point, 'centre');
 
-  const sizeSquares = squaresFor(state.config.sizeFt, fps);
-  const widthSquares = squaresFor(state.config.widthFt ?? 5, fps);
-  const sizeInPx = sizeSquares * gs;
-  const widthInPx = widthSquares * gs;
+  const sizeSquares = squaresFor(size, perCell);
+  const widthSquares = squaresFor(width, perCell);
+  const sizeInPx = gridSquaresToPx(sizeSquares, viewport.gridSize);
+  const widthInPx = gridSquaresToPx(widthSquares, viewport.gridSize);
 
   // Aim direction, measured from the pivot. Only meaningful once the anchor is
   // pinned — before that the cursor *is* the anchor, so there is nothing to aim
@@ -456,27 +463,28 @@ export function drawAoEOverlay(
   // The cube's rectangle is computed once and reused for both the outline and
   // the label anchor below — deriving them separately let the label drift off
   // the snapped shape by up to half a square. A free-placed cube sits on the
-  // pivot; otherwise it snaps to cover whole squares (see aoeGeometry.ts).
+  // pivot, and so does one on hexes, which have no whole squares to cover;
+  // otherwise it snaps to cover them (see aoeGeometry.ts).
   let cube: { x: number; y: number; size: number } | null = null;
   if (state.config.shape === 'cube') {
-    cube = anchor.exact
+    cube = exact || isHex(viewport.gridType)
       ? { x: pivot.x - sizeInPx / 2, y: pivot.y - sizeInPx / 2, size: sizeInPx }
-      : cubeRect(pivot, gs, sizeSquares);
+      : cubeRect(pivot, viewport.gridSize, sizeSquares);
   }
 
   // Sphere and cylinder sit on the pivot itself: a circle never tiles squares
   // whatever it is centred on, and that placement was not what was reported as
   // misaligned. Cone and line emerge from the point their aim leaves the
-  // anchor square through, so they sweep around the token rather than through
-  // it — unless placed freely, where the origin is the point itself.
+  // anchor square or hex through, so they sweep around the token rather than
+  // through it — unless placed freely, where the origin is the point itself.
   const isAimed = state.config.shape === 'cone' || state.config.shape === 'line';
   let { x: ox, y: oy } = pivot;
 
   if (cube) {
     ox = cube.x + cube.size / 2;
     oy = cube.y + cube.size / 2;
-  } else if (isAimed && !anchor.exact) {
-    ({ x: ox, y: oy } = squareExitPoint(pivot, gs, angle));
+  } else if (isAimed && !exact) {
+    ({ x: ox, y: oy } = exitPoint(grid, pivot, angle));
   }
 
   ctx.save();
@@ -522,10 +530,10 @@ export function drawAoEOverlay(
     }
 
     case 'cube': {
-      // Axis-aligned and snapped to whole squares. It used to be a rotatable
-      // rectangle anchored at a square centre, which could not line up with the
-      // grid at any angle — a 10 ft cube on a 5 ft grid straddled four squares
-      // instead of covering two.
+      // Axis-aligned, and snapped to whole squares where there are any. It used
+      // to be a rotatable rectangle anchored at a square centre, which could
+      // not line up with the grid at any angle — a 10 ft cube on a 5 ft grid
+      // straddled four squares instead of covering two.
       if (cube) ctx.rect(cube.x, cube.y, cube.size, cube.size);
       break;
     }
@@ -536,8 +544,8 @@ export function drawAoEOverlay(
 
   // Size label
   const label = state.config.shape === 'line'
-    ? `${state.config.sizeFt} ft × ${state.config.widthFt ?? 5} ft`
-    : `${state.config.sizeFt} ft`;
+    ? `${distanceText(size, unit)} × ${distanceText(width, unit)}`
+    : distanceText(size, unit);
   const fontSize = Math.max(10, 12 / zoom);
   ctx.font = `bold ${fontSize}px sans-serif`;
   ctx.fillStyle = 'rgba(0,0,0,0.65)';

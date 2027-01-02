@@ -34,11 +34,17 @@ import {
   TokenTemplateImportSchema,
   type ImportToken,
 } from '../validators/campaignImport';
-import { MAP_LIMITS, GEOMETRY_MARGIN_SQUARES, wallWithinMap, lightWithinMap } from '../validators/maps';
+import {
+  MAP_LIMITS, GEOMETRY_MARGIN_SQUARES, PicturePlacementSentSchema, STRETCHED_PICTURE, picturePlacementAfter, picturePlacementProblem, wallWithinMap, lightWithinMap,
+} from '../validators/maps';
 import { WallSegmentSchema, LightSourceSchema, MAX_WALL_SEGMENTS, MAX_LIGHT_SOURCES } from '../validators/walls';
 import { NewDrawingSchema, drawingOutsideMap, markupLimitReached, archiveShare, DRAWING_LIMITS, MARKUP_SHARES, type MarkupShare } from '../validators/drawings';
-import { clampTokenPosition } from '../utils/mapTokens';
-import { cutText } from '../utils/cutText';
+import { positionOnMap, type PositionedMap } from '../utils/mapTokens';
+import { lightEntriesAsRead, readFog, wallEntriesAsRead } from '../utils/prisma-json';
+import { roundPosition, scaleInStep } from '../utils/rules/mapGrid';
+import { cutText, ownCopy } from '../utils/cutText';
+import { tokensThatFit } from '../utils/tokensHeld';
+import { takenFrom } from '../utils/writeBatches';
 import { RETIRED_GAME_SYSTEM } from '../legacy/retiredGameSystem';
 import { normaliseGameSystem } from '../legacy/gameSystemAliases';
 import { isSupportedGameSystem } from '../game-systems';
@@ -47,6 +53,7 @@ import type { SystemPackage } from '../validators/systemPackage/schema';
 import { statBlockWithText } from '../game-systems/packageConversion';
 import { creatureValuesText, splitCreatureValues, valuesMovedLine } from '../game-systems/creatureValues';
 import { PACKAGE_ID_PATTERN } from '../validators/game-systems/sheetLimits';
+import { firstIssueMessage, issueSentence } from '../validators/issueMessages';
 
 // ── The report ──────────────────────────────────────────────────────────────
 
@@ -73,13 +80,13 @@ export class ImportReport {
 
   /** Something imported in a changed form. */
   warn(message: string): void {
-    if (this.warnings.length < MAX_LISTED) this.warnings.push(message);
+    if (this.warnings.length < MAX_LISTED) this.warnings.push(ownCopy(message));
     else this.unlisted++;
   }
 
   /** Something left out of the import. */
   skip(kind: SkippedKind, name: string, reason: string): void {
-    if (this.skipped.length < MAX_LISTED) this.skipped.push({ kind, name, reason });
+    if (this.skipped.length < MAX_LISTED) this.skipped.push({ kind, name: ownCopy(name), reason: ownCopy(reason) });
     else this.unlisted++;
   }
 
@@ -101,18 +108,33 @@ export function label(value: unknown, fallback: string): string {
 
 type Fitted<T> = { ok: true; value: T; cut: PropertyKey[][] } | { ok: false; issue: z.core.$ZodIssue };
 
-/** Replace the value at `path` in `root` by `change` of it, in place. */
-function changeAt(root: unknown, path: PropertyKey[], change: (value: unknown) => unknown): void {
-  if (path.length === 0) return;
-  let holder: unknown = root;
+/** The list or object `value`, copied unless it is one of `copied`, whose places it then joins; undefined for anything else. */
+function ownHolder(value: unknown, copied: WeakSet<object>): Record<PropertyKey, unknown> | undefined {
+  if (value === null || typeof value !== 'object') return undefined;
+  if (copied.has(value)) return value as Record<PropertyKey, unknown>;
+  const copy: object = Array.isArray(value) ? [...(value as unknown[])] : { ...value };
+  copied.add(copy);
+  return copy as Record<PropertyKey, unknown>;
+}
+
+/**
+ * `root` with the value at `path` replaced by `change` of it. Only what holds
+ * it is copied, once for all the changes made with the same `copied`: a whole
+ * copy of a list a thousand times too long would be made to keep its first few.
+ */
+function changedAt(root: unknown, path: PropertyKey[], change: (value: unknown) => unknown, copied: WeakSet<object>): unknown {
+  const top = path.length === 0 ? undefined : ownHolder(root, copied);
+  if (top === undefined) return root;
+  let holder = top;
   for (const key of path.slice(0, -1)) {
-    if (holder === null || typeof holder !== 'object') return;
-    holder = (holder as Record<PropertyKey, unknown>)[key];
+    const next = ownHolder(holder[key], copied);
+    if (next === undefined) return top;
+    holder[key] = next;
+    holder = next;
   }
-  if (holder === null || typeof holder !== 'object') return;
   const last = path[path.length - 1];
-  const record = holder as Record<PropertyKey, unknown>;
-  record[last] = change(record[last]);
+  holder[last] = change(holder[last]);
+  return top;
 }
 
 /**
@@ -124,6 +146,7 @@ function changeAt(root: unknown, path: PropertyKey[], change: (value: unknown) =
 function cutToSchema<T>(schema: z.ZodType<T>, value: unknown): { value: unknown; cut: PropertyKey[][]; parsed: z.ZodSafeParseResult<T> } {
   let current = value;
   const cut: PropertyKey[][] = [];
+  const copied = new WeakSet<object>();
   // Cutting one field can bring the next problem to light; two rounds of
   // cuts cover a list of entries whose text is also too long.
   for (let round = 0; ; round++) {
@@ -134,12 +157,10 @@ function cutToSchema<T>(schema: z.ZodType<T>, value: unknown): { value: unknown;
         issue.code === 'too_big' && (issue.origin === 'string' || issue.origin === 'array') && typeof issue.maximum === 'number'
     );
     if (cuttable.length === 0 || round === 2) return { value: current, cut, parsed };
-    if (current === value) current = structuredClone(value);
     for (const issue of cuttable) {
       const max = Number(issue.maximum);
-      changeAt(current, issue.path, (found) =>
-        typeof found === 'string' ? cutText(found, max) : Array.isArray(found) ? found.slice(0, max) : found
-      );
+      current = changedAt(current, issue.path, (found) =>
+        typeof found === 'string' ? cutText(found, max) : Array.isArray(found) ? found.slice(0, max) : found, copied);
       cut.push(issue.path);
     }
   }
@@ -158,8 +179,7 @@ export function fitToSchema<T>(schema: z.ZodType<T>, value: unknown): Fitted<T> 
 
 /** A Zod problem in words, with where it was. */
 export function describeIssue(issue: z.core.$ZodIssue): string {
-  const where = issue.path.length ? ` (${issue.path.map(String).join('.')})` : '';
-  return `${issue.message}${where}`;
+  return issueSentence(issue);
 }
 
 const count = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
@@ -392,7 +412,7 @@ export function prepareMap(raw: unknown, ctx: MapContext): PreparedMap | null {
 
   const parsed = ImportMapSchema.safeParse(raw);
   if (!parsed.success) {
-    report.skip('map', label(rawName, fallbackName), parsed.error.issues[0]?.message ?? 'It is not a map CozyVTT can read.');
+    report.skip('map', label(rawName, fallbackName), firstIssueMessage(parsed.error, 'It is not a map CozyVTT can read.'));
     return null;
   }
   const map = parsed.data;
@@ -408,18 +428,58 @@ export function prepareMap(raw: unknown, ctx: MapContext): PreparedMap | null {
   }
   const say = (what: string) => report.warn(`Map "${label(name, fallbackName)}": ${what}`);
 
-  const tokens = ctx.importTokens ? prepareTokens(map.tokens, map, name, ctx) : [];
+  // A grid type, unit or decimal scale the map routes would refuse was left
+  // out by the schema; the map keeps what one without the field has.
+  const unread = (field: 'gridType' | 'distanceUnit' | 'distancePerCell') =>
+    map[field] === undefined && (raw as Record<string, unknown>)[field] !== undefined;
+  const gridUnknown = unread('gridType');
+  if (gridUnknown) say('came in with a square grid, as its grid type is not one CozyVTT has here.');
+  if (unread('distanceUnit')) say('came in measured in feet, as its unit of distance is not one CozyVTT has here.');
+  if (unread('distancePerCell')) {
+    say(`came in at the whole number of its scale, as its decimal scale is not from ${MAP_LIMITS.minDistancePerCell} to ${MAP_LIMITS.maxDistancePerCell}.`);
+  }
+  const gridType = map.gridType ?? 'square';
+  // Read as a stored map's is: the whole number is the scale where the decimal
+  // one is not what stands beside it.
+  const decimal = map.distancePerCell ?? null;
+  const { distancePerCell } = scaleInStep({ feetPerSquare: map.feetPerSquare, distancePerCell: decimal });
+  if (distancePerCell !== decimal) say(`came in at the whole number of its scale, ${map.feetPerSquare}, as its decimal scale, ${decimal}, does not match it.`);
+
+  // How its picture lies under the grid, as the map routes take it. A cell
+  // size without its offset would put the grid up to a cell off the picture,
+  // so one value they would refuse leaves out all three.
+  const { imageCellSize, imageOffsetX, imageOffsetY } = map;
+  const placementSent = PicturePlacementSentSchema(gridType).safeParse({ imageCellSize, imageOffsetX, imageOffsetY });
+  let placement = STRETCHED_PICTURE;
+  let placementDropped = false;
+  if (placementSent.success) placement = picturePlacementAfter(STRETCHED_PICTURE, placementSent.data);
+  if (!placementSent.success || picturePlacementProblem(placement, gridType)) {
+    placement = STRETCHED_PICTURE;
+    placementDropped = true;
+    say('came in with its picture stretched across it, as the way its picture was lined up is not one CozyVTT can store.');
+  }
+
+  const tokens = ctx.importTokens ? prepareTokens(map.tokens, { gridType, width: map.width, height: map.height }, name, ctx) : [];
   const wallSegments = prepareWalls(map.wallSegments, map, say);
   const lights = prepareLights(map.lights, map, say);
 
-  // Fog whose grid is not the map's would be rebuilt fully hidden the first
-  // time it is used, so it is left behind without a word; fog that cannot be
-  // read at all is worth mentioning.
+  // Fog whose columns or rows are not the map's would be rebuilt fully hidden
+  // the first time it is used, so it is left behind without a word; fog that
+  // cannot be read at all is worth mentioning. Its cells are the map's
+  // squares whatever cell size is stored, as loadFogState has them: a change
+  // of Grid Size leaves the stored one as it was. Squares revealed on another
+  // kind of grid, or over a picture that now lies another way, would show
+  // players what the GM hid.
   let fogData: Prisma.InputJsonValue | typeof Prisma.JsonNull = Prisma.JsonNull;
   if (map.fogData !== undefined && map.fogData !== null) {
-    const fog = ImportFogSchema.safeParse(map.fogData);
+    const held = readFog(map.fogData);
+    const fog = ImportFogSchema.safeParse(held && { ...held, cellPx: map.gridSize });
     if (!fog.success) say('reset its fog, which could not be read; every square starts hidden.');
-    else if (fog.data.fogCols === map.width && fog.data.fogRows === map.height && fog.data.cellPx === map.gridSize) fogData = fog.data;
+    else if (fog.data.fogCols === map.width && fog.data.fogRows === map.height) {
+      if (gridUnknown) say('reset its fog, as it was on another kind of grid; every square starts hidden.');
+      else if (placementDropped) say('reset its fog, as its picture lies another way under it; every square starts hidden.');
+      else fogData = fog.data;
+    }
   }
 
   const drawings = prepareDrawings([[map.drawings, 'drawings'], [map.annotations, 'annotations']], map, say);
@@ -448,6 +508,10 @@ export function prepareMap(raw: unknown, ctx: MapContext): PreparedMap | null {
       width: map.width,
       height: map.height,
       gridSize: map.gridSize,
+      ...placement,
+      gridType,
+      distanceUnit: map.distanceUnit ?? 'ft',
+      distancePerCell,
       feetPerSquare: map.feetPerSquare,
       diagonalRule: map.diagonalRule ?? 'flat',
       drawnBackground: map.drawnBackground ?? null,
@@ -486,7 +550,7 @@ function tokenNotes({ tokens, inTraits, cut }: WrittenTokens): string {
 /** A map's tokens, each held to what the token routes store. */
 function prepareTokens(
   raw: unknown,
-  map: { width: number; height: number },
+  map: PositionedMap,
   mapName: string,
   ctx: MapContext
 ): PlacedToken[] {
@@ -500,11 +564,12 @@ function prepareTokens(
   }
 
   // A map holds as many tokens as the app lets one hold, the first in its list.
-  const listed = raw.slice(0, MAP_LIMITS.maxTokens);
-  if (raw.length > listed.length) {
+  const past = raw.length - MAP_LIMITS.maxTokens;
+  if (past > 0) {
+    raw.length = MAP_LIMITS.maxTokens;
     report.skip(
       'token',
-      `${count(raw.length - listed.length, 'token')} on ${where}`,
+      `${count(past, 'token')} on ${where}`,
       `A map can hold ${MAP_LIMITS.maxTokens.toLocaleString('en-US')} tokens. These were the last in its list.`
     );
   }
@@ -513,7 +578,7 @@ function prepareTokens(
   // Tokens whose values were written as text, by why, and whether any went on into traits or was cut.
   const written = { asText: wroteNone(), noPlace: wroteNone(), partly: wroteNone() };
   const tokens: PlacedToken[] = [];
-  for (const entry of listed) {
+  for (const entry of takenFrom(raw)) {
     const fit = fitWithValues(ImportTokenSchema, entry, ctx.carriedPackage ?? null, ctx.campaignSystem);
     let fitted = fit.fitted;
     if (fit.why !== null) {
@@ -538,11 +603,10 @@ function prepareTokens(
     if (cutFields.has('statBlock')) tally.statBlocks++;
 
     const token = fitted.value;
-    // Whole squares, as the client places tokens, with the whole footprint
-    // on the map, as the token routes keep it.
-    const square = { x: Math.round(token.position.x), y: Math.round(token.position.y) };
-    const position = clampTokenPosition(square, token.size, map);
-    if (position.x !== token.position.x || position.y !== token.position.y) tally.moved++;
+    // The position the map takes, as the token routes ask it. One kept to a
+    // thousandth of a cell and no more has not moved.
+    const { position } = positionOnMap(map, token.position, token.size);
+    if (position.x !== roundPosition(token.position.x) || position.y !== roundPosition(token.position.y)) tally.moved++;
 
     // A token's picture can only be a token picture, as on the token routes.
     // One the archive names that came in as a map picture or a sound stays
@@ -565,6 +629,17 @@ function prepareTokens(
     });
   }
 
+  // And as much as its tokens may hold together.
+  const fit = tokensThatFit(tokens);
+  if (fit < tokens.length) {
+    report.skip(
+      'token',
+      `${count(tokens.length - fit, 'token')} on ${where}`,
+      'With their notes and stat blocks, these are more than the tokens of one map can hold together. They were the last in its list.'
+    );
+    tokens.length = fit;
+  }
+
   if (tally.names) say(`shortened the names of ${count(tally.names, 'token')} to 200 characters.`);
   if (tally.notes) say(`shortened the notes of ${count(tally.notes, 'token')} to 5,000 characters.`);
   if (tally.statBlocks) say(`shortened text or lists in the stat blocks of ${count(tally.statBlocks, 'token')} to what the app keeps.`);
@@ -583,7 +658,7 @@ function prepareTokens(
     const one = written.partly.tokens === 1;
     say(`kept the values of ${count(written.partly.tokens, 'token')} that ${one ? 'its' : 'their'} game system as installed here takes, and wrote the rest into ${tokenNotes(written.partly)}.`);
   }
-  if (tally.moved) say(`moved ${count(tally.moved, 'token')} onto whole squares inside the map.`);
+  if (tally.moved) say(`moved ${count(tally.moved, 'token')} ${map.gridType === 'square' ? 'onto whole squares inside the map' : 'inside the map'}.`);
   if (tally.pictures) {
     const one = tally.pictures === 1;
     say(`left out the ${one ? 'picture' : 'pictures'} of ${count(tally.pictures, 'token')}, which ${one ? 'was' : 'were'} not uploaded as ${one ? 'a token picture' : 'token pictures'}.`);
@@ -596,7 +671,8 @@ type MapGeometry = { width: number; height: number; gridSize: number };
 /**
  * A map's walls and doors, each as the wall routes store one, with a new
  * id: ids from an archive were never checked, and two walls sharing one
- * were each edited and deleted as the other.
+ * were each edited and deleted as the other. An end held as text or null is
+ * first read as the number it gives (wallAsRead), as a map's own walls are.
  */
 function prepareWalls(raw: unknown, map: MapGeometry, say: (what: string) => void): unknown[] {
   if (raw === undefined || raw === null) return [];
@@ -605,21 +681,21 @@ function prepareWalls(raw: unknown, map: MapGeometry, say: (what: string) => voi
     return [];
   }
   const walls: z.infer<typeof WallSegmentSchema>[] = [];
-  let invalid = 0;
-  let outside = 0;
-  for (const entry of raw) {
+  const left = { invalid: 0, outside: 0, over: 0 };
+  for (const stored of takenFrom(raw)) {
+    const [entry] = wallEntriesAsRead([stored]);
     const parsed = WallSegmentSchema.safeParse({ ...(entry !== null && typeof entry === 'object' ? entry : {}), id: randomUUID() });
-    if (!parsed.success) invalid++;
-    else if (!wallWithinMap(parsed.data, map)) outside++;
+    if (!parsed.success) left.invalid++;
+    else if (!wallWithinMap(parsed.data, map)) left.outside++;
+    else if (walls.length === MAX_WALL_SEGMENTS) left.over++;
     else walls.push(parsed.data);
   }
-  const kept = walls.slice(0, MAX_WALL_SEGMENTS);
-  if (invalid) say(`left out ${count(invalid, 'wall or door', 'walls or doors')} the app cannot store.`);
-  if (outside) say(`left out ${count(outside, 'wall or door', 'walls or doors')} more than ${GEOMETRY_MARGIN_SQUARES} squares outside the map.`);
-  if (walls.length > kept.length) {
-    say(`left out the last ${count(walls.length - kept.length, 'wall or door', 'walls or doors')}: a map can hold ${MAX_WALL_SEGMENTS.toLocaleString('en-US')}.`);
+  if (left.invalid) say(`left out ${count(left.invalid, 'wall or door', 'walls or doors')} the app cannot store.`);
+  if (left.outside) say(`left out ${count(left.outside, 'wall or door', 'walls or doors')} more than ${GEOMETRY_MARGIN_SQUARES} squares outside the map.`);
+  if (left.over) {
+    say(`left out the last ${count(left.over, 'wall or door', 'walls or doors')}: a map can hold ${MAX_WALL_SEGMENTS.toLocaleString('en-US')}.`);
   }
-  return kept;
+  return walls;
 }
 
 /**
@@ -647,12 +723,13 @@ const SHARE_NAMES: Record<MarkupShare, string> = { GM: "the GM's share", PLAYERS
  * drawing is left out and counted.
  */
 function prepareDrawings(sources: Array<[unknown, string]>, map: MapGeometry, say: (what: string) => void): PreparedDrawing[] {
-  const entries: unknown[] = [];
+  const lists: unknown[][] = [];
   for (const [raw, what] of sources) {
     if (raw === undefined || raw === null) continue;
-    if (Array.isArray(raw)) entries.push(...raw);
+    if (Array.isArray(raw)) lists.push(raw);
     else say(`left out its ${what}, which could not be read.`);
   }
+  const entries = (function* () { for (const list of lists) yield* takenFrom(list); })();
   const drawings: PreparedDrawing[] = [];
   const left = { invalid: 0, outside: 0 };
   const shares = {
@@ -677,7 +754,8 @@ function prepareDrawings(sources: Array<[unknown, string]>, map: MapGeometry, sa
     else {
       held.drawings++;
       held.points += parsed.data.points.length;
-      drawings.push({ ...parsed.data, share });
+      // Each point as long as it is: the check leaves room for 17 numbers in it.
+      drawings.push({ ...parsed.data, points: parsed.data.points.map(([x, y]) => [x, y]), share });
     }
   }
   if (left.invalid) say(`left out ${count(left.invalid, 'drawing')} the app cannot store.`);
@@ -695,7 +773,7 @@ function prepareDrawings(sources: Array<[unknown, string]>, map: MapGeometry, sa
   return drawings;
 }
 
-/** A map's lights, each as the light routes store one, with a new id. */
+/** A map's lights, each as the light routes store one, with a new id, and read first as a map's own are (lightAsRead). */
 function prepareLights(raw: unknown, map: MapGeometry, say: (what: string) => void): unknown[] {
   if (raw === undefined || raw === null) return [];
   if (!Array.isArray(raw)) {
@@ -703,19 +781,19 @@ function prepareLights(raw: unknown, map: MapGeometry, say: (what: string) => vo
     return [];
   }
   const lights: z.infer<typeof LightSourceSchema>[] = [];
-  let invalid = 0;
-  let outside = 0;
-  for (const entry of raw) {
+  const left = { invalid: 0, outside: 0, over: 0 };
+  for (const stored of takenFrom(raw)) {
+    const [entry] = lightEntriesAsRead([stored]);
     const parsed = LightSourceSchema.safeParse({ ...(entry !== null && typeof entry === 'object' ? entry : {}), id: randomUUID() });
-    if (!parsed.success) invalid++;
-    else if (!lightWithinMap(parsed.data, map)) outside++;
+    if (!parsed.success) left.invalid++;
+    else if (!lightWithinMap(parsed.data, map)) left.outside++;
+    else if (lights.length === MAX_LIGHT_SOURCES) left.over++;
     else lights.push(parsed.data);
   }
-  const kept = lights.slice(0, MAX_LIGHT_SOURCES);
-  if (invalid) say(`left out ${count(invalid, 'light')} the app cannot store.`);
-  if (outside) say(`left out ${count(outside, 'light')} more than ${GEOMETRY_MARGIN_SQUARES} squares outside the map.`);
-  if (lights.length > kept.length) say(`left out the last ${count(lights.length - kept.length, 'light')}: a map can hold ${MAX_LIGHT_SOURCES}.`);
-  return kept;
+  if (left.invalid) say(`left out ${count(left.invalid, 'light')} the app cannot store.`);
+  if (left.outside) say(`left out ${count(left.outside, 'light')} more than ${GEOMETRY_MARGIN_SQUARES} squares outside the map.`);
+  if (left.over) say(`left out the last ${count(left.over, 'light')}: a map can hold ${MAX_LIGHT_SOURCES}.`);
+  return lights;
 }
 
 // ── Game systems ────────────────────────────────────────────────────────────

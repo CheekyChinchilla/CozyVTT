@@ -10,7 +10,9 @@
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { pictureLimitProblem, PICTURE_LIMITS } from '../pictureLimits';
+import sharp from 'sharp';
+import { pictureLimitProblem, pictureSize, PICTURE_LIMITS } from '../pictureLimits';
+import { NotAPictureError } from '../sharpInput';
 import { craftedGif, craftedAnimatedWebp, plainPng, pngHeader } from '../../__tests__/helpers/animatedPictures';
 import { timeBudget } from '../../__tests__/helpers/timeBudget';
 
@@ -204,5 +206,52 @@ describe('reading the limits', () => {
     const started = Date.now();
     expect(await pictureLimitProblem(file, 'MAP')).toMatch(/more than 1,000 frames/);
     expect(Date.now() - started).toBeLessThan(timeBudget(500));
+  });
+});
+
+describe('the size a picture is shown at', () => {
+  const photo = (orientation: number) =>
+    sharp({ create: { width: 60, height: 30, channels: 3, background: '#336699' } }).jpeg().withMetadata({ orientation }).toBuffer();
+
+  it('is its own for one with no note to turn it, from bytes and from a file', async () => {
+    const png = await plainPng(60, 30);
+    expect(await pictureSize(png)).toEqual({ width: 60, height: 30 });
+    const file = path.join(dir, 'plain.png');
+    fs.writeFileSync(file, png);
+    expect(await pictureSize(file)).toEqual({ width: 60, height: 30 });
+  });
+
+  it.each([[1, 60, 30], [3, 60, 30], [6, 30, 60], [8, 30, 60]])('is turned as orientation %i says', async (orientation, width, height) => {
+    expect(await pictureSize(await photo(orientation))).toEqual({ width, height });
+  });
+
+  it('is the whole screen of a GIF, or its first frame where that reaches further', async () => {
+    expect(await pictureSize(craftedGif({ width: 3_000, height: 10, frames: 2 }))).toEqual({ width: 3_000, height: 10 });
+    expect(await pictureSize(craftedGif({ width: 10, height: 10, frames: 1, frameWidth: 40 }))).toEqual({ width: 40, height: 10 });
+  });
+
+  it('is read from pictures as large as a map picture may be', async () => {
+    expect(await pictureSize(pngHeader(16_384, 16_384))).toEqual({ width: 16_384, height: 16_384 });
+  });
+
+  // The image library takes time that grows with the square of the frames.
+  it('is the canvas of a WebP with more frames than one may have, read at once', async () => {
+    const webp = await craftedAnimatedWebp({ width: 300, height: 200, frames: 60_000 });
+    const started = Date.now();
+    expect(await pictureSize(webp)).toEqual({ width: 300, height: 200 });
+    expect(Date.now() - started).toBeLessThan(timeBudget(1_000));
+  });
+
+  it.each([
+    ['text', 'Session notes, nothing more.'],
+    ['nothing at all', ''],
+    ['SVG', '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="30"/>'],
+  ])('is not given for %s', async (_what, bytes) => {
+    await expect(pictureSize(Buffer.from(bytes))).rejects.toThrow(NotAPictureError);
+  });
+
+  it('is not given for a picture cut off in its header, or a file that is not there', async () => {
+    await expect(pictureSize((await photo(1)).subarray(0, 40))).rejects.toThrow();
+    await expect(pictureSize(path.join(dir, 'gone.png'))).rejects.toThrow();
   });
 });

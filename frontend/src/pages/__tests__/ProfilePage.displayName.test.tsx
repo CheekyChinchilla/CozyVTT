@@ -36,7 +36,13 @@ it('names the box, counts to the limit and saves a one-letter name', async () =>
   const box = screen.getByLabelText('Display Name');
   expect(screen.getByText(`3/${DISPLAY_NAME_MAX_LENGTH}`)).toBeInTheDocument();
   await userEvent.clear(box);
+  await userEvent.click(screen.getByRole('button', { name: /^Save/ }));
+  // Other sections may hold an alert of their own, with no server to answer them.
+  expect(screen.getAllByRole('alert').map((alert) => alert.textContent)).toContain('Display name is required');
+  const regions = Array.from(document.querySelectorAll('[aria-live="polite"]'));
   await userEvent.type(box, 'Q');
   await userEvent.click(screen.getByRole('button', { name: /^Save/ }));
   expect(updateProfile).toHaveBeenCalledWith('u-1', expect.objectContaining({ displayName: 'Q' }));
+  const note = await screen.findByText('Profile updated!');
+  expect(regions.some((region) => region.contains(note))).toBe(true);
 });

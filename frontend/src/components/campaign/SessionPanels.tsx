@@ -69,8 +69,9 @@ export default function SessionPanels() {
       ? { role: 'group', 'aria-label': SESSION_TAB_LOOKS[tab].label }
       : { role: 'tabpanel', 'aria-labelledby': `session-tab-${tab}` };
 
-  // In a sheet, under the sheet's own heading, the panels need no space above.
-  const pad = compact ? 'px-2 pb-2' : 'p-3';
+  // In a sheet, under the sheet's own heading, the panels need no space above
+  // but for the ring round what has the keyboard.
+  const pad = compact ? 'px-2 pt-1 pb-2' : 'p-3';
   // A panel that scrolls inside itself clips what is taller than it: the
   // four not shown stay in the page, only invisible, and one taller than the
   // sheet made the sheet itself scroll on past its content, whichever tab was

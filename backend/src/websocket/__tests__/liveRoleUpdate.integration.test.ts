@@ -129,6 +129,8 @@ describe('applyRoleToLiveSockets', () => {
 
     expect(await attemptClear(playerClient)).toBe('refused');
 
+    // The membership first, as the routes that change a role do: the clear asks it too.
+    await prisma.campaignMembership.update({ where: { userId_campaignId: { userId: playerId, campaignId } }, data: { role: 'GM' } });
     await applyRoleToLiveSockets(playerId, campaignId, 'GM');
 
     expect(await attemptClear(playerClient)).toBe('allowed');
@@ -284,7 +286,7 @@ describe('a change while a connection switches campaigns', () => {
     const prepared = await prisma.map.create({
       data: {
         campaignId: campaignB, name: 'Prepared', imageUrl: '', baseLayerUrl: '', width: 10, height: 10, gridSize: 50,
-        tokens: [], annotations: [], wallSegments: [{ id: randomUUID(), x1: 0, y1: 0, x2: 5, y2: 0, type: 'wall' }],
+        tokens: [], fogEnabled: false, annotations: [], wallSegments: [{ id: randomUUID(), x1: 0, y1: 0, x2: 5, y2: 0, type: 'wall' }],
       },
     });
     const original = auth.authenticateCampaign;

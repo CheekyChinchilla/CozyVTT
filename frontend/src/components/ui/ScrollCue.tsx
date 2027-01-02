@@ -47,6 +47,11 @@ export function scrollFade(more: ScrollMore, { belowLg = false }: { belowLg?: bo
   return (belowLg ? FADE_BELOW_LG : FADE)[more];
 }
 
+/** How much of each end of `row` its fade covers, in px; 0 for one that does not fade. */
+export function fadeRoom(row: HTMLElement): number {
+  return row.className.includes('mask-image') ? 4 * (parseFloat(getComputedStyle(document.documentElement).fontSize) || 16) : 0;
+}
+
 /**
  * Which ends of a sideways row have more past them, followed as it scrolls,
  * as it or the window resizes, and as its items change (one is added, or a

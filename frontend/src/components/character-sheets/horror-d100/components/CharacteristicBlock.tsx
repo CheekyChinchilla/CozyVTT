@@ -75,23 +75,23 @@ export const CharacteristicBlock: React.FC<CharacteristicBlockProps> = ({
       </div>
 
       {/* Value */}
-      <div className={`w-16 h-16 rounded-md border-2 bg-paper flex items-center justify-center ${invalid ? 'border-danger' : 'border-ink/30'}`}>
-        {editable ? (
-          <NumberField
-            aria-label={label}
-            value={value}
-            onChange={(v: number) => onChange?.(v)}
-            className="w-full h-full text-center text-2xl font-bold text-ink bg-transparent border-none focus:outline-hidden focus:ring-2 focus:ring-brand rounded-sm"
-            min={0}
-            max={HORROR_D100_VALUE_MAX}
-            // A characteristic the sheet lacks stays empty until one is typed.
-            fallback={value === undefined ? null : 0}
-            aria-invalid={invalid}
-          />
-        ) : (
+      {editable ? (
+        <NumberField
+          aria-label={label}
+          value={value}
+          onChange={(v: number) => onChange?.(v)}
+          className="w-16 h-16 rounded-md border-2 field-edge bg-paper text-center text-2xl font-bold text-ink"
+          min={0}
+          max={HORROR_D100_VALUE_MAX}
+          // A characteristic the sheet lacks stays empty until one is typed.
+          fallback={value === undefined ? null : 0}
+          aria-invalid={invalid}
+        />
+      ) : (
+        <div className="w-16 h-16 rounded-md border-2 border-ink/30 bg-paper flex items-center justify-center">
           <span className="text-2xl font-bold text-ink">{value ?? '—'}</span>
-        )}
-      </div>
+        </div>
+      )}
 
       {/* The roll at five times the characteristic */}
       <div className="h-8 text-center text-xs leading-4 text-ink-secondary">

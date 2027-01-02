@@ -112,7 +112,7 @@ describe('the window a character on an installed package is read in', () => {
     expect(await screen.findByText(UNREADABLE)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Edit' })).toBeNull();
     definitionAnswers();
-    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    fireEvent.click(screen.getByRole('button', { name: /^Try again/ }));
     expect(await screen.findByRole('region', { name: 'Makings' })).toBeInTheDocument();
   });
 

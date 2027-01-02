@@ -43,7 +43,7 @@ it('says HP in the box where it is given no word', () => {
 it('applies what is typed as damage, negative, and empties the box', () => {
   const onApply = show();
   fireEvent.change(box(), { target: { value: '23' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Damage' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Damage Wren' }));
   expect(onApply).toHaveBeenCalledWith(-23);
   expect(box().value).toBe('');
 });
@@ -51,14 +51,14 @@ it('applies what is typed as damage, negative, and empties the box', () => {
 it('applies what is typed as healing, positive', () => {
   const onApply = show();
   fireEvent.change(box(), { target: { value: '8' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Heal' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Heal Wren' }));
   expect(onApply).toHaveBeenCalledWith(8);
 });
 
 it('offers neither button until the box holds a whole number above zero', () => {
   const onApply = show();
-  const damage = screen.getByRole('button', { name: 'Damage' });
-  const heal = screen.getByRole('button', { name: 'Heal' });
+  const damage = screen.getByRole('button', { name: 'Damage Wren' });
+  const heal = screen.getByRole('button', { name: 'Heal Wren' });
   for (const typed of ['', '0', 'abc', '2.5', '-3']) {
     fireEvent.change(box(), { target: { value: typed } });
     expect(damage).toBeDisabled();
@@ -72,7 +72,7 @@ it('offers neither button until the box holds a whole number above zero', () => 
 
 it('keeps the box and its buttons a finger can press', () => {
   show();
-  for (const el of [box(), screen.getByRole('button', { name: 'Damage' }), screen.getByRole('button', { name: 'Heal' })]) {
+  for (const el of [box(), screen.getByRole('button', { name: 'Damage Wren' }), screen.getByRole('button', { name: 'Heal Wren' })]) {
     expect(el.className.split(/\s+/)).toContain('touch-target');
   }
 });

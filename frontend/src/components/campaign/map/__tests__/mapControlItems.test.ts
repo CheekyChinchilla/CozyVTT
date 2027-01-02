@@ -3,7 +3,7 @@ import type { MenuAction, MenuItem } from '@/components/ui/menu';
 import { gridColorLabel, mapControlItems, mapControlsTitle, rulerColorLabel, type MapControlsActions, type MapControlsView } from '../mapControlItems';
 
 const VIEW: MapControlsView = {
-  isGM: false, hasMap: true, showGrid: true, gridColor: 'black', showRuler: false, rulerColor: 'amber', showAoE: false,
+  isGM: false, hasMap: true, hasGrid: true, showGrid: true, gridColor: 'black', showRuler: false, rulerColor: 'amber', showAoE: false,
   spiritTokensShown: true, toolsShown: false, paint: null,
 };
 
@@ -49,6 +49,14 @@ describe('the Map controls rows', () => {
     expect(labels(items)).toEqual([
       'Fit to Screen', 'Show grid', '---', 'Put the ruler away', 'Ruler color: Purple', 'Put the AoE shape away',
     ]);
+  });
+
+  it('leaves the grid and its colour out on a map with no grid, whether or not the grid is shown on others', () => {
+    for (const showGrid of [true, false]) {
+      const items = mapControlItems({ ...VIEW, hasGrid: false, showGrid }, actions());
+      expect(labels(items)).toEqual(['Fit to Screen', '---', 'Ruler', 'AoE Shape']);
+      expect(mapControlsTitle(items)).toBe('Map controls: fit, ruler and AoE shape');
+    }
   });
 
   // The stack is drawn only on a map: with none, Show tools did nothing

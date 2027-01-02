@@ -93,6 +93,7 @@ function useDebouncedCallback<T extends (...args: never[]) => unknown>(
   }, [delay]) as T;
 }
 
+// Not kept here: it sets how the next thing is drawn, or changes the one selected at once.
 export default function GmLightControls({
   lightMode,
   onLightModeChange,
@@ -127,7 +128,12 @@ export default function GmLightControls({
   // Debounced version of onSelectedLightChange for slider drags — prevents
   // raycasting on every input tick (fixes the freezing issue).
   const debouncedSelectedChange = useDebouncedCallback(
-    (light: LightSource) => onSelectedLightChange?.(light),
+    (light: LightSource) => {
+      // Handed on, it is the light's own value: the sliders follow the light again.
+      setLocalBright(null);
+      setLocalDim(null);
+      onSelectedLightChange?.(light);
+    },
     80
   );
 
@@ -178,33 +184,33 @@ export default function GmLightControls({
   const displayColor = isEditing ? selectedLight.color : placementDefaults.color;
 
   return (
-    <div className="flex flex-col gap-0 bg-stone-800/90 rounded-lg border border-amber-400/20 min-w-[200px] overflow-hidden">
+    <div className="focus-on-dark flex flex-col gap-0 text-stone-300 bg-stone-800/90 rounded-lg border border-amber-400/20 min-w-[200px] overflow-hidden">
       {/* Header with collapse toggle */}
       <button
         type="button"
         aria-expanded={!collapsed}
         aria-controls={bodyId}
-        className="w-full flex items-center justify-between px-2 py-1.5 cursor-pointer hover:bg-stone-700/50 select-none"
+        className="focus-inside w-full flex items-center justify-between px-2 py-1.5 cursor-pointer hover:bg-stone-700/50 select-none"
         onClick={() => {
           const next = !collapsed;
           setCollapsed(next);
           if (next) onCollapse?.();
         }}
       >
-        <span className="text-xs text-amber-400/70 font-medium uppercase tracking-wide">
+        <span className="text-xs text-amber-300 font-medium uppercase tracking-wide">
           Lights
           {lightCount > 0 && (
-            <>{' '}<span className="text-stone-400 normal-case">({lightCount})</span></>
+            <>{' '}<span className="text-stone-300 normal-case">({lightCount})</span></>
           )}
         </span>
-        <span className="text-stone-400 text-xs" aria-hidden="true">{collapsed ? '▶' : '▼'}</span>
+        <span className="text-stone-300 text-xs" aria-hidden="true">{collapsed ? '▶' : '▼'}</span>
       </button>
 
       {!collapsed && (
         <div id={bodyId} className="flex flex-col gap-2 p-2 pt-1">
           {/* Warning when lighting is off */}
           {!lightingEnabled && (
-            <div className="text-[10px] text-amber-400/60 bg-amber-400/5 rounded-sm px-1.5 py-1 border border-amber-400/10">
+            <div className="text-[10px] text-amber-400 bg-amber-400/5 rounded-sm px-1.5 py-1 border border-amber-400/10">
               Dynamic lighting is off. Enable it in Edit Map for lights to affect player visibility.
             </div>
           )}
@@ -225,7 +231,7 @@ export default function GmLightControls({
             </label>
           )}
           {lightingEnabled && !globalIllumination && lightCount === 0 && (
-            <div className="text-[10px] text-amber-400/60 bg-amber-400/5 rounded-sm px-1.5 py-1 border border-amber-400/10">
+            <div className="text-[10px] text-amber-400 bg-amber-400/5 rounded-sm px-1.5 py-1 border border-amber-400/10">
               No lights placed and Global Illumination is off: players see only their darkvision.
             </div>
           )}
@@ -234,11 +240,12 @@ export default function GmLightControls({
           <div className="flex gap-1">
             <button
               type="button"
+              aria-pressed={lightMode === 'light-place'}
               onClick={() => toggleMode('light-place')}
               className={`flex-1 text-[11px] py-1.5 rounded transition-colors ${
                 lightMode === 'light-place'
-                  ? 'bg-amber-400/30 text-amber-300 border border-amber-400/50'
-                  : 'bg-stone-700/60 text-stone-300 border border-stone-600/50 hover:bg-stone-700'
+                  ? 'bg-amber-400/30 text-amber-200 border border-amber-400/80 inset-ring inset-ring-amber-400/80'
+                  : 'bg-stone-700/60 text-stone-300 border border-stone-400/75 hover:bg-stone-700'
               }`}
               title="Click on map to place a light source"
             >
@@ -246,11 +253,12 @@ export default function GmLightControls({
             </button>
             <button
               type="button"
+              aria-pressed={lightMode === 'light-select'}
               onClick={() => toggleMode('light-select')}
               className={`flex-1 text-[11px] py-1.5 rounded transition-colors ${
                 lightMode === 'light-select'
-                  ? 'bg-amber-400/30 text-amber-300 border border-amber-400/50'
-                  : 'bg-stone-700/60 text-stone-300 border border-stone-600/50 hover:bg-stone-700'
+                  ? 'bg-amber-400/30 text-amber-200 border border-amber-400/80 inset-ring inset-ring-amber-400/80'
+                  : 'bg-stone-700/60 text-stone-300 border border-stone-400/75 hover:bg-stone-700'
               }`}
               title="Click a light source to select and edit it; drag to move"
             >
@@ -261,7 +269,7 @@ export default function GmLightControls({
           {/* Light property editor — shows for BOTH place mode (defaults) and select mode (editing) */}
           {lightMode && (
             <div className="flex flex-col gap-2 bg-stone-700/40 rounded-sm p-2 border border-stone-600/40">
-              <div className="text-[10px] text-stone-400 uppercase tracking-wide">
+              <div className="text-[10px] text-stone-300 uppercase tracking-wide">
                 {isEditing ? 'Edit Light' : 'New Light Settings'}
               </div>
 
@@ -282,7 +290,7 @@ export default function GmLightControls({
 
               {/* Preset buttons */}
               <div>
-                <span className="text-[10px] text-stone-400 block mb-1">Presets</span>
+                <span className="text-[10px] text-stone-300 block mb-1">Presets</span>
                 <div className="flex flex-wrap gap-1">
                   {LIGHT_PRESETS.map((p) => {
                     const isActive = displayBright === p.bright && displayDim === p.dim;
@@ -290,6 +298,7 @@ export default function GmLightControls({
                       <button
                         key={p.label}
                         type="button"
+                        aria-pressed={isActive}
                         onClick={() => {
                           if (isEditing) {
                             updateSelected({ brightRadius: p.bright, dimRadius: p.dim });
@@ -299,8 +308,8 @@ export default function GmLightControls({
                         }}
                         className={`text-[10px] px-1.5 py-0.5 rounded transition-colors ${
                           isActive
-                            ? 'bg-amber-400/25 text-amber-300 border border-amber-400/40'
-                            : 'bg-stone-700/60 text-stone-400 border border-stone-600/40 hover:text-stone-300 hover:bg-stone-700'
+                            ? 'bg-amber-400/25 text-amber-200 border border-amber-400/80 inset-ring inset-ring-amber-400/80'
+                            : 'bg-stone-700/60 text-stone-300 border border-stone-400/75 hover:text-stone-200 hover:bg-stone-700'
                         }`}
                         title={`Bright: ${p.bright} sq, Dim: ${p.dim} sq`}
                       >
@@ -314,7 +323,7 @@ export default function GmLightControls({
               {/* Bright radius slider */}
               <div>
                 <div className="flex justify-between mb-0.5">
-                  <span className="text-[10px] text-stone-400">Bright</span>
+                  <span className="text-[10px] text-stone-300">Bright</span>
                   <span className="text-[10px] text-stone-300">{displayBright.toFixed(1)} sq</span>
                 </div>
                 <input
@@ -322,6 +331,7 @@ export default function GmLightControls({
                   min={0}
                   max={50}
                   step={0.5}
+                  aria-label="Bright radius in squares"
                   value={displayBright}
                   onChange={(e) => {
                     const v = Number(e.target.value);
@@ -341,7 +351,7 @@ export default function GmLightControls({
               {/* Dim radius slider */}
               <div>
                 <div className="flex justify-between mb-0.5">
-                  <span className="text-[10px] text-stone-400">Dim</span>
+                  <span className="text-[10px] text-stone-300">Dim</span>
                   <span className="text-[10px] text-stone-300">{displayDim.toFixed(1)} sq</span>
                 </div>
                 <input
@@ -349,6 +359,7 @@ export default function GmLightControls({
                   min={0.5}
                   max={50}
                   step={0.5}
+                  aria-label="Dim radius in squares"
                   value={displayDim}
                   onChange={(e) => {
                     const v = Number(e.target.value);
@@ -367,12 +378,13 @@ export default function GmLightControls({
 
               {/* Color presets */}
               <div>
-                <span className="text-[10px] text-stone-400 block mb-1">Color</span>
+                <span className="text-[10px] text-stone-300 block mb-1">Color</span>
                 <div className="flex flex-wrap gap-1">
                   {LIGHT_COLOR_PRESETS.map((c) => (
                     <button
                       key={c.value}
                       type="button"
+                      aria-pressed={displayColor === c.value}
                       onClick={() => {
                         if (isEditing) updateSelected({ color: c.value });
                         else updateDefaults({ color: c.value });
@@ -380,7 +392,7 @@ export default function GmLightControls({
                       className={`w-5 h-5 rounded-full border-2 transition-transform ${
                         displayColor === c.value
                           ? 'border-white scale-110'
-                          : 'border-stone-600 hover:border-stone-400'
+                          : 'border-stone-400 hover:border-stone-200'
                       }`}
                       style={{ backgroundColor: c.value }}
                       title={c.label}
@@ -396,10 +408,11 @@ export default function GmLightControls({
                       if (isEditing) updateSelected({ color: e.target.value });
                       else updateDefaults({ color: e.target.value });
                     }}
-                    className="w-5 h-5 rounded-sm cursor-pointer border-0 bg-transparent"
+                    className="w-5 h-5 shrink-0 rounded-sm cursor-pointer border border-stone-400 bg-transparent p-0"
                     title="Pick custom color"
                   />
                   <input
+                    // No shared limit: it is a colour, as #RRGGBB.
                     type="text"
                     value={colourDraft ?? displayColor}
                     onChange={(e) => {
@@ -414,7 +427,7 @@ export default function GmLightControls({
                     }}
                     onBlur={() => setColourDraft(null)}
                     aria-label="Light colour"
-                    className="flex-1 text-[10px] bg-stone-800 border border-stone-600 rounded-sm px-1.5 py-0.5 text-stone-300 font-mono"
+                    className="min-w-0 flex-1 text-[10px] bg-stone-800 border border-stone-400 rounded-sm px-1.5 py-0.5 text-stone-300 placeholder-stone-400 font-mono"
                     maxLength={7}
                     placeholder="#ffcc66"
                   />
@@ -426,7 +439,7 @@ export default function GmLightControls({
                 <button
                   type="button"
                   onClick={onDeleteSelected}
-                  className="text-[11px] py-1 rounded-sm bg-red-500/15 text-red-400 border border-red-500/30 hover:bg-red-500/25 transition-colors"
+                  className="text-[11px] py-1 rounded-sm bg-red-500/15 text-red-300 border border-red-400 hover:bg-red-500/25 transition-colors"
                 >
                   Delete Light
                 </button>
@@ -442,8 +455,8 @@ export default function GmLightControls({
               onBlur={() => setConfirmClear(false)}
               className={`text-[11px] py-1 rounded transition-colors ${
                 confirmClear
-                  ? 'bg-red-500/20 text-red-400 border border-red-500/40'
-                  : 'bg-stone-700/60 text-stone-400 border border-stone-600/40 hover:text-stone-300'
+                  ? 'bg-red-500/20 text-red-300 border border-red-400'
+                  : 'bg-stone-700/60 text-stone-300 border border-stone-400/75 hover:text-stone-200'
               }`}
             >
               {confirmClear ? 'Confirm Clear All' : `Clear All (${lightCount})`}

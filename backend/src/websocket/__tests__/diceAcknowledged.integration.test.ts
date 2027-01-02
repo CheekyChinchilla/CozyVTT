@@ -16,6 +16,7 @@
 import { randomUUID } from 'crypto';
 import { prisma } from '../../config/database';
 import { createWsTestServer, waitForEvent, expectNoEvent, WsTestServer } from '../../__tests__/helpers/websocket-test-server';
+import { ON_ITS_WAY_MS } from '../../__tests__/helpers/soon';
 
 jest.setTimeout(20000);
 
@@ -67,7 +68,7 @@ describe('dice.roll with an acknowledgement', () => {
     const gm = await server.connectAndAuth(cookies.gm, campaignId);
     const toGm = waitForEvent<{ id: string }>(gm, 'dice.rolled');
 
-    const answer: Answer = await player.timeout(3000).emitWithAck('dice.roll', { expression: '1d20+2', purpose: 'Stealth' });
+    const answer: Answer = await player.timeout(ON_ITS_WAY_MS).emitWithAck('dice.roll', { expression: '1d20+2', purpose: 'Stealth' });
 
     const stored = await prisma.diceRoll.findFirstOrThrow({ where: { campaignId, userId: playerId }, orderBy: { rolledAt: 'desc' } });
     expect(answer).toEqual({ ok: true, id: stored.id });
@@ -82,7 +83,7 @@ describe('dice.roll with an acknowledgement', () => {
     const socket = await server.connectAndAuth(cookies[who], campaignId);
     const noError = expectNoEvent(socket, 'error');
 
-    const answer: Answer = await socket.timeout(3000).emitWithAck('dice.roll', payload);
+    const answer: Answer = await socket.timeout(ON_ITS_WAY_MS).emitWithAck('dice.roll', payload);
 
     expect(answer.ok).toBe(false);
     expect(!answer.ok && answer.error).toMatch(reason);
@@ -94,7 +95,7 @@ describe('dice.roll with an acknowledgement', () => {
     const noError = expectNoEvent(flood, 'error', 1000);
 
     const answers: Answer[] = await Promise.all(
-      Array.from({ length: 53 }, () => flood.timeout(5000).emitWithAck('dice.roll', { expression: '1d4' }))
+      Array.from({ length: 53 }, () => flood.timeout(ON_ITS_WAY_MS).emitWithAck('dice.roll', { expression: '1d4' }))
     );
 
     const refused = answers.filter((a): a is { ok: false; error: string } => !a.ok);
@@ -107,14 +108,14 @@ describe('dice.roll with an acknowledgement', () => {
 describe('dice.clearHistory with an acknowledgement', () => {
   it('answers the GM', async () => {
     const gm = await server.connectAndAuth(cookies.gm, campaignId);
-    expect(await gm.timeout(3000).emitWithAck('dice.clearHistory')).toEqual({ ok: true });
+    expect(await gm.timeout(ON_ITS_WAY_MS).emitWithAck('dice.clearHistory')).toEqual({ ok: true });
   });
 
   it('refuses a player through the acknowledgement alone', async () => {
     const player = await server.connectAndAuth(cookies.player, campaignId);
     const noError = expectNoEvent(player, 'error');
 
-    expect(await player.timeout(3000).emitWithAck('dice.clearHistory')).toEqual({ ok: false, error: 'Only the GM can clear roll history' });
+    expect(await player.timeout(ON_ITS_WAY_MS).emitWithAck('dice.clearHistory')).toEqual({ ok: false, error: 'Only the GM can clear roll history' });
     await noError;
   });
 });

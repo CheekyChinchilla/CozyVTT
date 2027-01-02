@@ -6,8 +6,8 @@
  * response means "you got logged out, go to the login page" or "of course you
  * are not authenticated, you have not signed in yet".
  *
- * Getting this wrong is worse than a stray redirect. The interceptor navigates
- * with `window.location.href`, which discards the query string — so a public
+ * Getting this wrong is worse than a stray redirect. The interceptor loads the
+ * sign-in page in place of the one it is on, query string and all, so a public
  * page missing from this list loses any one-time token in its URL, and the link
  * that brought the visitor there cannot be retried. That is precisely how every
  * invitation email ended up at the login screen: `/accept-invite` was added to

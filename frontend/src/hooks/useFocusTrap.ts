@@ -31,6 +31,7 @@
 import { useEffect, useRef } from 'react';
 import { useCompactLayout } from '@/contexts/LayoutContext';
 import { dialogOpened, nextOpening } from '@/components/campaign/compact/sheetHistory';
+import { isFocusOnNothing } from '@/utils/focusLost';
 
 const FOCUSABLE_SELECTORS = [
   'a[href]',
@@ -38,8 +39,53 @@ const FOCUSABLE_SELECTORS = [
   'input:not([disabled])',
   'select:not([disabled])',
   'textarea:not([disabled])',
-  '[tabindex]:not([tabindex="-1"])',
+  'summary',
+  '[contenteditable="true"]',
+  '[tabindex]',
 ].join(', ');
+
+/**
+ * Whether `element` can take the focus. One that is not on the screen does
+ * not, and says nothing of it: a file input behind a button of its own was a
+ * dialog's first control, so the focus stayed on the page behind and Tab
+ * could not get in.
+ */
+function takesFocus(element: HTMLElement): boolean {
+  if (element.matches(':disabled, input[type="hidden"]') || element.closest('[inert]') || getComputedStyle(element).visibility === 'hidden') return false;
+  for (let at: HTMLElement | null = element; at; at = at.parentElement) {
+    if (getComputedStyle(at).display === 'none') return false;
+    // Shut, a <details> shows its summary alone.
+    if (at.parentElement?.matches('details:not([open])') && at.tagName !== 'SUMMARY') return false;
+  }
+  return true;
+}
+
+/** Whether Tab stops at `element`: not at a tab, nor at a radio button, that is not the one chosen, though it may be the last in a dialog. */
+function isTabStop(element: HTMLElement): boolean {
+  if (element.tabIndex < 0 || !takesFocus(element)) return false;
+  if (!(element instanceof HTMLInputElement) || element.type !== 'radio' || element.name === '' || element.checked) return true;
+  const { name, form } = element;
+  return ![...document.querySelectorAll<HTMLInputElement>('input[type="radio"]:checked')].some((one) => one.name === name && one.form === form);
+}
+
+/** The first of a container's controls that Tab stops at, or the last. */
+function tabStop(container: HTMLElement, end: 'first' | 'last'): HTMLElement | undefined {
+  const found = [...container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTORS)];
+  return (end === 'first' ? found : found.reverse()).find(isTabStop);
+}
+
+/**
+ * Whether Tab leaves `active` as it leaves `stop`: they are one control, or
+ * two radio buttons of a question with no answer yet, which Tab passes
+ * together.
+ */
+function sameStop(active: Element | null, stop: HTMLElement): boolean {
+  if (active === stop) return true;
+  const radio = (el: Element | null): el is HTMLInputElement => el instanceof HTMLInputElement && el.type === 'radio' && el.name !== '';
+  return radio(active) && radio(stop) && active.name === stop.name && active.form === stop.form;
+}
+
+const follows = (one: Element, other: Element) => (other.compareDocumentPosition(one) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
 
 /** The last element that took focus, which a dialog opened with nothing focused returns to. */
 let lastFocused: HTMLElement | null = null;
@@ -75,8 +121,7 @@ function returnFocus(target: HTMLElement | null): void {
     }
     if (target.matches(':disabled')) return;
     stop();
-    const active = document.activeElement;
-    if (active === null || active === document.body) target.focus();
+    if (isFocusOnNothing()) target.focus();
   });
   observer.observe(target, { attributes: true, attributeFilter: ['disabled'] });
   document.addEventListener('focusin', stop);
@@ -148,7 +193,7 @@ export function useFocusTrap(isOpen: boolean, onClose?: () => void, options: Foc
     // nothing has, the last one that did, if it is still on the page and is
     // not in the dialog.
     const active = document.activeElement as HTMLElement | null;
-    const nothingFocused = active === null || active === document.body;
+    const nothingFocused = isFocusOnNothing();
     const last = lastFocused;
     previousFocusRef.current = nothingFocused && last !== null && last.isConnected && !containerRef.current?.contains(last) ? last : active;
 
@@ -164,9 +209,8 @@ export function useFocusTrap(isOpen: boolean, onClose?: () => void, options: Foc
       const focused = document.activeElement;
       if (container.contains(focused) && (keepFocusInsideRef.current || focused !== focusedAtOpen)) return;
 
-      const first =
-        container.querySelector<HTMLElement>('[data-autofocus]') ??
-        container.querySelector<HTMLElement>(FOCUSABLE_SELECTORS);
+      const marked = [...container.querySelectorAll<HTMLElement>('[data-autofocus]')].find(takesFocus);
+      const first = marked ?? tabStop(container, 'first');
       if (first) {
         first.focus();
       } else {
@@ -194,25 +238,25 @@ export function useFocusTrap(isOpen: boolean, onClose?: () => void, options: Foc
       const container = containerRef.current;
       if (!container) return;
 
-      const focusable = Array.from(
-        container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTORS)
-      );
-
-      if (focusable.length === 0) return;
-
-      const first = focusable[0];
-      const last = focusable[focusable.length - 1];
+      const first = tabStop(container, 'first');
+      const last = tabStop(container, 'last');
       const active = document.activeElement;
+      // With nothing to go to, the focus stays on the dialog.
+      if (!first || !last) {
+        e.preventDefault();
+        return;
+      }
 
+      // A heading that has the focus may be before the first of them, or past the last.
       if (e.shiftKey) {
         // Shift+Tab: wrap from first → last
-        if (active === first || !container.contains(active)) {
+        if (active === null || sameStop(active, first) || follows(first, active) || !container.contains(active)) {
           e.preventDefault();
           last.focus();
         }
       } else {
         // Tab: wrap from last → first
-        if (active === last || !container.contains(active)) {
+        if (active === null || sameStop(active, last) || !container.contains(active) || (follows(active, last) && !last.contains(active))) {
           e.preventDefault();
           first.focus();
         }

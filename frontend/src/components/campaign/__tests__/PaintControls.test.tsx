@@ -36,6 +36,13 @@ describe("Paint's panel", () => {
     expect(props.onClose).toHaveBeenCalled();
   });
 
+  // At 1280 by 800 the panel is 218 px wide and Done was cut off at its edge.
+  it('gives the heading less room before a button loses any', () => {
+    panel();
+    expect(within(header()).getByRole('heading', { name: 'Mapmaker' })).toHaveClass('flex-1', 'min-w-0', 'shrink!', 'truncate');
+    expect(header()).toHaveClass('*:shrink-0');
+  });
+
   it('has one Save, offered only with paint not saved', () => {
     panel({ unsaved: false });
     expect(screen.getAllByRole('button', { name: 'Save' })).toHaveLength(1);
@@ -44,6 +51,6 @@ describe("Paint's panel", () => {
 
   it('says Saving… while a save is under way', () => {
     panel({ saving: true });
-    expect(within(header()).getByRole('button', { name: 'Saving…' })).toBeDisabled();
+    expect(within(header()).getByRole('button', { name: 'Saving…' })).toHaveAttribute('aria-disabled', 'true');
   });
 });

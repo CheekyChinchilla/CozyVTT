@@ -14,7 +14,9 @@ const character = {
 } as unknown as Character;
 const stored = { ...character, data: { background: 'Scholar' }, updatedAt: '2026-01-01T00:00:09.000Z' } as unknown as Character;
 
-vi.mock('@/contexts/ToastContext', () => ({ useToast: () => ({ showToast: () => undefined }) }));
+const showToast = vi.hoisted(() => vi.fn());
+const refused = vi.hoisted(() => ({ now: false }));
+vi.mock('@/contexts/ToastContext', () => ({ useToast: () => ({ showToast }) }));
 vi.mock('@/contexts/AuthContext', () => ({
   useAuth: () => ({ user: { id: 'owner', platformRole: 'USER' } }),
 }));
@@ -22,7 +24,7 @@ vi.mock('@/contexts/WebSocketContext', () => ({
   useOptionalWebSocket: () => null,
 }));
 vi.mock('@/services/api', () => ({
-  api: { getUser: vi.fn(), getCharacter: () => Promise.resolve({ character: stored }) },
+  api: { getUser: vi.fn(), getCharacter: () => refused.now ? Promise.reject(new Error('no answer')) : Promise.resolve({ character: stored }) },
 }));
 vi.mock('../../character-sheets/fifth-edition/FifthEditionCharacterView', () => ({
   FifthEditionCharacterView: ({ onEdit }: { onEdit?: () => void }) => (
@@ -55,5 +57,15 @@ describe('CharacterSheetViewerModal after its editor closes', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Editor saves' }));
 
     await waitFor(() => expect(onCharacterChanged).toHaveBeenCalledWith(stored));
+  });
+
+  // The sheet went on showing the values from before the save.
+  it('says so when the stored character cannot be read again', async () => {
+    refused.now = true;
+    render(<CharacterSheetViewerModal character={character} membership={membership} onClose={() => {}} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Editor saves' }));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(expect.stringContaining('Your changes are saved'), 'error'));
+    refused.now = false;
   });
 });

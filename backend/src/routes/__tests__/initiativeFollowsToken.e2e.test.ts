@@ -51,7 +51,7 @@ beforeAll(async () => {
   const map = await prisma.map.create({
     data: {
       campaignId, name: 'Arena', imageUrl: '/api/assets/maps/x', baseLayerUrl: '/api/assets/maps/x',
-      width: 8, height: 8, gridSize: 50, annotations: [],
+      width: 8, height: 8, gridSize: 50, fogEnabled: false, annotations: [],
       tokens: [{
         id: GOBLIN, name: 'Goblin', imageUrl: '', position: { x: 2, y: 2 }, size: { width: 1, height: 1 },
         layer: 'token', visible: true, controlledBy: null, rotation: 0, conditions: [], metadata: {},

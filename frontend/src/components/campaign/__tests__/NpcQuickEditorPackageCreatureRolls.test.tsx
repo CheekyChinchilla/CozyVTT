@@ -7,11 +7,12 @@
 
 import { it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import type { Token } from '@/types';
+import type { DiceRolledEvent, Token } from '@/types';
+import { rolledEvent, showDiceLog } from '@/test/diceLog';
 import { TokenLayer, TokenType } from '@/types';
 import { useGameStore } from '@/stores/gameStore';
 
-const h = vi.hoisted(() => ({ preparing: false, rolled: [] as unknown[] }));
+const h = vi.hoisted(() => ({ preparing: false, rolled: [] as unknown[], showToast: vi.fn(), heard: new Map<string, (roll: DiceRolledEvent) => void>() }));
 
 vi.mock('framer-motion', () => {
   const MotionDiv = (props: Record<string, unknown>) => {
@@ -26,14 +27,14 @@ vi.mock('framer-motion', () => {
     AnimatePresence: ({ children }: { children?: unknown }) => <>{children as never}</>,
   };
 });
-vi.mock('@/contexts/ToastContext', () => ({ useToast: () => ({ showToast: vi.fn() }) }));
+vi.mock('@/contexts/ToastContext', () => ({ useToast: () => ({ showToast: h.showToast }) }));
 vi.mock('@/contexts/WebSocketContext', () => ({
-  useWebSocket: () => ({ socket: { rollDice: (roll: unknown) => { h.rolled.push(roll); return Promise.resolve({ ok: true, id: 'roll-1' }); }, on: vi.fn(), off: vi.fn() } }),
+  useWebSocket: () => ({ socket: { rollDice: (roll: unknown) => { h.rolled.push(roll); return Promise.resolve({ ok: true, id: 'roll-1' }); }, on: (event: string, fn: (roll: DiceRolledEvent) => void) => { h.heard.set(event, fn); }, off: vi.fn() } }),
 }));
 vi.mock('@/contexts/CampaignContext', () => ({
   useCampaign: () => ({
     campaign: { id: 'campaign-1', memberships: [], gameSystem: 'brine-and-bellows' },
-    currentMap: { id: 'map-1', feetPerSquare: 5 }, viewedMap: { id: 'map-1', feetPerSquare: 5 }, isPreparing: h.preparing,
+    currentMap: { id: 'map-1', distanceUnit: 'ft', distancePerCell: null, feetPerSquare: 5 }, viewedMap: { id: 'map-1', distanceUnit: 'ft', distancePerCell: null, feetPerSquare: 5 }, isPreparing: h.preparing,
   }),
 }));
 vi.mock('@/services/api', () => {
@@ -80,7 +81,16 @@ afterEach(() => {
 it("rolls a package creature's roll from its stat block under the token's name, with the target in the roll's name", async () => {
   open(crab());
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Roll Grit' })); });
-  expect(h.rolled).toEqual([{ expression: '1d100', purpose: 'Grit - target: 60', characterName: 'Dock Crab' }]);
+  expect(h.rolled).toEqual([{ expression: '1d100', purpose: 'Grit - target: 60', characterName: 'Dock Crab', tokenId: 'crab', mapId: 'map-1' }]);
+});
+
+it("says a roll's result with the Dice log on the screen too, which the editor covers", async () => {
+  showDiceLog();
+  open(crab());
+  h.showToast.mockClear();
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Roll Grit' })); });
+  act(() => { h.heard.get('dice.rolled')?.(rolledEvent('roll-1', 42)); });
+  expect(h.showToast.mock.calls).toEqual([['Grit - target: 60: 42', 'info', 4000]]);
 });
 
 it('shows the number of the token it is switched to, with no number held from the token before', async () => {
@@ -116,5 +126,5 @@ it('names an obscured creature as the table sees it, and rolls to the GM alone o
   h.preparing = true;
   open(crab({ obscured: true }));
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Roll Knack' })); });
-  expect(h.rolled).toEqual([{ expression: '1d100', purpose: 'Knack - target: 45', characterName: 'Unknown creature', secret: true }]);
+  expect(h.rolled).toEqual([{ expression: '1d100', purpose: 'Knack - target: 45', characterName: 'Unknown creature', secret: true, tokenId: 'crab', mapId: 'map-1' }]);
 });

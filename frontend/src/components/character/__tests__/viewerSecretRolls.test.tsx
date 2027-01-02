@@ -46,5 +46,12 @@ describe('rolls from a character sheet', () => {
     render(<CharacterSheetViewerModal character={character} campaignId="camp-1" membership={membership} onClose={() => {}} />);
     await act(async () => { fireEvent.click(screen.getByText('Perception')); });
     expect(rollDice).toHaveBeenCalledWith(expect.not.objectContaining({ secret: true }));
+    expect(rollDice).toHaveBeenCalledWith(expect.not.objectContaining({ tokenId: expect.anything() }));
+  });
+
+  it('name the token the sheet was opened from, which the server decides by', async () => {
+    render(<CharacterSheetViewerModal character={character} campaignId="camp-1" membership={membership} rolledFrom={{ tokenId: 'tok-1', mapId: 'map-1' }} onClose={() => {}} />);
+    await act(async () => { fireEvent.click(screen.getByText('Perception')); });
+    expect(rollDice).toHaveBeenCalledWith({ expression: '1d20+3', purpose: 'Perception', characterName: 'Lich', tokenId: 'tok-1', mapId: 'map-1' });
   });
 });

@@ -7,6 +7,7 @@
 import { useEffect, useState } from 'react';
 import { api } from '@/services/api';
 import { AssetType, type CampaignDeletionFiles as Files } from '@/types';
+import { counted as count } from '@/utils/format';
 
 const KIND: Record<AssetType, string> = {
   [AssetType.MAP]: 'Map',
@@ -16,8 +17,6 @@ const KIND: Record<AssetType, string> = {
   [AssetType.DOCUMENT]: 'Document',
   [AssetType.OTHER]: 'Other',
 };
-
-const count = (n: number, one: string, many: string) => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
 
 /** What becomes of the files that are not offered. */
 function keptSentence(kept: number, othersOffered: boolean): string {
@@ -60,10 +59,10 @@ export default function CampaignDeletionFiles({ campaignId, open, onChange }: Ca
   }, [open, campaignId]);
 
   if (loaded.state === 'loading') {
-    return <p className="text-sm text-ink/70">Checking the campaign's files…</p>;
+    return <p className="text-sm text-ink-secondary">Checking the campaign's files…</p>;
   }
   if (loaded.state === 'failed') {
-    return <p className="text-sm text-ink/70">The campaign's files could not be checked, so each one moves to the personal library of whoever uploaded it.</p>;
+    return <p className="text-sm text-ink-secondary">The campaign's files could not be checked, so each one moves to the personal library of whoever uploaded it.</p>;
   }
 
   const { files, kept } = loaded.files;
@@ -84,16 +83,16 @@ export default function CampaignDeletionFiles({ campaignId, open, onChange }: Ca
             {files.map((f) => (
               <li key={f.id} className="flex justify-between gap-3">
                 <span className="min-w-0 truncate">{f.name}</span>
-                <span className="shrink-0 text-ink/60">{KIND[f.type]}</span>
+                <span className="shrink-0 text-ink-secondary">{KIND[f.type]}</span>
               </li>
             ))}
           </ul>
-          <p className="text-ink/70">
+          <p className="text-ink-secondary">
             {deleteToo ? 'They are removed from the server and cannot be brought back.' : 'Left unticked, they move to the personal library of whoever uploaded each.'}
           </p>
         </>
       )}
-      {kept > 0 && <p className="text-ink/70">{keptSentence(kept, files.length > 0)}</p>}
+      {kept > 0 && <p className="text-ink-secondary">{keptSentence(kept, files.length > 0)}</p>}
     </div>
   );
 }

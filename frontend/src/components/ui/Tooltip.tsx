@@ -9,10 +9,14 @@
 //
 // The bubble is on the page only while it shows: laid out and transparent,
 // one beside the window's right edge made the whole page scroll sideways.
+// While it shows it is moved in from an edge it would run past.
 // ============================================
 
-import { useId, useRef, useState } from 'react';
+import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { cn } from '@/utils/cn';
+
+/** The least px between the bubble and the window's edge. */
+const EDGE_ROOM = 8;
 
 export interface TooltipProps {
   /** Tooltip text. Keep it short — this is a label, not documentation. */
@@ -28,6 +32,17 @@ export default function Tooltip({ content, delay = 400, side = 'top', children }
   const [visible, setVisible] = useState(false);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const id = useId();
+  const bubble = useRef<HTMLSpanElement>(null);
+
+  // Before the browser draws it, so the page never grows for it.
+  useLayoutEffect(() => {
+    const shown = bubble.current;
+    if (!visible || !shown) return;
+    shown.style.marginLeft = '0px';
+    const { left, right } = shown.getBoundingClientRect();
+    const past = right + EDGE_ROOM - document.documentElement.clientWidth;
+    shown.style.marginLeft = `${Math.max(EDGE_ROOM - left, Math.min(0, -past))}px`;
+  }, [visible, content]);
 
   const show = () => {
     if (timerRef.current) clearTimeout(timerRef.current);
@@ -52,6 +67,7 @@ export default function Tooltip({ content, delay = 400, side = 'top', children }
       {children}
       {visible && (
         <span
+          ref={bubble}
           id={id}
           role="tooltip"
           className={cn(

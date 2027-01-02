@@ -28,7 +28,7 @@ async function newMap(tokens: unknown[]): Promise<string> {
   const map = await prisma.map.create({
     data: {
       campaignId, name: 'Drop', imageUrl: '/api/assets/maps/x', baseLayerUrl: '/api/assets/maps/x',
-      width: 10, height: 10, gridSize: 50, tokens: toJson(tokens), annotations: [],
+      width: 10, height: 10, gridSize: 50, tokens: toJson(tokens), fogEnabled: false, annotations: [],
     },
   });
   await prisma.campaign.update({ where: { id: campaignId }, data: { currentMapId: map.id } });

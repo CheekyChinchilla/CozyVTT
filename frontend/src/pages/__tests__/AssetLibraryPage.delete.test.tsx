@@ -114,12 +114,24 @@ describe('Asset Library delete', () => {
     const warning = await screen.findByRole('dialog', { name: 'Asset is in use' });
     expect(warning).toHaveTextContent('Imp token');
     expect(warning).toHaveTextContent('Creature "Imp" (The Hollow Crown)');
+    expect(warning).toHaveTextContent('Places you cannot see are not listed.');
     expect(api.deleteAsset).toHaveBeenCalledTimes(1);
 
     await userEvent.click(within(warning).getByRole('button', { name: 'Delete anyway' }));
 
     await waitFor(() => expect(api.deleteAsset).toHaveBeenLastCalledWith('asset-9', { force: true }));
     expect(await screen.findByText('Asset deleted successfully')).toBeInTheDocument();
+  });
+
+  it('says that something they cannot see uses it where that is all there is', async () => {
+    const nameless = { kind: null, name: null, campaignId: null, campaignName: null, count: null };
+    api.deleteAsset.mockRejectedValueOnce({ response: { status: 409, data: { ...inUse.response.data, usage: [nameless] } } });
+    renderPage();
+    await startDeleteFromCard();
+
+    const warning = await screen.findByRole('dialog', { name: 'Asset is in use' });
+    expect(within(warning).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['Somewhere you cannot see']);
+    expect(warning).not.toHaveTextContent('not listed');
   });
 
   it('forces nothing when the warning is cancelled', async () => {

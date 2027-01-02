@@ -87,6 +87,19 @@ describeOnPosix('restore.sh', () => {
     await expect(fs.access(loaded)).rejects.toThrow();
   });
 
+  it.each([
+    ['a statement of the backup fails', 3, true],
+    ['there is no psql', 127, true],
+    ['the connection is lost', 2, false],
+    ['psql is killed', 137, false],
+  ])('says whether the data is unchanged when %s', async (_why, status, isUnchanged) => {
+    await fs.writeFile(path.join(bin, 'psql'), `#!/bin/sh\ncat > /dev/null\nexit ${status}\n`, { mode: 0o755 });
+    const result = run();
+    expect(result.status).toBe(1);
+    expect({ unchanged: /Your existing data is unchanged/.test(result.stdout), mayBeReplaced: /may have been replaced/.test(result.stdout) })
+      .toEqual({ unchanged: isUnchanged, mayBeReplaced: !isUnchanged });
+  });
+
   it('decodes a percent-encoded password, and uses port 5432 when the address names none', async () => {
     const seen = path.join(root, 'seen.txt');
     await fs.writeFile(path.join(bin, 'psql'), `#!/bin/sh\nprintf '%s\\n' "$PGPASSWORD" "$@" > "${seen}"\ncat > /dev/null\n`, { mode: 0o755 });

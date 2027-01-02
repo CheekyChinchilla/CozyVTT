@@ -8,7 +8,7 @@
  * asked for a map they may no longer read.
  */
 
-import { it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, waitFor, act } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router';
 
@@ -358,4 +358,54 @@ it('takes the characters as they are now, though the game system is the same', a
   expect(latest!.campaign?.characters).toEqual([{ id: 'ch1', name: 'Wren', data: { retired: {} } }]);
   fetchQuery.mockRestore();
   invalidate.mockRestore();
+});
+
+// The page hears the live table while the campaign is being read, after a
+// reconnect and after Campaign Settings saves: what it hears of a map
+// meanwhile is later than the list in that answer, which took the map back.
+describe.each<[string, () => Promise<void>]>([
+  ['after a reconnect', () => latest!.catchUpAfterReconnect()],
+  ['after a save of the settings', () => latest!.refreshCampaign()],
+])('the list of maps read %s', (_when, readAgain) => {
+  const listed = (id: string, name: string, second: number) => ({ id, name, width: 10, height: 10, updatedAt: `2026-12-25T10:00:0${second}.000Z` });
+  const names = () => latest?.campaign?.maps?.map((m) => m.name);
+  const hear = (event: string, data: unknown) => {
+    for (const [, listener] of socketOn.mock.calls.filter(([name]) => name === event).slice(-1)) act(() => { (listener as (d: unknown) => void)(data); });
+  };
+
+  /** Read the campaign again, with `heard` while the answer, which has the first two maps, is on its way. */
+  async function readWhile(heard: () => void) {
+    const [cellar, attic] = [listed('m2', 'Cellar', 1), listed('m3', 'Attic', 1)];
+    getCampaign.mockResolvedValueOnce({ ...campaignAs('ACTIVE', 'm1', 'GM'), maps: [cellar, attic] });
+    render(
+      <MemoryRouter initialEntries={['/campaigns/c1']}>
+        <Routes>
+          <Route path="/campaigns/:id" element={<CampaignProvider><Probe /></CampaignProvider>} />
+        </Routes>
+      </MemoryRouter>
+    );
+    await waitFor(() => expect(names()).toEqual(['Cellar', 'Attic']));
+    let answer: () => void = () => {};
+    getCampaign.mockImplementationOnce(() => new Promise((resolve) => {
+      answer = () => resolve({ ...campaignAs('ACTIVE', 'm1', 'GM'), maps: [listed('m2', 'Vault', 2), attic, listed('m4', 'Made while away', 2)] });
+    }));
+    let reading: Promise<void> = Promise.resolve();
+    act(() => { reading = readAgain(); });
+    heard();
+    await act(async () => { answer(); await reading; });
+  }
+
+  it('keeps an edit heard of meanwhile', async () => {
+    const { id: mapId, ...edited } = listed('m2', 'Crypt', 3);
+    await readWhile(() => hear('map:settings:updated', { mapId, ...edited }));
+    expect(names()).toEqual(['Crypt', 'Attic', 'Made while away']);
+  });
+
+  it('has no map deleted meanwhile', async () => {
+    await readWhile(() => {
+      hear('map.deleted', { mapId: 'm3' });
+      getCampaign.mockResolvedValueOnce({ ...campaignAs('ACTIVE', 'm1', 'GM'), maps: [listed('m2', 'Vault', 2)] });
+    });
+    expect(names()).toEqual(['Vault']);
+  });
 });

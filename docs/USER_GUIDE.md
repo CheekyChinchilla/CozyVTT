@@ -54,7 +54,7 @@ Give your instance its identity:
 - **Instance Name** — Appears in the browser tab and in every email the instance sends (e.g., "The Mossy Lantern"). You can change it later under **Admin Panel → Settings**.
 - **Enable Public Registration** — Tick it to let new users register themselves. For private groups, leave it unticked and create accounts manually from the Admin Panel
 
-Earlier versions also asked for a **Timezone** here and showed it under **Admin Panel → Settings**. Nothing ever used it, so it has been removed; times are shown in each person's own browser time zone, as they always were. 1.8.0 removes the stored value; one other than UTC is kept in a line of the activity log.
+There is no time zone to set: times are shown in each person's own browser time zone. An instance upgraded from a version before 1.8.0 keeps a time zone stored there, if it was not UTC, in a line of the activity log.
 
 *Screenshot pending — System configuration step.*
 
@@ -117,7 +117,7 @@ An API key lets a script or another tool use CozyVTT as you, such as a dice bot 
 
 **New key** asks for your current password, a name, how long it lasts (90 days unless you choose otherwise) and what it may reach: each area at **No access**, **Read** or **Read & write**. **Everything** gives every area at least that level, except **Administration**; an area added in a later version is part of it only when that version's notes say so; the **Administration** areas are given one by one, and only to **Read**: a key cannot change settings, make or delete backups, delete orphaned files or delete accounts. A key never does more than your account can. Outside the **Administration** areas a key acts as your account without the administrator role, even when you are an administrator: it cannot reach other people's accounts or campaigns. It does keep the permissions an administrator has given your account, **Global Assets** and template editing, including ones given after the key was made, so a key on an account allowed to edit shared character sheets can change or delete them.
 
-The key is shown once, when you make it. Copy it then and keep it secret; CozyVTT keeps only a fingerprint of it, so it cannot show it again. If you lose it, **Regenerate** gives the same key a new secret and the old one stops working at once; it asks for your password too. Editing a key asks for your password only to give it more access or a later expiry. **Revoke** ends a key for good. The list shows each key's first characters, when it was last used and when it expires.
+The key is shown once, when you make it. Copy it then and keep it secret; CozyVTT keeps only a fingerprint of it, so it cannot show it again. The keyboard starts on **Copy**, and **Done** does nothing in the first moment, so a second press of **Enter** cannot close it. Until you click **Done**, you are asked before you leave the page or reload it. If you lose it, **Regenerate** gives the same key a new secret and the old one stops working at once; it asks for your password too. Editing a key asks for your password only to give it more access or a later expiry. **Revoke** ends a key for good. The list shows each key's first characters, when it was last used and when it expires.
 
 A key cannot sign in, join a live table, or change your password, email address or two-factor settings. It cannot delete a campaign or hand it to another GM either; you sign in for those. A key keeps working after you sign out or change your password, so if you think someone else has got into your account, revoke your keys as well.
 
@@ -332,7 +332,7 @@ In the **Chat** sheet **To**, the message box and **Send** share one line (the b
 
 In the **Dice** sheet each roll takes two lines, or more for a long roll or description, as it does on a computer, so several show at once: who rolled it, what for and when, then the expression and the dice it threw, with the total beside them in large type. A roll with more dice than fit on its line takes more lines, so every die and the count of successes show. What a roll is for moves onto the lines below the name when it does not fit beside it, up to three of them, so the name and the secret mark stay whole. A die that advantage or disadvantage dropped is struck through, a die that a roll counting successes did not count is dimmed, a critical or a fumble is coloured and named, and a secret roll is marked **🔒 Secret**. The sheet's own heading names the panel, so the roll list starts at its top. Under the list the seven dice share one row, **d20** first, and **Roll** and **More** sit beside the expression. Everything else is under **More**: **Adv**, **Dis**, **4d6kh3**, your saved rolls and **Saved**, **Character** and **Purpose**, **Secret Roll**, **Clear all fields**, the eye (show or hide secret rolls, once the list holds one) and, for the GM, the bin (**Clear**). While it is closed, **More** counts how many of **Character**, **Purpose** and **Secret Roll** the next roll still carries. The roll list is the sheet's one scroll area: the controls under it stay put.
 
-The map's toolbar is one row at its top: **Zoom Out**, the zoom, **Zoom In**, **Ping**, **Draw** and **More**. That **More** opens **Map controls**: **Fit to Screen**, the grid and its colour, the **Ruler**, the **AoE Shape**, and for the GM **Mapmaker** on a map they can paint, **Show tools** (the **Fog of War**, **Walls** and **Lights** panels) and the spirit tokens. **Draw** and **Mapmaker** open their tools in a strip across the bottom of the map, with the map above it to draw or paint on; while Mapmaker is on, **Ping** and **Draw** leave the toolbar. The drawing and painting tools sit in a row that scrolls sideways; an end of the row with more past it fades out under an arrow. A token's details show at the bottom of the map when you tap it.
+The map's toolbar is one row at its top: **Zoom Out**, the zoom, **Zoom In**, **Ping**, **Draw** and **More**. That **More** opens **Map controls**: **Fit to Screen**, the grid and its colour, the **Ruler**, the **AoE Shape**, and for the GM **Mapmaker** on a map they can paint, **Show tools** (the **Fog of War**, **Walls** and **Lights** panels) and the spirit tokens. **Draw** and **Mapmaker** open their tools in a strip across the bottom of the map, with the map above it to draw or paint on; while Mapmaker is on, **Ping** and **Draw** leave the toolbar. The drawing and painting tools sit in a row that scrolls sideways; an end of the row with more past it fades out under an arrow. A token's details show at the bottom of the map when you tap it. On a phone the **AoE Shape** panel lies across the map under the toolbar; with the phone turned sideways it stands at the left, and a token's details beside it. The arrow at its right folds it to its row of shapes, so more of the map shows, and opens it again.
 
 Menus open as a list from the bottom of the screen: press and hold a token, a door, a character in the roster or a combatant in the initiative tracker. Tap an item, or **Cancel**.
 
@@ -390,7 +390,7 @@ As the GM, click **Map Library** (the map icon) in the campaign header.
 *Screenshot pending — Map Library panel.*
 
 From here you can:
-- **Create Map** from an uploaded image in your asset library, or one you upload there with **Upload New**, which goes to your **Personal** library unless you choose **Campaign** (see [Adding Maps to Your Campaign](GM_GUIDE.md#adding-maps-to-your-campaign)); **Draw a map** in the same window, which starts a blank map of the size and colour you choose (see [Drawing a map](GM_GUIDE.md#drawing-a-map)); or **Import UVTT** from a mapping tool
+- **Create Map** from an uploaded image in your asset library, or one you upload there with **Upload New**, which goes to your **Personal** library unless you choose **Campaign** (see [Adding Maps to Your Campaign](GM_GUIDE.md#adding-maps-to-your-campaign)), where a picture with squares or hexes printed on it can have the grid lined up with them (see [Lining the grid up with your picture](GM_GUIDE.md#lining-the-grid-up-with-your-picture)); **Draw a map** in the same window, which starts a blank map of the size and colour you choose (see [Drawing a map](GM_GUIDE.md#drawing-a-map)); or **Import UVTT** from a mapping tool
 - **Set Active** to switch to a different map — this updates the view for all connected players immediately
 - **Open to prepare** to open a map on your own screen only, while the table stays where it is (see [Preparing a map while the table plays](GM_GUIDE.md#preparing-a-map-while-the-table-plays))
 - **Edit** a map's settings, export it, or delete it
@@ -432,20 +432,22 @@ Each token has:
 - **Image** — Choose from your asset library (TOKEN type assets), or leave blank for a colored-letter placeholder
 - **Type** — Player, NPC / Creature, or Object
 - **HP** — Hit points, which players see only for their own token or once the GM turns on the token's HP bar
-- **Size** — How many grid squares the token occupies (default 1×1)
-- **Display Mode** — **Pog** (circular), **Top-Down** (overhead art), or **Full-Art** (full rectangular image)
+- **Size**: How many squares, or hexes on a hex map, the token is across (default 1×1). The GM can change it later in **Edit Token**
+- **Display Mode** — **Pog** (circular), **Top-Down** (overhead art), or **Full Art** (full rectangular image)
 - **Disposition** — Hostile (red), Friendly (teal), or Neutral (amber) — affects a creature's placeholder color and ring
-- **Conditions** — Two-letter amber badges above the token for status effects (**PO**isoned, **ST**unned, and so on; a game system your administrator installed gives codes of its own, up to four characters). Hover any token, or tap it on a touch screen, to read its conditions in full
+- **Conditions** — Two-letter amber badges in the lower half of the token for status effects (**PO**isoned, **ST**unned, and so on; a game system your administrator installed gives codes of its own, up to four characters). Those with no room on the token are counted in a grey **+N** badge. Hover any token, or tap it on a touch screen, to read its conditions in full
 - **Layer** — The material plane or the spirit layer; a spirit-layer token is seen only by players in the spirit realm
 - **Darkvision** — How far it sees without light, in grid squares
 - **Hidden** or **Obscured** — Hidden tokens are not sent to players at all; an obscured one shows only as a grey shape with a question mark
 - **Stat Block** — NPC tokens can carry a stat block with AC, HP, speed, attacks, and abilities
 
+A token's HP bar and badges lie over the pictures of the tokens beside it. On a hex map, where large tokens fit into each other, each one's bar and badges draw in so that the other's stay clear. A token standing on another covers what is under it, and players see nothing at all of a token under a **Full Art** picture as large as it or larger. That is not a way to keep a creature secret: see [Managing Token Visibility](GM_GUIDE.md#managing-token-visibility).
+
 **Colored-letter placeholders:** Tokens without an assigned image display a colored circle with the first letter of their name. Player tokens are blue; for creatures the color reflects the disposition, and objects are grey.
 
-**Moving tokens:** During a session, click a token to pick it up, move the pointer to where it should go, and click that square to put it down. Letting go of the mouse button does not put it down, so there is no need to hold it. Right-click, press **Esc**, or move the pointer off the map, to put the token back where it was. Everyone connected sees the movement as it happens.
+**Moving tokens:** During a session, click a token to pick it up, move the pointer to where it should go, and click that square to put it down. On a map with no grid it goes down exactly where you click. On a hex map it goes to the hex you click. Letting go of the mouse button does not put it down, so there is no need to hold it. Right-click, press **Esc**, or move the pointer off the map, to put the token back where it was. Everyone connected sees the movement as it happens.
 
-**Selecting and the keyboard:** Clicking a token also selects it, marked with a dashed light-blue ring, and the keyboard then acts on it: the arrow keys move it a square (five with **Shift**), **,** and **.** step to the previous or next token you can act on, and **Enter** opens its menu. Press **?** on the map for every key, or see [Keyboard Shortcuts](PLAYER_GUIDE.md#keyboard-shortcuts).
+**Selecting and the keyboard:** Clicking a token also selects it, marked with a dashed light-blue ring, and the keyboard then acts on it: the arrow keys move it a square (five with **Shift**), **,** and **.** step to the previous or next token you can act on, and **Enter** opens its menu. **D** opens the menu of the nearest door. Press **?** on the map for every key, or see [Keyboard Shortcuts](PLAYER_GUIDE.md#keyboard-shortcuts).
 
 **Turning tokens:** Right-click a token and choose **Rotate Left** or **Rotate Right** to turn it 45 degrees, to show which way it faces, or select it and press **[** or **]**. The GM can turn any token at any time, and set an exact angle in **Edit Token**; a player can turn the tokens they control whenever they can move them, which is at any time except while the session is paused or has ended.
 
@@ -499,13 +501,15 @@ The Character Editor is where you fill in every detail about your character — 
 
 An ability score on a 5E or Fantasy d20 sheet goes from 1 to 30. Leaving its box puts a score outside that back within it, and the 5E editor says so under the box as you type.
 
-Click **Save** to save your progress. A timestamp in the header shows when your character was last saved. If you try to leave with changes you haven't saved, you'll be asked to confirm first — that covers the back arrow and closing or reloading the browser tab. After a save, leaving is silent. Anything you type while a save is still going through stays in the editor, which then stays open with it, counted as unsaved, until you press **Save** again.
+Click **Save** to save your progress. A timestamp in the header shows when your character was last saved. If you try to leave with changes you haven't saved, you'll be asked to confirm first — that covers **Cancel**, the back arrow, your browser's Back and closing or reloading the browser tab. With nothing changed, **Cancel** goes straight back to the sheet to read. After a save, leaving is silent. Anything you type while a save is still going through stays in the editor, which then stays open with it, counted as unsaved, until you press **Save** again.
 
-**If a save is refused because a box is too long, a list has too many entries or a number is out of range**, a message starting "Not saved." names the first five boxes at fault and what is wrong with each, such as `Backstory: Can be at most 100,000 characters` or `Strength modifier: Can be at most 10`, and says how many more there are. Nothing you typed is lost; the editor stays open. Shorten or remove what the message names, then press **Save** again. A sheet saved before a limit existed still opens as it was; the limit is checked the next time you save. This works the same in the editor that opens over a character sheet on the Characters page or at the table.
+**If a save is refused because a box is too long, a list has too many entries or a number is out of range**, a message starting "Not saved." names the first five boxes at fault and what is wrong with each, such as `Backstory can be at most 100,000 characters` or `Strength modifier can be at most 10`, and says how many more there are. Nothing you typed is lost; the editor stays open. Shorten or remove what the message names, then press **Save** again. A sheet saved before a limit existed still opens as it was; the limit is checked the next time you save. This works the same in the editor that opens over a character sheet on the Characters page or at the table.
 
 **The 5E editor checks a sheet before saving it.** If **Race** or **Class** is empty, maximum hit points or **Armor Class** is below 1, an attack, item or spell you typed in has no name, a hit die has no class, or the spell save DC or passive Perception would be below 1, nothing is saved. A red box above the sheet lists what to fix, the editor opens the tab the first one is on, and a note under each box says what is wrong; it goes as soon as you change that box. The boxes also stop at what a sheet stores when you leave them: **Armor Class** and maximum hit points at 1, a custom skill's **Other** at -30 to +30, and the **Other bonus** of the spell save DC and of passive Perception where either would reach 1; the text boxes stop at the length a sheet stores. An attack holds at most 20 properties. A sheet stored with more than 20 spell slots of a level, or an initiative, passive Perception or spellcasting bonus outside -30 to +30, opens with that number brought within range and a note above the sheet naming each one, such as "level 3 spell slots (24 to 20)"; saving keeps the new values.
 
 **The Fantasy d20 and Horror d100 editors check names before saving.** If a Fantasy d20 sheet's ancestry, heritage or class is empty, or a strike, lore, spell, ritual, item or feat has no name, or a Horror d100 sheet's profession or era is empty, one of its seven characteristics has no number, or a weapon or a piece of armor has no name, nothing is saved. A red box above the sheet lists what to fill in, and the editor opens the tab the first one is on.
+
+**An older sheet can hold an entry with no name.** Its sheet shows it, such as **Unnamed feature**, with its text. The server takes a sheet only once such an entry has a name, so the red box says which one it is as soon as you open the editor. Each line in that box names the tab its box is on, and pressing it goes there. Name the entry or remove it, then press **Save**.
 
 **If the character changed while you were editing it**, for example your GM took hit points at the table or you saved it from another window, your save is refused so that it cannot put the old values back. Nothing you typed is lost. The editor stays open and a box headed **This character has changed** lists your changes, already put onto the newest version of the character. Press **Save my changes** to save them, or **Keep editing** to go back to the editor without saving anything. If you changed something that was also changed in the newer version, it is listed under **Changed in both places** with both values; pick the one to keep for each, and **Save my changes** becomes available. On the sheet of an installed game system that your administrator updated meanwhile, the box appears even if nothing else changed and says the game system was updated, and a value you typed into a field the new version took away is listed under **No longer on the sheet**, in full, and is not saved: copy it if you want to keep it. The page then loads the new version, on the Characters page as at the table, so your next save goes through. If your administrator removed the game system meanwhile, which turns its characters into Flexible sheets, a box headed **This sheet's game system has changed** says so and nothing is saved: copy anything you want to keep, then close the editor and open the character again. This works the same in the editor that opens over a character sheet on the Characters page or at the table.
 
@@ -532,7 +536,7 @@ Open **Character Templates** from the dashboard. Every template on the instance 
 
 Templates you publish are visible to everyone on your instance, so a template never keeps the player's name, and a Horror d100 character's GM's Notes, like the GM-only parts of an installed game system's sheet, are left out. You can edit or delete your own at any time while you have an account; if you delete your account, they stay in the library for everyone, no longer linked to you. One account can publish up to 500 templates; past that, publishing another says so, and deleting one you no longer need makes room.
 
-**Editing one.** The pencil on one of your templates opens **Edit Template**, with the name and description at the top and the sheet below. **Save Details** saves the name and description and closes the dialog; the sheet's own **Save** saves the sheet, and the dialog stays open showing it. If the sheet has changes you haven't saved, closing the dialog asks first, and **Save Details** keeps it open so you can save them. The template's sheet has no token picture box, because a template's picture has to be a global asset (see the note below).
+**Editing one.** The pencil on one of your templates opens **Edit Template**, with the name and description at the top and the sheet below. **Save Details** saves the name and description and closes the dialog; the sheet's own **Save** saves the sheet, and the dialog stays open showing it. If the name, the description or the sheet has changes you haven't saved, closing the dialog asks first, and with changes to the sheet **Save Details** keeps it open so you can save them. The template's sheet has no token picture box, because a template's picture has to be a global asset (see the note below).
 
 If someone else saved the template while you had it open, such as a template editor tidying it, your save is refused so that it cannot put the older version back. For the sheet, a box headed **This template has changed** lists your changes, already put onto the newest version, and works as it does for a character (see [The Character Editor](#the-character-editor)): **Save my changes** saves them, **Keep editing** goes back without saving. The same goes for a template's game system updated or removed while you had it open. For **Save Details**, if the other person changed the name or description too, a message under the name says what it is now called, and pressing **Save Details** again saves yours in its place; otherwise yours is saved straight away.
 
@@ -707,7 +711,7 @@ Use the **search bar** to find assets across your whole library, by part of a na
 
 Click any asset card to open its **detail panel** on the right, with its preview, description, tags and details. Tags cannot be changed after the upload. The panel also lets you move it to another library with **Move to…** and delete it, where you may: an asset you uploaded (one in a campaign's library while you are still in that campaign; if you do not run that campaign, only while nothing but your own characters, the tokens you control and your own documents use it, and otherwise it is the campaign's GM's to delete or move; just after an upgrade from a version before 1.6.0, deleting or moving one first checks up to 100 of the older documents of the campaign's other members for the pictures they show, and while some are left unchecked it is refused with a message saying so, for you to try again later; a document whose file is missing or cannot be read stays unchecked, and then only the campaign's GM can delete or move the asset), any asset in the library of a campaign you run as its GM, and any asset at all for a server admin. Only the person who uploaded an asset can move it to **Personal**, which is their own library. An avatar always stays in your personal library. Press **Escape**, click **Close** (the **×** at its top) or click outside the panel to close it.
 
-**Deleting an asset asks first, and warns you if it is still in use.** The first question names the asset. If a map, a token, a character, a character template, a creature, a token template, a campaign's ambient sound or the sound of one of a campaign's times of day still uses it, or a text or Markdown document can show it (one that names it by its address, written by someone in the campaign who can see the picture, or by its uploader), nothing is deleted yet: a second window lists where it is used, and the file is removed only if you choose **Delete anyway**. A deleted file cannot be brought back, and everything in that list is left without its picture or sound. You see names for the campaigns you run, your own characters and documents, global documents and shared character templates; anything else is only counted ("2 maps you cannot see"), so the list never reveals other people's campaigns. Documents work the same way from the Documents page. A note that shows a picture by its address is not checked. An administrator deleting a file from the **Assets** tab of the Admin Panel is asked the same two questions, and sees everything in the list by name, whoever's campaign it is in.
+**Deleting an asset asks first, and warns you if it is still in use.** The first question names the asset. If a map, a token, a character, a character template, a creature, a token template, a campaign's ambient sound or the sound of one of a campaign's times of day still uses it, or a text or Markdown document can show it (one that names it by its address, written by someone in the campaign who can see the picture, or by its uploader), nothing is deleted yet: a second window lists where it is used, and the file is removed only if you choose **Delete anyway**. A deleted file cannot be brought back, and everything in that list is left without its picture or sound. The list names what is in the campaigns you run, your own characters, documents and tokens, global documents and shared character templates. **Places you cannot see are not listed.** When something uses the file but nothing you can see does, the list says only "Somewhere you cannot see", never what or where: it may be a creature the GM is keeping from you, or something in a campaign you are not in. Documents work the same way from the Documents page. A note that shows a picture by its address is not checked. An administrator deleting a file from the **Assets** tab of the Admin Panel is asked the same two questions, and sees everything in the list by name, whoever's campaign it is in.
 
 *Screenshot pending — Asset detail panel.*
 
@@ -715,14 +719,14 @@ Click any asset card to open its **detail panel** on the right, with its preview
 
 Two kinds of file can end up reachable by administrators alone. Both are found on the **Assets** tab of the Admin Panel.
 
-**Files with no owner.** When an account is deleted, its avatar and the personal files nothing uses are deleted with it, and the files it uploaded that a campaign still uses stay, with no owner. A personal file that only one campaign uses or shares becomes that campaign's own when the account was in that campaign, so its table goes on seeing it; one that several campaigns use, a campaign the account was not in, or something outside a campaign such as a character template, stays personal with no owner, and the **Activity** tab gets a line naming it. A campaign's own files that outlive their uploader and then their campaign end up the same way. To list them, set the **Uploader** filter to **No Uploader (account deleted)**. Documents are listed only when the **Type** filter is set to **Document**. From there each one can be moved to Global or into a campaign, so people can use it again, or deleted.
+**Files with no owner.** When an account is deleted, its avatar and the personal files nothing uses are deleted with it, and the files it uploaded that a campaign still uses stay, with no owner. A personal file that only one campaign uses or shares becomes that campaign's own when the account was in that campaign, so its table goes on seeing it; one that several campaigns use, a campaign the account was not in, or something outside a campaign such as a character template, stays personal with no owner, and the **Activity** tab gets a line naming it. A campaign's own files that outlive their uploader and then their campaign end up the same way. Each time the backend starts, one line in the **Activity** tab names those no line has named before, such as the files a deletion had not reached when the backend was stopped. To list them, set the **Uploader** filter to **No Uploader (account deleted)**. Documents are listed only when the **Type** filter is set to **Document**. From there each one can be moved to Global or into a campaign, so people can use it again, or deleted.
 
 **Leftover files.** These are files in the uploads folder that no asset names at all: for example a file that could not be removed when its asset was deleted, or one that a restored backup brought back although the restored database does not know it. Nothing in CozyVTT shows or uses them; they only take up disk space.
 
 1. Under **Leftover Files**, press **Check for Leftover Files**. You see the list, each file's size and when it last changed, and the total. Checking deletes nothing. At most 5,000 files are listed at a time; once those are deleted, check again for the rest.
 2. If you want them gone, press **Delete *N* Files** and confirm. Each file is checked again first and kept if an asset names it by then. You are told how many were deleted and how many were kept.
 
-A file changed in the last hour is not listed, since an upload may still be finishing; the check tells you how many it left out, and checking again later lists them. A deleted file cannot be brought back without a backup of the uploads folder. Only the folders CozyVTT writes uploads to are looked at; anything else you keep in the uploads folder is left alone. Do not run the check while a backup is being restored.
+A file changed in the last hour is not listed, since an upload may still be finishing; the check tells you how many it left out, and checking again later lists them. A deleted file cannot be brought back without a backup of the uploads folder. Only the folders CozyVTT writes uploads to are looked at; anything else you keep in the uploads folder is left alone. Nothing is deleted while a backup is being restored: once it has finished, check again and delete what is listed then.
 
 **How full the disk is.** CozyVTT does not limit how much one account uploads in total, so keep an eye on the disk. The **System Overview** on the Admin Panel's **Dashboard** tab shows, under **Storage**, how much space is free on the disk that holds the uploads. Once that disk is more than 80% full, a red warning at the top of the page says how full it is and what to do: delete files nobody needs from the **Assets** tab, delete old backups, or move the uploads folder to a larger disk (see [File Storage](DEPLOYMENT.md#file-storage)).
 
@@ -770,7 +774,7 @@ Open a text or Markdown document and press **Edit**. Who can edit a document is 
 | **Campaign** | Whoever wrote or uploaded it while they are still in the campaign, the campaign's GM, and an administrator. Someone who leaves or is removed from the campaign can no longer edit what they put there. |
 | **Global** | An administrator, and whoever wrote or uploaded it while they are still a global asset manager. |
 
-What you type is saved exactly as typed, and replaces the old text all at once: a save the server cannot finish, because it was restarted for example, leaves the document as it was before. If a save is refused, your text stays in the box and the reason is shown. Closing the editor or the **New document** window with Escape, the X or Cancel asks first once there is something typed or changed, and **Keep writing** or **Keep editing** takes you back to the text. Nothing is asked when there is nothing to lose.
+What you type is saved exactly as typed, and replaces the old text all at once: a save the server cannot finish, because it was restarted for example, leaves the document as it was before. If a save is refused, your text stays in the box and the reason is shown. Closing the editor or the **New document** window with Escape, the X or Cancel asks first once there is something typed or changed, and so do your browser's Back and a reload. **Keep writing** or **Keep editing** takes you back to the text. Nothing is asked when there is nothing to lose.
 
 ### Safety
 
@@ -849,7 +853,7 @@ The **Dice Roller** has its own **Dice** tab beside Chat. Each roll in its list 
 named roll — a house rule, a homebrew subsystem, `4d6kh3` for rolling up a
 character. It becomes a one-click button in that row. Saved rolls are private
 to you and belong to the one campaign, and the same button is where you rename,
-edit or delete them.
+edit or delete them. Several can be open to edit at once, each with its own tick to save.
 
 A saved roll can also keep a **Character** and a **Purpose** of its own, both
 optional, up to 200 characters each. This is for a GM who saves a creature's
@@ -907,7 +911,7 @@ Notes are written in **Markdown**, so headings, lists, bold, quotes and links
 all work, and the eye button switches to a laid-out preview. Pick between them
 from the dropdown, and **+** starts a new one. They save themselves a moment
 after you stop typing; the line underneath tells you whether everything is
-saved.
+saved. If you are signed out meanwhile, see [I was signed out while I was writing](#i-was-signed-out-while-i-was-writing).
 
 **These are private.** Nobody else can read them — your GM included. That is
 enforced by the server, not just hidden in the page. A single note can run to
@@ -928,9 +932,9 @@ The toolbar at the top left of the map holds the controls for your own view; poi
 
 | Control | What it does |
 |---|---|
-| **Zoom Out**, **Zoom In** | Change the zoom, from 10% to 300%, keeping the middle of the map view where it is. The current zoom is shown between them. The mouse wheel zooms too, towards the pointer, and on a touch screen so does pinching two fingers on the map, about your fingers |
-| **Fit to Screen** | Shows the whole map in the space available |
-| **Toggle Grid** | Shows or hides the grid lines, which start shown. While they are shown, the **Grid Color** button beside it switches them between black and white |
+| **Zoom Out**, **Zoom In** | Change the zoom, from 10% to 300%, keeping the middle of the map view where it is. A map too large to show whole at 10% goes further out, as far as **Fit to Screen** does. The current zoom is shown between them. The mouse wheel zooms too, towards the pointer, and on a touch screen so does pinching two fingers on the map, about your fingers |
+| **Fit to Screen** | Shows the whole map in the space available, however large it is |
+| **Toggle Grid** | Shows or hides the grid lines, which start shown. While they are shown, the **Grid Color** button beside it switches them between black and white. While the squares or hexes are under 4 pixels across on your screen, too small to tell their lines apart, the lines are left out until you zoom in: on a phone that can be a map of 100 squares shown whole. On a hex map they are also left out at a zoom where more than 30,000 of its hexes fit in the view at once. Neither button is there on a map the GM has set to have no grid |
 | **Ruler**, **AoE Shape** | Measure a distance and lay a spell area over the map (see [Measuring and Spell Areas](PLAYER_GUIDE.md#measuring-and-spell-areas)) |
 | **Ping** | The next click or tap on the map shows everyone that spot, as **Tab** does over the map (see [Pointing at the Map](PLAYER_GUIDE.md#pointing-at-the-map)). Click it again, or press **Esc**, to put it away without pinging. On a touch screen, two quick taps on empty ground ping too, while no tool is up |
 | **Draw** | Opens the drawing tools: a pen, lines, arrows, rectangles, ellipses, polygons, text labels, an eraser and a laser pointer, in a colour and width you choose. The table sees what you draw as you draw it. The GM always has it; a player has it while the GM lets players draw, except while the session is paused or has ended; while they may not draw, it offers only the **Eraser** and **Clear mine**, and only while the map holds drawings of theirs; a spectator does not have it, and nobody has it on a map with no picture or one whose picture failed to load (see [Drawing and pointing](PLAYER_GUIDE.md#drawing-and-pointing) and, for the GM, [Drawing on the map](GM_GUIDE.md#drawing-on-the-map)) |
@@ -945,6 +949,10 @@ When the GM has placed your character's token on the map, you can move it: **cli
 Clicking the token also selects it. Then the arrow keys move it one square at a time, or five with **Shift**, and **[** and **]** turn it (see [Moving Your Token](PLAYER_GUIDE.md#moving-your-token) in the player guide).
 
 On a touch screen, put your finger on the token, slide it to the square and lift; or tap the token, then tap the square. A token you have tapped stays in your hand, drawn faded on its own square with its hit-point bar, conditions and rings, while you move the map; to put it back, tap the square it came from. See [On a touch screen](PLAYER_GUIDE.md#on-a-touch-screen) in the player guide.
+
+Some maps have no grid. There your token goes exactly where you put it, and an arrow key moves it as far as one square would be, 5 ft on most maps.
+
+Some maps have hexes. There your token goes to the hex you click, and an arrow key moves it one hex.
 
 *GIF pending — Moving a player token.*
 
@@ -962,7 +970,7 @@ It's your GM's way of setting the tone without breaking the narrative.
 
 ### The Initiative Tracker
 
-The **Initiative** tab on the right sidebar shows the turn order as the GM adds combatants, who's active once combat starts, and HP for creatures whose HP bar the GM has turned on and for any creature token you control; your own character's hit points are on your sheet and roster card, not in the tracker. A creature the GM has hidden is not listed, nor one on a map the GM has not switched to, nor one on the other plane when the GM uses the spirit layer; one that is merely out of your sight is.
+The **Initiative** tab on the right sidebar shows the turn order as the GM adds combatants, who's active once combat starts, and HP for creatures whose HP bar the GM has turned on and for any creature token you control; your own character's hit points are on your sheet and roster card, not in the tracker. A creature the GM has hidden is not listed, nor one under fog of war, nor one on a map the GM has not switched to, nor one on the other plane when the GM uses the spirit layer; one that is merely out of your sight in the dark is.
 
 *Screenshot pending — Initiative tracker panel during combat.*
 
@@ -1009,7 +1017,7 @@ When a GM enables dynamic lighting on a map, players only see what their tokens 
 - **Bright radius** — full visibility, strong glow (e.g. the inner 20 ft of a torch)
 - **Dim radius** — reduced visibility with a fainter glow (e.g. the outer 20 ft of a torch)
 
-Where two dim light zones overlap, the area is treated as bright light. This matches the light rules in 5E, Fantasy d20, and most other TTRPG systems.
+Where two dim light zones overlap, the area is treated as bright light, and so is dim light inside a token's darkvision. The overlap is CozyVTT's own rule: the SRD 5.1 says nothing of dim lights adding up, so a GM who plays 5E by the book can place lights whose dim zones do not meet.
 
 **Light does not see for you.** A lit area is only visible to you if your token
 could actually see it — walls block sight as well as light, so a lamp burning
@@ -1121,7 +1129,7 @@ emailed and not used.
 
 ### Multi-Factor Authentication (MFA)
 
-For extra account security, press **Enable** beside **Two-Factor Authentication** in the **Security** section. You'll be asked for your current password first, then use an authenticator app (like Google Authenticator, Authy, or 1Password) to scan a QR code. After that, every login will ask for a one-time code.
+For extra account security, press **Enable** beside **Two-Factor Authentication** in the **Security** section. You'll be asked for your current password first, then use an authenticator app (like Google Authenticator, Authy, or 1Password) to scan a QR code. After that, every login will ask for a one-time code. A new password ends a setup you have not finished: delete its entry in your app, then press **Start again**.
 
 **Turning MFA on signs you out everywhere else**, as turning it off does: any other browser or device signed in to your account is signed out, and the one you are using stays where it is.
 
@@ -1129,7 +1137,7 @@ For extra account security, press **Enable** beside **Two-Factor Authentication*
 
 **You have five minutes to enter the code** after your password is accepted. After that the page says "Your sign-in timed out at the code step. Sign in again with your password.", and you start again from the sign-in page. Changing or resetting your password also ends any sign-in that was waiting at the code step, on every device. **Back to login** on the code page ends the waiting sign-in too, so you can start again with another account or password.
 
-You'll also receive 10 **backup codes** when you set up MFA: store these somewhere safe. They're your lifeline if you lose access to your authenticator app: on the code page, **Can't access your app? Use a backup code** takes one in place of the code, and each one works once. They are shown once: until you tick the box saying you have saved them, the browser asks before you reload or close the page. If you lose them anyway, make new ones from **Backup Codes** on your Profile page, with your password. The Profile page shows how many you have left beside **Enabled** (for example "7 of 10 backup codes left"), and after you sign in with a backup code a line at the top of the next page says how many remain, with a reminder to make new ones once three or fewer are left.
+You'll also receive 10 **backup codes** when you set up MFA: store these somewhere safe. They're your lifeline if you lose access to your authenticator app: on the code page, **Can't access your app? Use a backup code** takes one in place of the code, and each one works once. They are shown once: until you tick the box saying you have saved them, you are asked before you leave the page with your browser's Back, reload it or close it. If you lose them anyway, make new ones from **Backup Codes** on your Profile page, with your password; you are asked before you leave that page, or fold the codes away, until you click **Done**. The Profile page shows how many you have left beside **Enabled** (for example "7 of 10 backup codes left"), and after you sign in with a backup code a line at the top of the next page says how many remain, with a reminder to make new ones once three or fewer are left.
 
 **Administrators must use MFA.** If your account is a platform administrator and MFA is off, a banner on every page says by which date it has to be on (7 days from when your account became subject to the rule: the upgrade that introduced it, your account's creation, the moment you were made an administrator or, if you were invited, the moment you set your password from the invitation email, whichever is latest), with a **Set it up now** link to the setup page. After that date the app takes you to the setup page, and until MFA is on the account can do only three things: set it up, change its password, or sign out. Other accounts are not affected. One exception: with **Leave two-factor authentication to the provider** on, an administrator whom only the identity provider can sign in (connected to it with no password, or any connected administrator once **Password sign-in** is off) is not held to this, since the provider's own second factor stands in for it (see [Without a password](OPENID_CONNECT.md#without-a-password)). An administrator cannot turn MFA off; if you lose your authenticator and your backup codes, another administrator can reset it from **Admin → Users**, which gives you 7 days to set it up again.
 
@@ -1227,13 +1235,39 @@ Token placement is managed by the GM. If your token isn't on the map, ask your G
 
 This is usually a loading issue. Refresh the page. If the problem persists, check the Asset Library to make sure the map image was uploaded correctly.
 
+If the map says **Failed to load map image**, its picture is no longer there or can no longer be opened. The GM can give the map another one:
+
+1. Open the **Map Library** and click the **pencil** (Edit map) on that map
+2. Under **Map Image**, click **Browse Assets** and choose a picture
+3. Click **Save Changes**. The picture shows for everyone on that map, and its tokens, walls and lights are still there
+
+A player cannot change a map's picture: tell your GM which map it is.
+
 If a character sheet window says **Error Loading Character Sheet**, that sheet holds something the page cannot show. Only the sheet window is affected: the map and the rest of the page carry on, and **Try Again** draws the sheet again. If it keeps happening, tell your platform administrator which character it is.
 
 ### I lost connection mid-session
 
 CozyVTT reconnects by itself for as long as the connection is away, trying again every few seconds at first and then every 30 seconds, and at once when you come back to a tab or a phone screen you had left. The connection indicator shows **Connecting...** meanwhile. Your session state (token positions, etc.) is preserved, and chat messages other people sent while you were away, the tokens as they now stand (moved, placed, removed, hurt or given a condition), each character's hit points in the roster and on the map, a pause or the end of the session, the map the table moved to, the vibe, the weather and ambient track, the spirit layer, a dice history the GM cleared, and a game system your administrator updated or removed are all brought up to date once you're back. A chat message you send while disconnected is marked **Not sent**; click **Retry** once you are back. If the indicator shows **Connection Error** or **Disconnected**, press **Retry**, or refresh the page; everything should be right where you left it.
 
+If **The map could not be loaded in full, so tokens may be missing or out of place.** shows over the map, press **Try again** beside it. The page has asked the server for the map several times by then. The line goes once the map is loaded, or once the server sends it again by itself.
+
 If the page says "You were removed from this campaign." or "This campaign was deleted.", the GM has removed you or the campaign is gone, and the page takes you to your dashboard. It says "You left this campaign." when you have left it, from this tab or another. A page that reconnects more than a minute after you left or were removed says "You are not a member of this campaign." instead, and one that reconnects after the campaign was deleted says "This campaign does not exist. It may have been deleted." See [If you leave or are removed](PLAYER_GUIDE.md#if-you-leave-or-are-removed).
+
+### I was signed out while I was writing
+
+You can be signed out with a page open: your computer slept for over an hour, you signed out in another tab, or your password was changed on another device. What you were writing stays on the page, and a red box beside it says "You've been signed out."
+
+This covers a character sheet, a new or imported character, a character template, a chat message, a note, a roll or a saved roll, a label for the map, an upload, a document, and your profile, password, email address and API keys. For a GM it also covers a creature, a token and a token template, an invitation, a session's notes, the campaign's settings and vibe periods, and a new, edited or imported map or campaign; for an administrator, the forms of the Admin Panel. A chat message sent just then is marked **Not sent**. A password stays only in its box: CozyVTT keeps it nowhere else.
+
+1. Click **Sign in in a new tab** in the box, or **Sign in** beside **Signed out** at the top of a campaign page.
+2. Sign in there, then come back to the first tab. The box goes, and a campaign page connects again.
+3. Press **Save**, **Send** or **Retry** as you would have. A note saves itself, and so do your colours and font, and what you typed in **Edit Token**.
+
+What you do at the table while you are signed out, or while its connection is down, is not sent, then or later. A token goes back to where it stood, a line you drew or a wall you placed goes, and a message says why. Do it again once you are back.
+
+If you go to another page of CozyVTT while a note could not be saved, **Leave without your note?** asks first: **Stay** keeps the page and the note, **Leave** loses what was not saved. Nothing is asked where the note could be saved on the way.
+
+A page with nothing unsaved goes to the sign-in page instead, and signing in brings you back to it. An invitation you were answering is on your dashboard as before.
 
 ### Someone else is editing my character
 

@@ -14,8 +14,6 @@ import { prisma, createTestUser, cleanupUsers, TEST_PASSWORD } from '../../__tes
 import { installPackage, storePackageRow, uninstallPackage } from '../../__tests__/helpers/installedPackage';
 import { GAME_SYSTEM_NOT_SUPPORTED } from '../../game-systems';
 
-jest.setTimeout(30000);
-
 const ENABLED = 'pkg-camp-enabled';
 const OTHER = 'pkg-camp-other';
 const DISABLED = 'pkg-camp-disabled';

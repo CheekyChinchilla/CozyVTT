@@ -23,10 +23,10 @@
 //   the page lands on that entry first, one press that changes nothing; a
 //   reload with a sheet open leaves the same. History has no way to take
 //   an entry off once the page is past it, so the page's own ways out
-//   replace it (onSheetEntry): the header's back button, and leaving or
-//   being removed from the campaign (useAccessRevoked, which always
-//   replaces). The browser's address bar and a lost sign-in, which loads
-//   the sign-in page, still leave it.
+//   replace it (onSheetEntry), as the header's back button does. The
+//   browser's address bar and a lost sign-in, which loads the sign-in page,
+//   still leave it. A page that can no longer be used goes with its own
+//   entry too, so the sheets' entry comes off first (offTheSheetEntry).
 // - A dialog (a Modal, a SlideOver, the character sheet and its editor)
 //   holds the entry on the compact layout as a sheet does, whether a sheet
 //   is under it or not: its focus trap says so as it opens (dialogOpened,
@@ -85,6 +85,8 @@ export function nextOpening(): number {
 let ownBack = false;
 /** Once our own Back has taken the entry off, go Back again, leaving the page. */
 let leaveAfterOwnBack = false;
+/** What waits for our own Back to land (offTheSheetEntry). */
+let onceOff: (() => void) | null = null;
 /**
  * A hold released to leave, or in place, while dialogs opened after it,
  * such as its own question, still hold the entry: once they have closed,
@@ -107,6 +109,12 @@ function pushMarkedEntry(): void {
 function onPopState(): void {
   if (ownBack) {
     ownBack = false;
+    if (onceOff) {
+      const go = onceOff;
+      onceOff = null;
+      go();
+      return;
+    }
     if (leaveAfterOwnBack) {
       leaveAfterOwnBack = false;
       if (openSheets.length === 0) {
@@ -146,6 +154,54 @@ export function onSheetEntry(): boolean {
   return onMarkedEntry();
 }
 
+function listen(): void {
+  if (listening) return;
+  window.addEventListener('popstate', onPopState);
+  listening = true;
+}
+
+/**
+ * Runs `go`, which leaves the page for good, on the page's own entry: every
+ * sheet and dialog lets the entry go, as they go with the page, and `go`
+ * waits for it to come off. At once where there is none.
+ */
+export function offTheSheetEntry(go: () => void): void {
+  openSheets.length = 0;
+  whenClear = null;
+  leaveAfterOwnBack = false;
+  if (!onMarkedEntry()) {
+    go();
+    return;
+  }
+  listen();
+  onceOff = go;
+  // One that has just closed may have asked to go back already.
+  if (ownBack) return;
+  ownBack = true;
+  window.history.back();
+}
+
+/** How often, and how many times, a page about to go looks whether the entry has come off. */
+const CHECK_MS = 50;
+const CHECKS = 10;
+
+/**
+ * Runs `go`, which leaves the page, a moment from now: once the entry of
+ * what has just closed is off. It comes off by a Back that lands later, and
+ * would undo a move made before it. A page whose entry stays, held by
+ * another window, goes all the same after half a second. Returns the way to
+ * call it off.
+ */
+export function onceOffTheEntry(go: () => void): () => void {
+  let timer: ReturnType<typeof setTimeout>;
+  const look = (checksLeft: number) => {
+    if (onMarkedEntry() && checksLeft > 0) timer = setTimeout(look, CHECK_MS, checksLeft - 1);
+    else go();
+  };
+  timer = setTimeout(look, CHECK_MS, CHECKS);
+  return () => clearTimeout(timer);
+}
+
 /** How a hold on the entry ends: `leave` goes Back past the page as well; `inPlace` leaves the entry for the page's way out to replace. */
 export type SheetRelease = 'leave' | 'inPlace';
 
@@ -162,10 +218,7 @@ export interface SheetEntry {
 }
 
 function holdEntry(kind: OpenSheet['kind'], close: () => void, opened: number): SheetEntry {
-  if (!listening) {
-    window.addEventListener('popstate', onPopState);
-    listening = true;
-  }
+  listen();
   const sheet: OpenSheet = { kind, close, opened };
   const later = openSheets.findIndex((other) => other.opened > opened);
   openSheets.splice(later === -1 ? openSheets.length : later, 0, sheet);

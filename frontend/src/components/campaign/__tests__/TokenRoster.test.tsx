@@ -9,14 +9,16 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import TokenRoster from '../TokenRoster';
 import { MAP_REFRESHED } from '../npc-stat-blocks/statBlockReload';
 import { useGameStore } from '@/stores/gameStore';
+import { NO_PLACE_TO_COPY } from '@/utils/tokenCopy';
 import type { Token } from '@/types';
-import { TokenLayer, TokenType } from '@/types';
+import { TokenDisposition, TokenLayer, TokenType } from '@/types';
 import { clearInstalledSystems, holdListedSystems } from '@/game-systems/installedSystems';
+import { expectFolds } from '@/test/foldingHeading';
 import { EXAMPLE_CHECKSUM, EXAMPLE_ID, exampleRow } from '@/test/examplePackage';
 
 const showToast = vi.fn();
@@ -40,6 +42,12 @@ vi.mock('@/contexts/WebSocketContext', () => ({
 }));
 vi.mock('@/contexts/ToastContext', () => ({ useToast: () => ({ showToast }) }));
 
+// Each row asks once a draw what its token's hit points are called.
+const wordsAsked = vi.hoisted(() => vi.fn());
+vi.mock('@/game-systems/hitPointWords', async (original) => {
+  const words = await original<typeof import('@/game-systems/hitPointWords')>();
+  return { ...words, tokenHitPointWords: (...args: Parameters<typeof words.tokenHitPointWords>) => { wordsAsked(args[0]); return words.tokenHitPointWords(...args); } };
+});
 const api = vi.hoisted(() => ({ deleteToken: vi.fn(), updateToken: vi.fn(), addToken: vi.fn() }));
 vi.mock('@/services/api', () => ({ api, default: api }));
 
@@ -54,6 +62,12 @@ beforeEach(() => {
   api.deleteToken.mockResolvedValue({ message: 'ok' });
   api.updateToken.mockResolvedValue({ token: goblin });
   useGameStore.getState().setTokens([goblin], 'map-1');
+});
+
+it('says whether the roster and each group in it are open, to a screen reader', async () => {
+  render(<TokenRoster />);
+  await expectFolds(/^Token Roster/, () => screen.getByText('Goblin'), true);
+  await expectFolds(/^NPCs/, () => screen.getByText('Goblin'), true);
 });
 
 describe('removing a token from the roster', () => {
@@ -89,6 +103,41 @@ describe('removing a token from the roster', () => {
 
     await waitFor(() => expect(showToast).toHaveBeenCalledWith('Only the GM can remove tokens', 'error'));
     expect(useGameStore.getState().tokens['goblin']).toBeDefined();
+  });
+});
+
+// A token with no picture was a plain grey circle here, the same for every one,
+// while the map draws its first letter in its disposition's colour.
+describe('a token with no picture', () => {
+  const letterOf = (token: Token) => {
+    useGameStore.getState().setTokens([token], 'map-1');
+    const { unmount } = render(<TokenRoster />);
+    // The list of objects starts folded.
+    if (token.type === TokenType.OBJECT) fireEvent.click(screen.getByRole('button', { name: /^Objects/ }));
+    const circle = screen.getByText(token.name.charAt(0).toUpperCase(), { exact: true });
+    const classes = circle.className.split(/\s+/);
+    unmount();
+    return classes;
+  };
+
+  it('shows its first letter in the colour the map gives it', () => {
+    expect(letterOf({ ...goblin, disposition: TokenDisposition.HOSTILE })).toContain('bg-token-hostile');
+    expect(letterOf({ ...goblin, name: 'ash', disposition: TokenDisposition.FRIENDLY })).toContain('bg-token-friendly');
+    expect(letterOf({ ...goblin, name: 'Crate', type: TokenType.OBJECT })).toContain('bg-token-object');
+    expect(letterOf({ ...goblin, name: 'Wren', type: TokenType.PLAYER })).toContain('bg-token-player');
+    // A token stored before kinds were kept is a player's when it has a character.
+    const old: Token = JSON.parse(JSON.stringify({ ...goblin, name: 'Old', type: undefined, characterId: 'c1' }));
+    expect(letterOf(old)).toContain('bg-token-player');
+  });
+
+  it('is faint while it is hidden from players, as a picture is', () => {
+    expect(letterOf({ ...goblin, visible: false })).toContain('opacity-40');
+    expect(letterOf(goblin)).not.toContain('opacity-40');
+  });
+
+  it('is read by its name alone', () => {
+    render(<TokenRoster />);
+    expect(screen.getByText('G', { exact: true })).toHaveAttribute('aria-hidden', 'true');
   });
 });
 
@@ -140,6 +189,42 @@ describe('the roster row actions', () => {
   });
 });
 
+describe('duplicating a token with no place on the map', () => {
+  it.each(['{"x":null,"y":1}', '{"x":"3","y":"1"}'])('adds nothing, and says to put it down first (%s)', async (position) => {
+    useGameStore.getState().setTokens([{ ...goblin, position: JSON.parse(position) }], 'map-1');
+    render(<TokenRoster />);
+    await userEvent.click(screen.getByRole('button', { name: 'Duplicate Goblin' }));
+
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith(NO_PLACE_TO_COPY, 'warning'));
+    expect(api.addToken).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Duplicate Goblin' })).toBeEnabled();
+  });
+});
+
+describe('duplicating a token beside another', () => {
+  it('puts the copy clear of both, from where the token stands now', async () => {
+    useGameStore.getState().setTokens([goblin], 'map-1');
+    render(<TokenRoster />);
+    // Moved since the row was drawn, which follows no movement.
+    act(() => { useGameStore.getState().setTokens([{ ...goblin, position: { x: 6, y: 6 } }, { ...goblin, id: 'wolf', name: 'Wolf', position: { x: 7, y: 7 } }], 'map-1'); });
+    api.addToken.mockResolvedValueOnce({ message: 'ok', token: { ...goblin, id: 'goblin-2' } });
+    await userEvent.click(screen.getByRole('button', { name: 'Duplicate Goblin' }));
+    await waitFor(() => expect(api.addToken).toHaveBeenCalled());
+    expect(api.addToken.mock.calls[0][2]).toMatchObject({ name: 'Goblin', position: { x: 7, y: 6 }, keepClear: true });
+  });
+});
+
+describe('duplicating a token larger than there may be now', () => {
+  it('makes the copy as large as may be, and says so', async () => {
+    useGameStore.getState().setTokens([{ ...goblin, size: { width: 14, height: 14 } }], 'map-1');
+    api.addToken.mockResolvedValueOnce({ message: 'ok', token: { ...goblin, id: 'goblin-2' } });
+    render(<TokenRoster />);
+    await userEvent.click(screen.getByRole('button', { name: 'Duplicate Goblin' }));
+    await waitFor(() => expect(showToast).toHaveBeenCalledWith('The copy is 10×10. Each side of a token is a whole number, 10 at most.', 'warning'));
+    expect(api.addToken.mock.calls[0][2]).toMatchObject({ size: { width: 10, height: 10 } });
+  });
+});
+
 describe('duplicating a token of a package creature', () => {
   afterEach(() => clearInstalledSystems());
 
@@ -178,4 +263,16 @@ describe('duplicating a token whose stat block an update has written into', () =
     expect(refetchGameSystems).toHaveBeenCalledWith(expect.anything(), 'brine-and-bellows');
     expect(showToast).toHaveBeenCalledTimes(1);
   });
+});
+
+it('draws only the token that changed again', () => {
+  const many = Array.from({ length: 40 }, (_, i): Token => ({ ...goblin, id: `g${i}`, name: `Goblin ${i}` }));
+  useGameStore.getState().setTokens(many, 'map-1');
+  render(<TokenRoster onEditToken={() => {}} />);
+  expect(screen.getByText('Goblin 39')).toBeInTheDocument();
+  wordsAsked.mockClear();
+
+  act(() => useGameStore.getState().patchToken('g7', { name: 'Chief' }, 'map-1'));
+  expect(screen.getByText('Chief')).toBeInTheDocument();
+  expect(wordsAsked).toHaveBeenCalledTimes(1);
 });

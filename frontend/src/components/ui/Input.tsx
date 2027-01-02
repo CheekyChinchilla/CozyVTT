@@ -10,7 +10,7 @@ import { forwardRef } from 'react';
 import { cn } from '@/utils/cn';
 
 export interface InputProps extends React.InputHTMLAttributes<HTMLInputElement> {
-  /** Marks the control invalid (red ring) — set automatically inside <Field error>. */
+  /** Marks the control invalid (field-states in index.css) — set automatically inside <Field error>. */
   invalid?: boolean;
 }
 
@@ -24,7 +24,6 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
       aria-invalid={invalid || undefined}
       className={cn(
         'input-cozy w-full disabled:opacity-50 disabled:cursor-not-allowed',
-        invalid && 'ring-2 ring-danger/60 border-transparent',
         className
       )}
       {...rest}
@@ -46,7 +45,6 @@ export const Textarea = forwardRef<HTMLTextAreaElement, TextareaProps>(function 
       aria-invalid={invalid || undefined}
       className={cn(
         'input-cozy w-full resize-none disabled:opacity-50 disabled:cursor-not-allowed',
-        invalid && 'ring-2 ring-danger/60 border-transparent',
         className
       )}
       {...rest}
@@ -68,7 +66,6 @@ export const Select = forwardRef<HTMLSelectElement, SelectProps>(function Select
       aria-invalid={invalid || undefined}
       className={cn(
         'input-cozy w-full disabled:opacity-50 disabled:cursor-not-allowed',
-        invalid && 'ring-2 ring-danger/60 border-transparent',
         className
       )}
       {...rest}

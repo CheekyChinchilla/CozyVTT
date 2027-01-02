@@ -5,13 +5,23 @@
 // These are two separate draw calls because grid + manual fog render
 // BETWEEN them in the pipeline (spirit imagery covers fog for viewers
 // in the spirit realm).
+//
+// Both are drawn over `area`, which picturePlacement.ts works out, and cut at
+// the map's edge: what fog and darkness do not cover is never drawn.
 // Pure: no React, no component closures.
 // ============================================
 
+import type { PxRect } from '../coords';
+import { drawPictureOver } from '../picturePlacement';
 import { mapSizePx, type Viewport } from './types';
+
+/** The whole map, which nothing is drawn past. */
+const wholeMap = (viewport: Viewport): PxRect => ({ x: 0, y: 0, ...mapSizePx(viewport) });
 
 export interface MapImageDrawState {
   mapImage: CanvasImageSource;
+  /** What the picture covers, in map pixels. */
+  area: PxRect;
   /** Campaign-wide spirit toggle. */
   spiritActive: boolean;
   isGM: boolean;
@@ -23,18 +33,18 @@ export function drawMapImage(
   state: MapImageDrawState,
   viewport: Viewport
 ): void {
-  const { w: mapWidthPx, h: mapHeightPx } = mapSizePx(viewport);
-
   // Skip when GM is in single-plane mode and the spirit realm is currently
   // active — in that case only the spirit layer image is drawn.
   const gmSinglePlaneSpirit = state.isGM && !state.gmViewBothPlanes && state.spiritActive;
   if (!gmSinglePlaneSpirit) {
-    ctx.drawImage(state.mapImage, 0, 0, mapWidthPx, mapHeightPx);
+    drawPictureOver(ctx, state.mapImage, state.area, wholeMap(viewport));
   }
 }
 
 export interface SpiritLayerDrawState {
   spiritLayerImage: CanvasImageSource;
+  /** What the map's own picture covers: the spirit layer's covers the same, whatever its own size. */
+  area: PxRect;
   /** Fade multiplier during spirit toggle transitions (0..1). */
   spiritLayerOpacity: number;
   spiritActive: boolean;
@@ -56,8 +66,6 @@ export function drawSpiritLayer(
   state: SpiritLayerDrawState,
   viewport: Viewport
 ): void {
-  const { w: mapWidthPx, h: mapHeightPx } = mapSizePx(viewport);
-
   let alpha = 0;
   if (state.isGM && !state.gmViewBothPlanes) {
     alpha = state.spiritActive ? 1.0 : 0;
@@ -72,7 +80,7 @@ export function drawSpiritLayer(
   if (alpha > 0) {
     ctx.save();
     ctx.globalAlpha = alpha * state.spiritLayerOpacity;
-    ctx.drawImage(state.spiritLayerImage, 0, 0, mapWidthPx, mapHeightPx);
+    drawPictureOver(ctx, state.spiritLayerImage, state.area, wholeMap(viewport));
     ctx.restore();
   }
 }

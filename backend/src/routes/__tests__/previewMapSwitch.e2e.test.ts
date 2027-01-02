@@ -17,8 +17,6 @@ import { createTestApp } from '../../__tests__/helpers/test-app';
 import { prisma, createTestUser, createTestCampaign, cleanupCampaigns, cleanupUsers, TEST_PASSWORD } from '../../__tests__/helpers/db';
 import { createWsTestServer, waitForEvent, expectNoEvent, WsTestServer } from '../../__tests__/helpers/websocket-test-server';
 
-jest.setTimeout(30000);
-
 const app = createTestApp();
 let server: WsTestServer;
 let gmId: string;
@@ -42,7 +40,7 @@ beforeAll(async () => {
     ],
   });
   const map = (name: string) => prisma.map.create({
-    data: { campaignId, name, imageUrl: '', baseLayerUrl: '', width: 10, height: 10, tokens: [], annotations: [] },
+    data: { campaignId, name, imageUrl: '', baseLayerUrl: '', width: 10, height: 10, tokens: [], fogEnabled: false, annotations: [] },
   });
   shownId = (await map('Shown')).id;
   nextId = (await map('Next')).id;

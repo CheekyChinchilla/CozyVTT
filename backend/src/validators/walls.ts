@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { CoordinateSchema } from './maps';
+import { GRID_REPEAT } from '../utils/rules/mapGrid';
 import { MAP_LIMITS, MAX_EXPLORATION_REPORT_CELLS, MAX_FOG_CELLS, TOO_MANY_WALLS_MESSAGE, TOO_MANY_LIGHTS_MESSAGE } from './mapLimits';
 
 /** What an add answers when the id it names is already on the map. */
@@ -45,6 +46,17 @@ export const WallSegmentsArraySchema = z
   .max(MAX_WALL_SEGMENTS, TOO_MANY_WALLS_MESSAGE)
   .superRefine(refuseRepeatedIds('wall segments'));
 
+/** Most walls one is split into: a door or a window put in it, and what is left on either side. */
+export const MAX_WALL_PARTS = 3;
+export const WALL_PARTS_MESSAGE = `A wall is split into 1 to ${MAX_WALL_PARTS} walls`;
+
+/** What a wall is split into. */
+export const WallPartsSchema = z
+  .array(WallSegmentSchema)
+  .min(1, WALL_PARTS_MESSAGE)
+  .max(MAX_WALL_PARTS, WALL_PARTS_MESSAGE)
+  .superRefine(refuseRepeatedIds('wall segments'));
+
 // ── Light Sources ────────────────────────────────────────────────────────────
 
 /** Base shape for a light source (without cross-field refinement). */
@@ -54,13 +66,16 @@ const LightSourceBaseShape = z.object({
   y: CoordinateSchema,
   brightRadius: z.number().min(0).max(100),
   dimRadius: z.number().min(0.5).max(100),
-  color: z.string().regex(/^#[0-9a-fA-F]{6}$/),
+  color: z.string().regex(/^#[0-9a-fA-F]{6}$/, 'Must be a colour written as #RRGGBB'),
   enabled: z.boolean(),
 });
 
+/** What a light whose dim radius is under its bright one is refused with. */
+export const DIM_UNDER_BRIGHT_MESSAGE = "A light's dim radius cannot be smaller than its bright radius";
+
 export const LightSourceSchema = LightSourceBaseShape.refine(
   (obj) => obj.dimRadius >= obj.brightRadius,
-  { message: 'dimRadius must be >= brightRadius' }
+  { message: DIM_UNDER_BRIGHT_MESSAGE }
 );
 
 export const LightSourcesArraySchema = z
@@ -71,7 +86,7 @@ export const LightSourcesArraySchema = z
       if (lights[i].dimRadius < lights[i].brightRadius) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
-          message: `Light at index ${i}: dimRadius must be >= brightRadius`,
+          message: `Light ${i + 1}: ${DIM_UNDER_BRIGHT_MESSAGE}`,
           path: [i, 'dimRadius'],
         });
       }
@@ -115,11 +130,52 @@ export const FogOperationSchema = z.discriminatedUnion('op', [
 
 // ── Explored memory ──────────────────────────────────────────────────────────
 
+/** A side of a map explored ground is kept for: one stored before the size limits may be longer than a map can be made now. */
+const ExploredSideSchema = z.number().int().min(MAP_LIMITS.minSide).max(MAX_FOG_CELLS);
+/** An offset of any kind of map: it stays under one repeat of the grid, at the largest cell size (picturePlacementProblem). */
+const PictureOffsetSchema = z.number().min(0)
+  .max(MAP_LIMITS.maxImageCellSize * Math.max(...Object.values(GRID_REPEAT).flatMap(({ x, y }) => [x, y])));
+
+/**
+ * What decides which place a numbered cell of a map is, and which part of
+ * its picture that place shows. The page says it as `drawnMapOf` in its
+ * map/picturePlacement.ts.
+ */
+export const DrawnMapSchema = z.object({
+  width: ExploredSideSchema,
+  height: ExploredSideSchema,
+  imageCellSize: z.number().min(MAP_LIMITS.minImageCellSize).max(MAP_LIMITS.maxImageCellSize).nullable(),
+  imageOffsetX: PictureOffsetSchema,
+  imageOffsetY: PictureOffsetSchema,
+});
+export type DrawnMap = z.output<typeof DrawnMapSchema>;
+
+/**
+ * What a message naming a map's cells by number may say of the map its page
+ * drew. A page from before 1.10.0, or a script, says none of it.
+ */
+export const SeenMapSchema = DrawnMapSchema.partial();
+
+/** Whether what a message says of the map it was drawn from is what the map is now. One that says nothing is taken as it is. */
+export function isOfMapAsItIs(seen: z.output<typeof SeenMapSchema>, map: DrawnMap): boolean {
+  return (Object.keys(DrawnMapSchema.shape) as (keyof DrawnMap)[]).every((key) => seen[key] === undefined || seen[key] === map[key]);
+}
+
+/**
+ * Whether a fog operation may be applied to the map as it is now, from what
+ * it says of the map it was drawn from. Hiding everything is right on any
+ * map, and left undone it would leave players seeing what the GM covered.
+ */
+export function fogOperationFits(op: z.output<typeof FogOperationSchema>, seen: z.output<typeof SeenMapSchema>, map: DrawnMap): boolean {
+  return op.op === 'hide_all' || isOfMapAsItIs(seen, map);
+}
+
 /**
  * A player's vision covered these fog cells. Bounded so a client cannot push
  * a whole large map every frame; the handler unions it with what is stored.
+ * With them, the map the page drew as it saw them.
  */
-export const ExplorationRevealSchema = z.object({
+export const ExplorationRevealSchema = SeenMapSchema.extend({
   mapId: z.string().uuid(),
   cells: z.array(z.number().int().nonnegative()).max(MAX_EXPLORATION_REPORT_CELLS),
   /** Whose memory to write. Only a GM may name someone else (Player Preview). */

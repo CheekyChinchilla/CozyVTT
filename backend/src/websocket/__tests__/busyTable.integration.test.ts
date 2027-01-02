@@ -236,12 +236,12 @@ beforeAll(async () => {
   const map = await prisma.map.create({
     data: {
       campaignId, name: 'Busy Map', imageUrl: '/api/assets/maps/none', baseLayerUrl: '/api/assets/maps/none',
-      width: 20, height: 20, gridSize: 50, annotations: [], tokens: toJson(tokens), explorationEnabled: true,
+      width: 20, height: 20, gridSize: 50, fogEnabled: false, annotations: [], tokens: toJson(tokens), explorationEnabled: true,
     },
   });
   mapId = map.id;
   await prisma.campaign.update({ where: { id: campaignId }, data: { currentMapId: mapId } });
-  server = await createWsTestServer();
+  server = await createWsTestServer({ joinLimit: true });
   gm = { id: created[0].id, cookie: await server.loginAs(created[0].id) };
   for (let i = 1; i < created.length; i += 1) {
     players.push({ id: created[i].id, cookie: await server.loginAs(created[i].id), characterId: characters[i - 1].id, tokenId: `hero-${i - 1}` });

@@ -8,7 +8,7 @@ const SENTENCES = new Map(Object.entries({
   cancelled: 'The sign-in was cancelled or refused at your sign-in provider.',
   connected_elsewhere: 'That account at your sign-in provider already signs in to another account here.',
   email_taken: 'An account here already uses your email address. If it is yours, sign in with your password, then connect your sign-in provider in your profile.',
-  expired: 'That sign-in took too long or was started in another browser. Please try again.',
+  expired: 'That sign-in could not be finished. It took too long, was started in another browser, or your account here changed meanwhile. Please try again.',
   no_account: 'Your sign-in provider is not connected to an account here. If you have one, sign in with your password, then connect the provider in your profile. If not, ask an administrator for an account.',
   no_email: 'Your sign-in provider did not give a verified email address, which a new account here needs.',
   no_group: 'Your account at the sign-in provider is not in a group that may sign in here.',
@@ -17,6 +17,7 @@ const SENTENCES = new Map(Object.entries({
   off: 'Signing in through a provider is not set up on this server.',
   pending: 'Your account is waiting for an administrator to approve it.',
   provider: 'Your sign-in provider could not be used. Try again, or ask an administrator to check the server log.',
+  restoring: 'The instance is being restored from a backup. Try again in a minute; everyone signs in again once it has finished.',
 }));
 
 /** The sentence for the code in `search` (a location's query string), or null when it has none. */

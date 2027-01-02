@@ -35,3 +35,22 @@ it('refuses a strike with no name and opens its tab', () => {
   expect(screen.getByRole('alert')).toHaveTextContent('Name this strike, or remove it');
   expect(screen.getByLabelText('Name of strike 1')).toBeInTheDocument();
 });
+
+it.each(['Character name', 'Ancestry', 'Heritage', 'Class'])('takes the mark off the box for the %s as soon as it holds something', (label) => {
+  open();
+  const box = screen.getByLabelText(label);
+  fireEvent.change(box, { target: { value: '' } });
+  fireEvent.click(screen.getByRole('button', { name: /^Save$/ }));
+  expect(box).toBeInvalid();
+  fireEvent.change(box, { target: { value: 'A' } });
+  expect(box).toBeValid();
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+
+it('leaves out of the list a strike that has its name', () => {
+  open({ strikes: [{ name: '', type: 'melee', attackBonus: 5 }], class: '' });
+  fireEvent.click(screen.getByRole('button', { name: /^Save$/ }));
+  fireEvent.change(screen.getByLabelText('Name of strike 1'), { target: { value: 'Pike' } });
+  expect(screen.getByRole('alert')).not.toHaveTextContent('Name this strike');
+  expect(screen.getByRole('alert')).toHaveTextContent('Class is required');
+});

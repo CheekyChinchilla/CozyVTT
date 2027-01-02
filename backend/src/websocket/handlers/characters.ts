@@ -12,19 +12,24 @@ import type { Character, Prisma } from '@prisma/client';
 import { AuthenticatedSocket } from '../auth';
 import { prisma } from '../../config/database';
 import logger from '../../utils/logger';
+import { inPlaceToRead } from '../../utils/longWork';
 import { toJson } from '../../utils/prisma-json';
 import { systemEntry } from '../../game-systems/registry';
 import { PACKAGE_SHEET_NUMBER_MAX } from '../../utils/rules/packageSheet';
 import { GAME_SYSTEM_NOT_AVAILABLE } from '../../game-systems';
 import { sheetUnavailable } from '../../utils/gmNotes';
 import type { FifthEditionCharacterData } from '../../validators/game-systems/fifthEdition.schema';
-import { withinCeiling } from '../shared';
+import { toldNotMade, withinCeiling } from '../shared';
 import { emitCharacterUpdated } from '../utils';
+import { refusalFor, roleNow, sentOn, type MapMember } from '../mapAccess';
 import { characterInCampaign } from '../../utils/characterCampaign';
 import { applyHitPointChange, currentOrMaximum, grantTemporaryHitPoints } from '../../utils/rules/hitPoints';
 import type { SystemRules } from '../../utils/rules/systemRules';
 import { CharacterTemporaryHpSchema, TEMPORARY_HP_PAYLOAD_REFUSAL } from '../../validators/characters';
+import { changeThatWaits, LIVE_CHANGE } from '../../services/changeThatWaits';
 import { GAME_SYSTEM_CHANGED, GameSystemChanged, holdToLoadedPackage } from '../../services/gameSystemAccess';
+import { firstIssueMessage } from '../../validators/issueMessages';
+import { failedTo } from '../../utils/failedTo';
 
 /** The largest change of hit points one event may make, either way. */
 const MAX_HP_DELTA = 100_000;
@@ -144,31 +149,44 @@ function takeTemporaryHp(rules: SystemRules, stored: unknown, temporary: number)
   return { data: { ...stored, [rule.field]: { ...block, temporary: grant.take } }, hp: { current, max, temp: grant.take } };
 }
 
+const HP_NOT_YOURS = 'You do not have permission to update this character\'s HP';
+const HIT_DICE_NOT_YOURS = 'You do not have permission to spend this character\'s hit dice';
+const NOT_IN_THIS_CAMPAIGN = 'Character is not in this campaign';
+
+/** What a change of a character by an event names of it, which is kept while the change waits: never its sheet, which each attempt reads afresh. */
+const NAMED = { id: true, userId: true, campaignId: true, gameSystem: true } satisfies Prisma.CharacterSelect;
+type Named = Pick<Character, keyof typeof NAMED>;
+
+/** How a change of a character's sheet waits: a member's own changes of it in the order they were sent. */
+const inLine = (characterId: string) => ({ ...LIVE_CHANGE, line: `character:${characterId}` });
+/** Why a member may not change a character of their campaign's, or null: it is theirs, or they are the GM; a spectator changes none. */
+function changeRefusal(role: string | undefined, userId: string | undefined, character: Named, notYours: string): string | null {
+  // A spectator is watching, not playing: not even a character they own,
+  // since a token bound to it follows the sheet on every screen. The GM
+  // can still cover for them.
+  if (role === undefined || role === 'SPECTATOR') return refusalFor(role, 'Spectators cannot change a character');
+  return character.userId !== userId && role !== 'GM' ? notYours : null;
+}
+
 /**
- * The character `characterId` names, when this socket may change it: one of
- * its campaign's, as the REST routes judge it, and the socket's own unless
- * it is the GM's; a spectator changes none. Otherwise the refusal is sent,
- * `notYours` to a player on someone else's character, and the answer is null.
+ * The character `characterId` names, when `member` may change it: one of
+ * their campaign's, as the REST routes judge it (changeRefusal). Otherwise the
+ * refusal is sent, `notYours` to a player on someone else's character, and the
+ * answer is null. Asked again under the character's lock (lockedToChange).
  */
-async function characterToChange(socket: AuthenticatedSocket, campaignId: string, characterId: string, notYours: string): Promise<Character | null> {
-  const character = await prisma.character.findUnique({ where: { id: characterId } });
+async function characterToChange(socket: AuthenticatedSocket, member: MapMember, characterId: string, notYours: string): Promise<Named | null> {
+  const character = await prisma.character.findUnique({ where: { id: characterId }, select: NAMED });
   if (!character) {
     socket.emit('error', { message: 'Character not found' });
     return null;
   }
-  if (!(await characterInCampaign(character, campaignId))) {
-    socket.emit('error', { message: 'Character is not in this campaign' });
+  if (!(await characterInCampaign(character, member.campaignId))) {
+    socket.emit('error', { message: NOT_IN_THIS_CAMPAIGN });
     return null;
   }
-  // A spectator is watching, not playing: not even a character they own,
-  // since a token bound to it follows the sheet on every screen. The GM
-  // can still cover for them.
-  if (socket.role === 'SPECTATOR') {
-    socket.emit('error', { message: 'Spectators cannot change a character' });
-    return null;
-  }
-  if (character.userId !== socket.userId && socket.role !== 'GM') {
-    socket.emit('error', { message: notYours });
+  const refused = changeRefusal(member.role, member.userId, character, notYours);
+  if (refused) {
+    socket.emit('error', { message: refused });
     return null;
   }
   // A sheet of an installed game system the server cannot read is not changed.
@@ -185,14 +203,19 @@ async function characterToChange(socket: AuthenticatedSocket, campaignId: string
  * read on before the lock. Throws GameSystemChanged, which undoes the
  * transaction, when the character is on another system now: the removal of
  * its package converted it to a Flexible sheet, which the change would
- * otherwise write a package's key into. Null when the character is gone.
+ * otherwise write a package's key into. A refusal when the character is gone,
+ * or `member` may not change it by now: their role, or the campaign the
+ * character is in, may have changed while they waited (roleNow).
  */
-async function lockedOnSystem(tx: Prisma.TransactionClient, character: Character): Promise<{ data: Prisma.JsonValue } | null> {
+async function lockedToChange(tx: Prisma.TransactionClient, character: Named, member: MapMember, notYours: string): Promise<{ data: Prisma.JsonValue } | Refusal> {
   await tx.$queryRaw`SELECT id FROM "Character" WHERE id = ${character.id} FOR UPDATE`;
-  const fresh = await tx.character.findUnique({ where: { id: character.id }, select: { data: true, gameSystem: true } });
-  if (fresh === null) return null;
+  const fresh = await tx.character.findUnique({ where: { id: character.id }, select: { data: true, gameSystem: true, campaignId: true } });
+  if (fresh === null) return { error: 'Character not found' };
+  if (fresh.campaignId !== member.campaignId) return { error: NOT_IN_THIS_CAMPAIGN };
+  const refused = changeRefusal(await roleNow(tx, member), member.userId, character, notYours);
+  if (refused) return { error: refused };
   if (fresh.gameSystem !== character.gameSystem) throw new GameSystemChanged();
-  return fresh;
+  return { data: fresh.data };
 }
 
 export function registerCharacterHandlers(io: Server, socket: AuthenticatedSocket): void {
@@ -206,10 +229,12 @@ export function registerCharacterHandlers(io: Server, socket: AuthenticatedSocke
       // Each change holds the character's row for a transaction, so a burst
       // of them would hold every database connection the instance has.
       if (!withinCeiling(socket, 'character.hp.update')) return;
+      const { campaignId, role } = socket;
+      const member = sentOn(socket, { campaignId, role });
 
       const { characterId, delta } = data;
 
-      if (!characterId || typeof delta !== 'number' || !Number.isFinite(delta)) {
+      if (typeof characterId !== 'string' || !characterId || typeof delta !== 'number' || !Number.isFinite(delta)) {
         socket.emit('error', { message: 'characterId (string) and delta (number) are required' });
         return;
       }
@@ -221,15 +246,15 @@ export function registerCharacterHandlers(io: Server, socket: AuthenticatedSocke
       }
 
       // The character's owner, or the GM.
-      const character = await characterToChange(socket, socket.campaignId, characterId, 'You do not have permission to update this character\'s HP');
+      const character = await characterToChange(socket, member, characterId, HP_NOT_YOURS);
       if (!character) return;
 
       // Read and written under the row's lock, afresh. Reading before the
       // lock and writing the whole sheet back undid any save that landed in
       // between; a save arriving now waits for this one instead.
-      const outcome = await prisma.$transaction(async (tx) => {
-        const fresh = await lockedOnSystem(tx, character);
-        if (!fresh) return { error: 'Character not found' } as const;
+      const outcome = await inPlaceToRead(socket.userId!, () => changeThatWaits(member.userId, async (tx) => {
+        const fresh = await lockedToChange(tx, character, member, HP_NOT_YOURS);
+        if ('error' in fresh) return fresh;
         // A Horror d100 sheet still in the shape before 1.7.0 is converted,
         // and stored converted with its hit points changed.
         const entry = systemEntry(character.gameSystem);
@@ -237,11 +262,11 @@ export function registerCharacterHandlers(io: Server, socket: AuthenticatedSocke
         // A package's sheet holds no number further below zero than its limit; a Horror d100 sheet's hit points have no lowest.
         const applied = applyHpDelta(entry.rules, read, delta, entry.kind === 'package' ? -PACKAGE_SHEET_NUMBER_MAX : -Infinity);
         if ('error' in applied) return applied;
-        await tx.character.update({ where: { id: characterId }, data: { data: toJson(applied.data) } });
+        await tx.character.update({ where: { id: characterId }, data: { data: toJson(applied.data) }, select: { id: true } });
         // Written by the package as the registry holds it: one an update has just replaced is not stored.
         await holdToLoadedPackage(tx, entry);
         return applied;
-      });
+      }, inLine(characterId)));
       if ('error' in outcome) {
         socket.emit('error', { message: outcome.error });
         return;
@@ -249,7 +274,7 @@ export function registerCharacterHandlers(io: Server, socket: AuthenticatedSocke
       const { current, max, temp } = outcome.hp;
 
       // Broadcast updated HP to all campaign members
-      io.to(socket.campaignId!).emit('character.hp.updated', {
+      io.to(campaignId).emit('character.hp.updated', {
         characterId,
         hp: { current, max, temp },
       });
@@ -259,8 +284,9 @@ export function registerCharacterHandlers(io: Server, socket: AuthenticatedSocke
         socket.emit('error', { message: GAME_SYSTEM_CHANGED.message });
         return;
       }
+      if (toldNotMade(socket, null, 'character.hp.update', error)) return;
       logger.error('character.hp.update failed', { err: error });
-      socket.emit('error', { message: 'Failed to update character HP' });
+      socket.emit('error', { message: failedTo('update character HP') });
     }
   });
 
@@ -279,42 +305,45 @@ export function registerCharacterHandlers(io: Server, socket: AuthenticatedSocke
       }
 
       if (!withinCeiling(socket, 'character.hp.temporary')) return;
+      const { campaignId, role } = socket;
+      const member = sentOn(socket, { campaignId, role });
 
       const parsed = CharacterTemporaryHpSchema.safeParse(data);
       if (!parsed.success) {
-        socket.emit('error', { message: parsed.error.issues[0]?.message ?? TEMPORARY_HP_PAYLOAD_REFUSAL });
+        socket.emit('error', { message: firstIssueMessage(parsed.error, TEMPORARY_HP_PAYLOAD_REFUSAL) });
         return;
       }
       const { characterId, temporary } = parsed.data;
 
-      const character = await characterToChange(socket, socket.campaignId, characterId, 'You do not have permission to update this character\'s HP');
+      const character = await characterToChange(socket, member, characterId, HP_NOT_YOURS);
       if (!character) return;
 
       // Under the row's lock and read afresh, for the reason given for hit
       // points above.
-      const outcome = await prisma.$transaction(async (tx) => {
-        const fresh = await lockedOnSystem(tx, character);
-        if (!fresh) return { error: 'Character not found' } as const;
+      const outcome = await inPlaceToRead(socket.userId!, () => changeThatWaits(member.userId, async (tx) => {
+        const fresh = await lockedToChange(tx, character, member, HP_NOT_YOURS);
+        if ('error' in fresh) return fresh;
         const entry = systemEntry(character.gameSystem);
         const taken = takeTemporaryHp(entry.rules, fresh.data, temporary);
         if ('error' in taken) return taken;
-        await tx.character.update({ where: { id: characterId }, data: { data: toJson(taken.data) } });
+        await tx.character.update({ where: { id: characterId }, data: { data: toJson(taken.data) }, select: { id: true } });
         await holdToLoadedPackage(tx, entry);
         return taken;
-      });
+      }, inLine(characterId)));
       if ('error' in outcome) {
         socket.emit('error', { message: outcome.error });
         return;
       }
 
-      io.to(socket.campaignId).emit('character.hp.updated', { characterId, hp: outcome.hp });
+      io.to(campaignId).emit('character.hp.updated', { characterId, hp: outcome.hp });
     } catch (error) {
       if (error instanceof GameSystemChanged) {
         socket.emit('error', { message: GAME_SYSTEM_CHANGED.message });
         return;
       }
+      if (toldNotMade(socket, null, 'character.hp.temporary', error)) return;
       logger.error('character.hp.temporary failed', { err: error });
-      socket.emit('error', { message: 'Failed to update character HP' });
+      socket.emit('error', { message: failedTo('update character HP') });
     }
   });
 
@@ -334,16 +363,18 @@ export function registerCharacterHandlers(io: Server, socket: AuthenticatedSocke
       }
 
       if (!withinCeiling(socket, 'character.hitdice.spend')) return;
+      const { campaignId, userId, role } = socket;
+      const member = sentOn(socket, { campaignId, role });
 
       const { characterId, index } = data ?? {};
 
-      if (!characterId || typeof index !== 'number' || !Number.isInteger(index) || index < 0) {
+      if (typeof characterId !== 'string' || !characterId || typeof index !== 'number' || !Number.isInteger(index) || index < 0) {
         socket.emit('error', { message: 'characterId (string) and index (integer) are required' });
         return;
       }
 
       // As for hit points: the character's owner, or the GM.
-      const character = await characterToChange(socket, socket.campaignId, characterId, 'You do not have permission to spend this character\'s hit dice');
+      const character = await characterToChange(socket, member, characterId, HIT_DICE_NOT_YOURS);
       if (!character) return;
 
       if (!systemEntry(character.gameSystem).rules.hitDice) {
@@ -353,13 +384,13 @@ export function registerCharacterHandlers(io: Server, socket: AuthenticatedSocke
 
       // Under the row's lock and read afresh, for the reason given for hit
       // points above.
-      const outcome = await prisma.$transaction(async (tx) => {
-        const fresh = await lockedOnSystem(tx, character);
-        if (!fresh) return { error: 'Character not found' } as const;
+      const outcome = await inPlaceToRead(socket.userId!, () => changeThatWaits(userId, async (tx) => {
+        const fresh = await lockedToChange(tx, character, member, HIT_DICE_NOT_YOURS);
+        if ('error' in fresh) return fresh;
         const spent = spendHitDie(fresh.data, index);
         if ('error' in spent) return spent;
         return { updated: await tx.character.update({ where: { id: characterId }, data: { data: toJson(spent.data) } }) };
-      });
+      }, inLine(characterId)));
       if ('error' in outcome) {
         socket.emit('error', { message: outcome.error });
         return;
@@ -371,19 +402,16 @@ export function registerCharacterHandlers(io: Server, socket: AuthenticatedSocke
       // narrow one of its own that nothing would listen to. No token art or
       // name changed, so nothing needs to repaint the map.
       // The sheet as each member may read it: the GM's Notes to the GM alone.
-      await emitCharacterUpdated(socket.campaignId, updated, {
-        characterId,
-        userId: socket.userId,
-        tokensChanged: false,
-      });
+      await emitCharacterUpdated(campaignId, updated, { characterId, userId });
 
     } catch (error) {
       if (error instanceof GameSystemChanged) {
         socket.emit('error', { message: GAME_SYSTEM_CHANGED.message });
         return;
       }
+      if (toldNotMade(socket, null, 'character.hitdice.spend', error)) return;
       logger.error('character.hitdice.spend failed', { err: error });
-      socket.emit('error', { message: 'Failed to spend hit die' });
+      socket.emit('error', { message: failedTo('spend hit die') });
     }
   });
 }

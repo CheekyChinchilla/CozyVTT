@@ -1,3 +1,6 @@
+/** How far each arrow goes in a list or a question: to the next or the one before, whichever way it is laid out. */
+export const ARROW_STEPS: Partial<Record<string, number>> = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 };
+
 /**
  * Where a key pressed on tab `index` of a row of `count` tabs moves the open
  * tab: the arrows to the tab before or after, round the ends, and Home and

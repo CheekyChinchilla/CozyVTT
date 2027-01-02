@@ -70,7 +70,7 @@ describe('login', () => {
     try {
       const res = await request(app).post('/api/auth/login').send({ email: 'a@b.co', password: 'whatever' });
       expect(res.status).toBe(500);
-      expect(res.body).toEqual({ error: 'Internal Server Error', message: 'An unexpected error occurred' });
+      expect(res.body).toEqual({ error: 'Internal Server Error', message: 'Failed to sign you in. Try again in a moment.' });
     } finally {
       spy.mockRestore();
     }
@@ -87,7 +87,7 @@ describe('register', () => {
         .post('/api/auth/register')
         .send({ email: 'brand-new@test.cozyvtt.local', password: 'AnotherGoodPass42!', displayName: 'New' });
       expect(res.status).toBe(500);
-      expect(res.body).toEqual({ error: 'Internal Server Error', message: 'An unexpected error occurred' });
+      expect(res.body).toEqual({ error: 'Internal Server Error', message: 'Failed to create the account. It may have been made all the same, so try to sign in before you register again.' });
     } finally {
       spy.mockRestore();
     }

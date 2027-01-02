@@ -144,15 +144,15 @@ describe('the 5E editor on a phone', () => {
     it('lets an attack\'s name box shrink beside its delete button', async () => {
       await editorOn('Combat');
       expect(classes(screen.getByLabelText('Name of attack 1'))).toContain('min-w-0');
-      expect(classes(screen.getByLabelText('Add a custom weapon property'))).toContain('min-w-0');
+      expect(classes(screen.getByLabelText('Add a custom weapon property to Spear'))).toContain('min-w-0');
     });
 
     it('puts an extra damage roll\'s "when" on a line of its own, and the row on one line from sm up', async () => {
       await editorOn('Combat');
-      const when = screen.getByLabelText('When damage roll 1 applies');
+      const when = screen.getByLabelText('When damage roll 1 of Spear applies');
       expect(classes(when.parentElement)).toEqual(expect.arrayContaining(['flex', 'flex-wrap', 'sm:flex-nowrap']));
       expect(classes(when)).toEqual(expect.arrayContaining(['min-w-0', 'basis-full', 'sm:basis-0', 'flex-1']));
-      for (const box of [screen.getByLabelText('Damage roll 1'), screen.getByLabelText('Damage type of roll 1')]) {
+      for (const box of [screen.getByLabelText('Damage roll 1 of Spear'), screen.getByLabelText('Damage type of roll 1 of Spear')]) {
         expect(classes(box)).toEqual(expect.arrayContaining(['min-w-0', 'flex-1', 'sm:flex-initial', 'w-28']));
       }
     });

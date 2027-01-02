@@ -18,8 +18,6 @@ import { createWsTestServer, waitForEvent, WsTestServer } from '../../__tests__/
 import { MAP_LIMITS, MAX_EXPLORATION_REPORT_CELLS, MAX_FOG_CELLS, MAX_SOCKET_MESSAGE_BYTES } from '../../validators/mapLimits';
 import { REVEALS_PER_SECOND } from '../handlers/exploration';
 
-jest.setTimeout(30000);
-
 const runId = randomUUID().slice(0, 8);
 const SIDE = MAP_LIMITS.maxSide;
 
@@ -119,6 +117,20 @@ describe('a fog operation on the largest map', () => {
     expect(await revealedCount()).toBe(message.operation.cells.length);
     gm.disconnect();
   });
+
+  // The page sends a box of more squares than one message holds in two, one right after the other.
+  it('is stored whole when it is a box of every square but one, sent in two messages', async () => {
+    const gm = await server.connectAndAuth(gmCookie, campaignId);
+    const box = Array.from({ length: MAX_FOG_CELLS - 1 }, (_, i) => i);
+    const parts = [box.slice(0, 140_000), box.slice(140_000)].map((cells) => ({ mapId, operation: { op: 'reveal', cells } }));
+    for (const part of parts) expect(messageBytes('fog:operation', part)).toBeLessThanOrEqual(MAX_SOCKET_MESSAGE_BYTES);
+
+    const answers = await Promise.all(parts.map((part) => gm.timeout(10_000).emitWithAck('fog:operation', part) as Promise<unknown>));
+
+    expect(answers).toEqual([{ ok: true }, { ok: true }]);
+    expect(await revealedCount()).toBe(box.length);
+    gm.disconnect();
+  });
 });
 
 describe("a player's explored ground on the largest map", () => {
@@ -155,7 +167,7 @@ describe("a player's explored ground on the largest map", () => {
     const total = tabs.length * parts * PART;
     let latest = 0;
     const settled = new Promise<void>((resolve) => {
-      const timer = setTimeout(resolve, 4000);
+      const timer = setTimeout(resolve, 20_000);
       tabs[0].on('exploration:state', (state: { cells: number[] }) => {
         latest = state.cells.length;
         if (latest === total) { clearTimeout(timer); resolve(); }

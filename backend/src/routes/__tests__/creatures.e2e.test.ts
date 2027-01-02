@@ -109,6 +109,18 @@ describe('Creature template routes', () => {
       expect(res.status).toBe(400);
     });
 
+    it('names the first problems of a stat block wrong in a great many values, and counts the rest', async () => {
+      const saves = Object.fromEntries(Array.from({ length: 500 }, (_unused, i) => [`s${i}`, 'no']));
+      const res = await gmAgent.post(`/api/campaigns/${campaignId}/creatures`).send({
+        name: 'Wrong Throughout',
+        statBlock: { ...commonerStatBlock, proficiencies: { saves } },
+      });
+
+      expect(res.status).toBe(400);
+      expect(res.body.message).toMatch(/; and [\d,]+ more$/);
+      expect((res.body.message as string).length).toBeLessThan(5_000);
+    });
+
     it('accepts a plausible derived bonus', async () => {
       // Wisdom 14 (+2) with proficiency at CR 0 (+2) is +4 Perception.
       const res = await gmAgent.post(`/api/campaigns/${campaignId}/creatures`).send({
@@ -169,7 +181,7 @@ describe('Creature template routes', () => {
         .post(`/api/campaigns/${campaignId}/creatures`)
         .send({ name: 'Strong Commoner', statBlock: { ...statBlock, gameSystem: 'FIFTH_EDITION', skills: undefined } });
       expect(fifthEdition.status).toBe(400);
-      expect(fifthEdition.body.message).toBe('statBlock.abilities.str: Too big: expected number to be <=30');
+      expect(fifthEdition.body.message).toBe('Stat block STR can be at most 30');
     });
 
     it('refuses a player who is not the GM', async () => {

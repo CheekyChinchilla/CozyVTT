@@ -1,11 +1,12 @@
 import argon2 from 'argon2';
 import crypto from 'crypto';
-import type { Response } from 'express';
 import { prisma } from '../config/database';
+import { changeThatWaits, theServerFor } from './changeThatWaits';
 import { User, PlatformRole, type Prisma } from '@prisma/client';
 import { validatePasswordStrength, validateEmail } from '../utils/validation';
 import { parseDisplayName } from '../validators/users';
 import logger from '../utils/logger';
+import { Refused } from '../utils/refused';
 
 /**
  * Authentication Service
@@ -18,7 +19,7 @@ import logger from '../utils/logger';
  * Fixed advisory-lock key for the registration path, so a concurrent signup
  * cannot race the first-admin decision. Any stable bigint; chosen once.
  */
-const REGISTRATION_LOCK_KEY = 481507_2026;
+export const REGISTRATION_LOCK_KEY = 481507_2026;
 
 const ARGON2_OPTIONS = {
   type: argon2.argon2id,
@@ -34,11 +35,8 @@ const ARGON2_OPTIONS = {
  * the server's and is answered with a fixed message, so database text never
  * reaches someone who is not signed in.
  */
-export class RegistrationError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = 'RegistrationError';
-  }
+export class RegistrationError extends Refused {
+  constructor(message: string) { super({ status: 400, error: 'Registration Failed', message }); }
 }
 
 /**
@@ -46,11 +44,8 @@ export class RegistrationError extends Error {
  * another wizard submitted at the same moment got there first, or an older
  * version's setup had already created the administrator.
  */
-export class SetupAlreadyRunError extends Error {
-  constructor() {
-    super('Setup has already been run');
-    this.name = 'SetupAlreadyRunError';
-  }
+export class SetupAlreadyRunError extends Refused {
+  constructor() { super({ status: 400, error: 'Setup Already Completed', message: 'System setup has already been completed' }); }
 }
 
 export interface RegisterInput {
@@ -96,13 +91,10 @@ export const SERVER_BUSY_MESSAGE = 'The server is busy, try again in a moment.';
 
 /**
  * No turn to hash or check a password came: too many waiting, or the wait ran
- * out. Every route that hashes answers it with 503 (answeredBusy).
+ * out.
  */
-export class ServerBusyError extends Error {
-  constructor() {
-    super(SERVER_BUSY_MESSAGE);
-    this.name = 'ServerBusyError';
-  }
+export class ServerBusyError extends Refused {
+  constructor() { super({ status: 503, error: 'Service Unavailable', message: SERVER_BUSY_MESSAGE, retryAfter: 5 }); }
 }
 
 let hashesRunning = 0;
@@ -183,18 +175,6 @@ export async function firstMatchingHash(hashes: string[], password: string): Pro
     }
     return -1;
   });
-}
-
-/**
- * Answer 503 with the busy message when `error` is ServerBusyError, and say
- * whether it did. Every route that hashes or checks a password asks this
- * first in its catch.
- */
-export function answeredBusy(res: Response, error: unknown): boolean {
-  if (!(error instanceof ServerBusyError)) return false;
-  res.setHeader('Retry-After', '5');
-  res.status(503).json({ error: 'Service Unavailable', message: SERVER_BUSY_MESSAGE });
-  return true;
 }
 
 /** A registration checked and hashed, ready to be written. */
@@ -278,7 +258,7 @@ export async function createRegisteredUser(
  */
 export async function registerUser(input: RegisterInput): Promise<User> {
   const prepared = await prepareRegistration(input);
-  return prisma.$transaction((tx) => createRegisteredUser(tx, prepared, input.isApproved ?? true));
+  return changeThatWaits(theServerFor(prepared.email), (tx) => createRegisteredUser(tx, prepared, input.isApproved ?? true));
 }
 
 /**
@@ -325,7 +305,7 @@ export async function makeDummyPasswordHash(): Promise<void> {
 
 /**
  * Check an email and password. Only the password: the account's last sign-in
- * is stamped by the route once the sign-in completes (recordSignIn in
+ * is stamped by the route once the sign-in completes (signIn in
  * routes/auth.ts), which for an account with two-factor sign-in is after the
  * code step, and never for an account still waiting for approval.
  */

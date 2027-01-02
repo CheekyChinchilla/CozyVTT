@@ -8,9 +8,11 @@
 
 import type { Token } from '@/types';
 import type { LightSource, WallSegment } from '@/types/walls';
-import { computeVisibility, type VisibilityPolygon } from '@/utils/raycasting';
+import { castSight, SIGHT_LIMITS, type VisibilityPolygon } from '@/utils/raycasting';
+import { gridSquaresToPx } from './coords';
 import { mapSizePx, type Viewport } from './layers/types';
 import { tokenCentre } from '@/utils/tokenCentre';
+import { sightRadiusInCells } from '@/utils/storedGeometry';
 
 /**
  * A visibility polygon plus its source center. The center is kept so
@@ -57,17 +59,17 @@ const NO_REACH: VisibilityPolygon = { points: [] };
 /**
  * Token center (canvas px) + sight radius (px) for a viewer token. The centre
  * is the one the server judges sight from, so what is sent and what is drawn
- * start from the same point.
+ * start from the same point. A token with no place on the map (placeOf) has
+ * no centre, and castSight sees nothing from one that is no number.
  */
 function tokenSource(token: Token, viewport: Viewport): { cx: number; cy: number; r: number } {
-  const { x, y } = tokenCentre(token, viewport.gridSize, viewport.mapHeight);
-  return { cx: x, cy: y, r: (token.sightRadius ?? 0) * viewport.gridSize };
+  const centre = tokenCentre(token, viewport.gridSize, viewport.mapHeight);
+  return { cx: centre?.x ?? NaN, cy: centre?.y ?? NaN, r: gridSquaresToPx(sightRadiusInCells(token.sightRadius), viewport.gridSize) };
 }
 
 /**
- * Compute visibility polygons for the viewer's tokens and all enabled
- * lights. Order matches the legacy render pipeline: tokens first, then
- * lights.
+ * Compute visibility polygons for the viewer's tokens and all enabled lights,
+ * keeping none of them (VisionCache).
  */
 export function computeVisionState(
   myTokens: readonly Token[],
@@ -76,43 +78,20 @@ export function computeVisionState(
   viewport: Viewport,
   options: VisionOptions = {}
 ): VisionState {
-  const { w: mapWidthPx, h: mapHeightPx } = mapSizePx(viewport);
-  const globalIllumination = options.globalIllumination ?? false;
-
-  // Line of sight is always computed; it is what every other test is clipped to.
-  const tokenSight: VisionSource[] = myTokens.map((token) => {
-    const { cx, cy } = tokenSource(token, viewport);
-    const poly = computeVisibility({ x: cx, y: cy }, wallSegments as WallSegment[], mapWidthPx, mapHeightPx, 0);
-    return { poly, cx, cy };
-  });
-
-  // Darkvision reach: a second, bounded raycast, only for a token that has any
-  // and only when it matters.
-  const tokenVision: VisionSource[] = myTokens.map((token) => {
-    const { cx, cy, r } = tokenSource(token, viewport);
-    if (globalIllumination || r <= 0) return { poly: NO_REACH, cx, cy };
-    const poly = computeVisibility({ x: cx, y: cy }, wallSegments as WallSegment[], mapWidthPx, mapHeightPx, r);
-    return { poly, cx, cy };
-  });
-
-  const lightVision: VisionSource[] = enabledLights.map((light) => {
-    const dimRadiusPx = light.dimRadius * viewport.gridSize;
-    const poly = computeVisibility({ x: light.x, y: light.y }, wallSegments as WallSegment[], mapWidthPx, mapHeightPx, dimRadiusPx);
-    return { poly, cx: light.x, cy: light.y };
-  });
-
-  return { tokenVision, tokenSight, lightVision };
+  return createVisionCache().compute(myTokens, enabledLights, wallSegments, viewport, options);
 }
 
 /**
  * Memoized visibility computation. Raycasting a source
  * against every wall is the dominant per-frame cost on lit maps, so
  * cache each source's polygon and recompute ONLY when that source's
- * position/radius changes or the wall set changes.
+ * position/radius changes, the wall set changes or the map is another size.
  *
  * Wall-set identity is the invalidation key: `useWallHistory` hands back
  * a stable array reference until a wall mutation, so a plain reference
- * check clears the whole cache exactly when geometry changes. During a
+ * check clears the whole cache exactly when geometry changes. The map's
+ * size is checked beside it: every polygon ends at the map's edges, and
+ * changing only the size keeps the same wall array. During a
  * token drag only the moved viewer token misses; all other tokens and
  * every light stay cached.
  *
@@ -133,10 +112,13 @@ interface CachedSource {
   y: number;
   r: number;
   src: VisionSource;
+  /** What casting it cost (SightCast). */
+  tests: number;
 }
 
 export function createVisionCache(): VisionCache {
   let lastWalls: readonly WallSegment[] | null = null;
+  let lastSize = { w: 0, h: 0 };
   const tokenCache = new Map<string, CachedSource>();
   const sightCache = new Map<string, CachedSource>();
   const lightCache = new Map<string, CachedSource>();
@@ -146,58 +128,61 @@ export function createVisionCache(): VisionCache {
       const { w: mapWidthPx, h: mapHeightPx } = mapSizePx(viewport);
       const globalIllumination = options.globalIllumination ?? false;
 
-      // Any wall mutation (or a map switch) replaces the array reference.
-      if (wallSegments !== lastWalls) {
+      // Any wall mutation (or a map switch) replaces the array reference;
+      // a map made wider or taller may keep it.
+      if (wallSegments !== lastWalls || mapWidthPx !== lastSize.w || mapHeightPx !== lastSize.h) {
         tokenCache.clear();
         sightCache.clear();
         lightCache.clear();
         lastWalls = wallSegments;
+        lastSize = { w: mapWidthPx, h: mapHeightPx };
       }
 
-      const seenTokens = new Set<string>();
+      /** What is in sight from a point, `r` pixels far or without end for 0: as this source was last cast, or cast now. */
+      const cast = (cache: Map<string, CachedSource>, id: string, x: number, y: number, r: number, testsAtMost: number): CachedSource => {
+        const hit = cache.get(id);
+        if (hit && hit.x === x && hit.y === y && hit.r === r) return hit;
+        const { polygon, tests } = castSight({ x, y }, wallSegments as WallSegment[], mapWidthPx, mapHeightPx, r, testsAtMost);
+        const made = { x, y, r, tests, src: { poly: polygon, cx: x, cy: y } };
+        cache.set(id, made);
+        return made;
+      };
 
       // Line of sight, keyed by position only — see VisionState.tokenSight.
+      // The tokens are looked through as the server looks through them
+      // (viewersAmong in its spirit-layer.ts): in the map's order, those on one
+      // spot once, and as many as SIGHT_LIMITS lets there be.
+      const spots = new Map<string, VisionSource>();
+      let [corners, tests] = [0, 0];
       const tokenSight: VisionSource[] = myTokens.map((token) => {
         const { cx, cy } = tokenSource(token, viewport);
-        seenTokens.add(token.id);
-        const hit = sightCache.get(token.id);
-        if (hit && hit.x === cx && hit.y === cy) return hit.src;
-        const poly = computeVisibility({ x: cx, y: cy }, wallSegments as WallSegment[], mapWidthPx, mapHeightPx, 0);
-        const src: VisionSource = { poly, cx, cy };
-        sightCache.set(token.id, { x: cx, y: cy, r: 0, src });
-        return src;
+        const spot = `${cx},${cy}`;
+        const there = spots.get(spot);
+        if (there) return there;
+        if (corners >= SIGHT_LIMITS.cornersOfMember || tests >= SIGHT_LIMITS.testsOfMember) return { poly: NO_REACH, cx, cy };
+        const made = cast(sightCache, token.id, cx, cy, 0, SIGHT_LIMITS.testsOfToken);
+        corners += made.src.poly.points.length;
+        tests += made.tests;
+        spots.set(spot, made.src);
+        return made.src;
       });
-      for (const id of sightCache.keys()) if (!seenTokens.has(id)) sightCache.delete(id);
 
       // Darkvision reach, keyed by position and radius. A change of radius
       // misses this entry only; Global Illumination folds every radius to 0,
       // so toggling it recomputes each darkvision entry once and nothing else.
-      const tokenVision: VisionSource[] = myTokens.map((token) => {
-        const { cx, cy, r: real } = tokenSource(token, viewport);
-        const r = globalIllumination ? 0 : real;
-        const hit = tokenCache.get(token.id);
-        if (hit && hit.x === cx && hit.y === cy && hit.r === r) return hit.src;
-        const poly = r <= 0
-          ? NO_REACH
-          : computeVisibility({ x: cx, y: cy }, wallSegments as WallSegment[], mapWidthPx, mapHeightPx, r);
-        const src: VisionSource = { poly, cx, cy };
-        tokenCache.set(token.id, { x: cx, y: cy, r, src });
-        return src;
+      // One that sees nothing makes nothing out in the dark.
+      const tokenVision: VisionSource[] = myTokens.map((token, i) => {
+        const { cx, cy, r } = tokenSource(token, viewport);
+        if (globalIllumination || r <= 0 || tokenSight[i].poly.points.length === 0) return { poly: NO_REACH, cx, cy };
+        return cast(tokenCache, token.id, cx, cy, r, SIGHT_LIMITS.testsOfToken).src;
       });
-      for (const id of tokenCache.keys()) if (!seenTokens.has(id)) tokenCache.delete(id);
+      const isMine = new Set(myTokens.map((token) => token.id));
+      for (const cache of [sightCache, tokenCache]) for (const id of cache.keys()) if (!isMine.has(id)) cache.delete(id);
 
-      const seenLights = new Set<string>();
-      const lightVision: VisionSource[] = enabledLights.map((light) => {
-        const r = light.dimRadius * viewport.gridSize;
-        seenLights.add(light.id);
-        const hit = lightCache.get(light.id);
-        if (hit && hit.x === light.x && hit.y === light.y && hit.r === r) return hit.src;
-        const poly = computeVisibility({ x: light.x, y: light.y }, wallSegments as WallSegment[], mapWidthPx, mapHeightPx, r);
-        const src: VisionSource = { poly, cx: light.x, cy: light.y };
-        lightCache.set(light.id, { x: light.x, y: light.y, r, src });
-        return src;
-      });
-      for (const id of lightCache.keys()) if (!seenLights.has(id)) lightCache.delete(id);
+      const lightVision: VisionSource[] = enabledLights.map((light) =>
+        cast(lightCache, light.id, light.x, light.y, gridSquaresToPx(light.dimRadius, viewport.gridSize), SIGHT_LIMITS.testsOfLight).src);
+      const shines = new Set(enabledLights.map((light) => light.id));
+      for (const id of lightCache.keys()) if (!shines.has(id)) lightCache.delete(id);
 
       return { tokenVision, tokenSight, lightVision };
     },

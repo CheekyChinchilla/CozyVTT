@@ -124,6 +124,23 @@ afterAll(async () => {
 });
 
 describe('a vibe switch drives the ambient track', () => {
+  it('says that the vibe changed where its track could not be set after it', async () => {
+    await setPeriods([{ name: 'battle', audio: trackId }]);
+    const gm = await server.connectAndAuth(gmCookie, campaignId);
+    const ask = prisma.asset.findUnique.bind(prisma.asset) as (args: never) => unknown;
+    const spy = jest.spyOn(prisma.asset, 'findUnique').mockImplementation(((args: { where: { id?: string } }) =>
+      (args.where.id === trackId ? Promise.reject(new Error('the database went away')) : ask(args as never))) as never);
+    try {
+      const refused = waitForEvent<{ message: string }>(gm, 'error');
+      gm.emit('vibe.update', { period: 'battle' });
+      expect((await refused).message).toBe('The vibe changed, but its audio track may not have. Choose the vibe again to set it.');
+      expect((await storedState()).currentVibe).toBe('battle');
+    } finally {
+      spy.mockRestore();
+      gm.disconnect();
+    }
+  });
+
   it("a period with a track starts it for the table, at the table's last volume", async () => {
     await setPeriods([{ name: 'battle', audio: trackId }, { name: 'camp', audio: null }]);
     await prisma.campaign.update({

@@ -19,8 +19,6 @@ import { toJson } from '../../utils/prisma-json';
 import { createWsTestServer, expectNoEvent, waitForEvent, WsTestServer } from '../../__tests__/helpers/websocket-test-server';
 import { setState, clearState } from '../initiativeState';
 
-jest.setTimeout(30000);
-
 const runId = randomUUID().slice(0, 8);
 const email = (name: string) => `specrecv-${name}-${runId}@test.cozyvtt.local`;
 const HIDDEN = randomUUID();
@@ -60,7 +58,7 @@ beforeAll(async () => {
   mapId = (await prisma.map.create({
     data: {
       campaignId, name: 'Recipients', imageUrl: '/api/assets/maps/x', baseLayerUrl: '/api/assets/maps/x',
-      width: 10, height: 10, gridSize: 50, annotations: [], tokens: [],
+      width: 10, height: 10, gridSize: 50, fogEnabled: false, annotations: [], tokens: [],
     },
   })).id;
   await prisma.campaign.update({ where: { id: campaignId }, data: { currentMapId: mapId } });

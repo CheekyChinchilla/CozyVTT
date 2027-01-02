@@ -119,6 +119,97 @@ describe('resizing a map', () => {
     expect(lights).toEqual([{ ...LAMP, x: 300 }]);
   });
 
+  // A wall or a light 500 squares past the edges of a small map used to be
+  // taken as far past the resized one as the picture grew.
+  it('keeps a wall and a light within 500 squares of the edges of a map made larger', async () => {
+    const far = { ...WALL, id: 'far', x1: 11000, y1: -10000, x2: 30, y2: 10 };
+    const map = await prisma.map.create({
+      data: {
+        campaignId, name: 'Closet', imageUrl: '/api/assets/maps/x', baseLayerUrl: '/api/assets/maps/x',
+        width: 1, height: 1, gridSize: 20, tokens: [], annotations: [],
+        wallSegments: toJson([far, { ...WALL, id: 'text', x1: '1e308', y1: 5, x2: '-1e308', y2: 'a' }]), lights: toJson([{ ...LAMP, x: -10000, y: 11000 }]),
+      },
+    });
+    expect((await edit(map.id, { width: 20, height: 10 })).status).toBe(200);
+    const { walls, lights } = await stored(map.id);
+    expect(walls).toEqual([
+      { ...far, x1: 10400, y1: -4371, x2: 600, y2: 100 },
+      // Nowhere, with an end that gives no number, and still two numbers.
+      { ...WALL, id: 'text', x1: Number.MAX_SAFE_INTEGER, y1: 50, x2: -Number.MAX_SAFE_INTEGER, y2: 'a' },
+    ]);
+    expect(lights).toEqual([{ ...LAMP, x: -10000, y: 10200 }]);
+  });
+
+  it('leaves a wall and a light past that where they are when the map keeps its size', async () => {
+    const map = await prisma.map.create({
+      data: {
+        campaignId, name: 'Closet', imageUrl: '/api/assets/maps/x', baseLayerUrl: '/api/assets/maps/x',
+        width: 1, height: 1, gridSize: 20, tokens: [], annotations: [],
+        wallSegments: toJson([{ ...WALL, x1: 90000 }]), lights: toJson([{ ...LAMP, y: -90000 }]),
+      },
+    });
+    expect((await edit(map.id, { name: 'Cupboard', width: 1, gridSize: 20 })).status).toBe(200);
+    expect(await stored(map.id)).toEqual({ walls: [{ ...WALL, x1: 90000 }], lights: [{ ...LAMP, y: -90000 }] });
+  });
+
+  // Brought in side by side, that end would be at 30000, 5000, and the wall
+  // would cross the map along another line than the one it is drawn on.
+  it('shortens a wall that reaches too far out along its own line', async () => {
+    const wall = { ...WALL, x1: 100, y1: 100, x2: 20000, y2: 5000 };
+    const map = await prisma.map.create({
+      data: {
+        campaignId, name: 'Closet', imageUrl: '/api/assets/maps/x', baseLayerUrl: '/api/assets/maps/x',
+        width: 10, height: 10, gridSize: 50, tokens: [], annotations: [], wallSegments: toJson([wall]),
+      },
+    });
+    expect((await edit(map.id, { width: 100 })).status).toBe(200);
+    const { walls } = await stored(map.id);
+    expect(walls).toEqual([{ ...wall, x1: 1000, x2: 30000, y2: 814 }]);
+    // Where the wall leaves the map, at its right edge: 1000, 100 to 200000, 5000 by scale alone.
+    const [{ x1, y1, x2, y2 }] = walls;
+    expect(y1 + ((5000 - x1) * (y2 - y1)) / (x2 - x1)).toBeCloseTo(100 + (4000 * 4900) / 199000, 0);
+  });
+
+  // Maps from before the limit of 500 squares can be wider than any made now:
+  // this one is 300,000 pixels across.
+  describe('stored larger than a map may be now', () => {
+    const wall = { ...WALL, x1: 260000, y1: 1000, x2: 299000, y2: 72000 };
+    const lamp = { ...LAMP, x: 280000, y: 36000 };
+    const oversized = async () => (await prisma.map.create({
+      data: {
+        campaignId, name: 'Old road', imageUrl: '/api/assets/maps/x', baseLayerUrl: '/api/assets/maps/x',
+        width: 2500, height: 600, gridSize: 120, tokens: [], annotations: [], wallSegments: toJson([wall]), lights: toJson([lamp]),
+      },
+    })).id;
+
+    it('moves its walls and lights down alone when its height alone changes', async () => {
+      const mapId = await oversized();
+      expect((await edit(mapId, { height: 500 })).status).toBe(200);
+      expect(await stored(mapId)).toEqual({ walls: [{ ...wall, y1: 833, y2: 60000 }], lights: [{ ...lamp, y: 30000 }] });
+    });
+
+    it('scales them as far as its new edge with the grid size', async () => {
+      const mapId = await oversized();
+      expect((await edit(mapId, { gridSize: 150 })).status).toBe(200);
+      expect(await stored(mapId)).toEqual({
+        walls: [{ ...wall, x1: 325000, y1: 1250, x2: 373750, y2: 90000 }], lights: [{ ...lamp, x: 350000, y: 45000 }],
+      });
+    });
+  });
+
+  it('leaves a side that keeps its size as it is, however far out a wall or a light stands', async () => {
+    const wall = { ...WALL, x1: 90000.5, y1: 10, x2: 5, y2: 10 };
+    const map = await prisma.map.create({
+      data: {
+        campaignId, name: 'Closet', imageUrl: '/api/assets/maps/x', baseLayerUrl: '/api/assets/maps/x',
+        width: 1, height: 1, gridSize: 20, tokens: [], annotations: [],
+        wallSegments: toJson([wall]), lights: toJson([{ ...LAMP, x: -90000, y: 10 }]),
+      },
+    });
+    expect((await edit(map.id, { height: 2 })).status).toBe(200);
+    expect(await stored(map.id)).toEqual({ walls: [{ ...wall, y1: 20, y2: 20 }], lights: [{ ...LAMP, x: -90000, y: 20 }] });
+  });
+
   it('leaves walls and lights alone for any other change', async () => {
     const mapId = await newMap();
     expect((await edit(mapId, { name: 'Great Hall', feetPerSquare: 10 })).status).toBe(200);

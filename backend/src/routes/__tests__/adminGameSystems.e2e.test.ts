@@ -30,7 +30,7 @@ import type { SystemPackage } from '../../validators/systemPackage/schema';
 import * as reader from '../../validators/systemPackage/read';
 import { PACKAGE_MAX_BYTES } from '../../validators/game-systems/sheetLimits';
 import { BUILT_IN_SYSTEM_IDS } from '../../utils/rules/systemRules';
-import { PACKAGE_FILE_READ_MS } from '../../services/installedGameSystems';
+import { PACKAGE_FILE_READ_MS, SYSTEM_LOCK } from '../../services/installedGameSystems';
 import { ADMIN_MFA_POLICY_MESSAGE, resetAdminMfaPolicyCache } from '../../services/adminMfaPolicy';
 import { MFA_ENROLMENT_REQUIRED } from '../../middleware/adminMfa';
 import logger from '../../utils/logger';
@@ -1125,9 +1125,11 @@ describe('while something on the system is being saved', () => {
   const busy = { error: 'Conflict', message: 'Something on this game system is being saved right now. Nothing was changed. Try again in a moment.' };
 
   it('an update, a disable and a removal wait a moment, then say to try again, and change nothing', async () => {
+    expect(SYSTEM_LOCK.waitMs).toBe(3_000);
     const id = await imported();
     const before = await stored(id);
     const close = await openWriteOn(id);
+    const shorter = jest.replaceProperty(SYSTEM_LOCK, 'waitMs', 300);
     try {
       const updated = await send(admin, 'put', `${ROOT}/${id}`, fileOf(id, (pkg) => { pkg.version = '1.1.0'; }));
       expect({ status: updated.status, body: updated.body }).toEqual({ status: 409, body: busy });
@@ -1141,6 +1143,7 @@ describe('while something on the system is being saved', () => {
       expect(await stored(id)).toEqual(before);
       expect((await logged(id)).length).toBe(1);
     } finally {
+      shorter.restore();
       await close();
     }
 

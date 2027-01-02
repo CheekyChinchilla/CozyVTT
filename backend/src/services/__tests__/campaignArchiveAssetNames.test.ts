@@ -20,7 +20,8 @@ process.env.UPLOAD_DIR = UPLOAD_DIR;
 
 import { randomUUID } from 'crypto';
 import { importCampaign } from '../campaignImporter';
-import { prepareCampaignExport, assetEntryName } from '../campaignExporter';
+import { assetEntryName } from '../campaignArchiveAssets';
+import { prepareCampaignExport } from '../campaignExporter';
 import { MAX_ARCHIVE_NAME_BYTES } from '../../utils/archive';
 import { storedFilePath } from '../../utils/storedPath';
 import { MAX_EXTENSION_LENGTH, MAX_ORIGINAL_NAME_LENGTH } from '../../validators/assets';

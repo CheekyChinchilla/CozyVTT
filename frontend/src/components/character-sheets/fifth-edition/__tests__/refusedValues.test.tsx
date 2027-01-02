@@ -53,19 +53,19 @@ describe('the boxes', () => {
   it('hold an attack\'s further damage lines to the lengths a sheet keeps', () => {
     open({ attacks: [{ ...spear, additionalDamage: [{ label: '', damageRoll: '', damageType: '' }] }] });
     tab(/Combat/);
-    expect(screen.getByLabelText('When damage roll 1 applies')).toHaveAttribute('maxLength', '60');
-    expect(screen.getByLabelText('Damage roll 1')).toHaveAttribute('maxLength', '60');
-    expect(screen.getByLabelText('Damage type of roll 1')).toHaveAttribute('maxLength', '40');
+    expect(screen.getByLabelText('When damage roll 1 of Spear applies')).toHaveAttribute('maxLength', '60');
+    expect(screen.getByLabelText('Damage roll 1 of Spear')).toHaveAttribute('maxLength', '60');
+    expect(screen.getByLabelText('Damage type of roll 1 of Spear')).toHaveAttribute('maxLength', '40');
   });
 
   it('stop adding properties to an attack that has as many as a sheet keeps', () => {
     const properties = Array.from({ length: FIFTH_EDITION_WEAPON_PROPERTIES_MAX }, (_, i) => `rune ${i}`);
     open({ attacks: [{ ...spear, properties }] });
     tab(/Combat/);
-    expect(screen.getByRole('button', { name: 'finesse' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Add' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'finesse, Spear' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /^Add property to / })).toBeDisabled();
     // One already on can still be taken off.
-    expect(screen.getByRole('button', { name: 'rune 0 ×' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Remove rune 0 from Spear' })).toBeEnabled();
   });
 
   it('keep the spell save DC other bonus from taking the DC below 1', () => {
@@ -189,6 +189,43 @@ describe('saving', () => {
   });
 });
 
+describe('a box with a message under it', () => {
+  it('is described by that message', () => {
+    open({
+      armorClass: 0,
+      hp: { maximum: 0, current: 0, temporary: 0 },
+      hitDice: [{ class: '', die: 'd10', maximum: 1, remaining: 1 }],
+      attacks: [{ ...spear, name: '' }],
+      inventory: [{ name: '', quantity: 1 }],
+      stats: { ...stats, wisdom: { score: 1, modifier: -5 } },
+      spellcasting: { ability: 'Wisdom', spellSaveDCOtherBonus: -10, spells: [{ level: 1, name: '', prepared: false, ritual: false, concentration: false }] },
+    });
+    fireEvent.change(screen.getByLabelText('Other bonus to Perception'), { target: { value: '-20' } });
+    pressSave();
+
+    const boxes: [RegExp, string[]][] = [
+      [/Stats/, ['Other bonus to passive Perception']],
+      [/Combat/, ['Armor Class', 'Maximum hit points', 'Class of hit dice 1', 'Name of attack 1']],
+      [/Spells/, ['Spell save DC other bonus', 'Name of spell 1']],
+      [/Inventory/, ['Name of item 1']],
+    ];
+    for (const [name, labels] of boxes) {
+      tab(name);
+      for (const label of labels) {
+        const box = screen.getByLabelText(label);
+        expect(box, label).toHaveAttribute('aria-invalid', 'true');
+        expect(box, label).toHaveAccessibleDescription(/\S/);
+      }
+    }
+    tab(/Stats/);
+    const score = screen.getByLabelText('Strength score');
+    expect(score).not.toHaveAttribute('aria-invalid', 'true');
+    fireEvent.change(score, { target: { value: '99' } });
+    expect(score).toHaveAttribute('aria-invalid', 'true');
+    expect(score).toHaveAccessibleDescription(/\S/);
+  });
+});
+
 describe('what Save named', () => {
   it('goes once the spell save DC is fixed by raising the ability', () => {
     // Wisdom 1 (-5), other -5: 8 + 2 - 5 - 5 = 0.
@@ -213,12 +250,15 @@ describe('what Save named', () => {
 
   it('does not come back when the save then fails', async () => {
     const onSave = open({ race: '' });
-    onSave.mockRejectedValueOnce(new Error('offline'));
+    const answered = Promise.reject(new Error('offline'));
+    onSave.mockReturnValueOnce(answered);
     pressSave();
     fireEvent.change(screen.getByLabelText('Race'), { target: { value: 'Dwarf' } });
     pressSave();
 
-    await waitFor(() => expect(screen.getByText('Failed to save character. Please try again.')).toBeInTheDocument());
+    await waitFor(() => expect(onSave).toHaveBeenCalled());
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled());
+    await expect(answered).rejects.toThrow('offline');
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
