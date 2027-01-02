@@ -22,6 +22,7 @@ import { prisma, createTestUser, cleanupUsers, TEST_PASSWORD } from '../../__tes
 import { writeZip } from '../../__tests__/helpers/zipFixtures';
 import { importCampaign } from '../../services/campaignImporter';
 import { getBlankTemplate } from '../../utils/character-templates';
+import { DRAWING_ORDER } from '../../services/mapDrawings';
 import { sheetIssues, validateCharacterData } from '../../validators/game-systems';
 import { systemEntry } from '../../game-systems/registry';
 import { readJsonObject } from '../../utils/prisma-json';
@@ -255,7 +256,7 @@ describe('a campaign archive an older version exported', () => {
 
     const map = await prisma.map.findFirstOrThrow({ where: { campaignId: result.campaignId } });
     expect((map.tokens as Array<{ statBlock?: { gameSystem?: string } }>).map((t) => t.statBlock?.gameSystem)).toEqual(['HORROR_D100']);
-    const drawings = await prisma.mapDrawing.findMany({ where: { mapId: map.id }, orderBy: { sortKey: 'asc' }, select: { audience: true, authorId: true } });
+    const drawings = await prisma.mapDrawing.findMany({ where: { mapId: map.id }, orderBy: [...DRAWING_ORDER], select: { audience: true, authorId: true } });
     // The GM's share is written as the importing GM's, the players' with no author.
     expect(drawings).toEqual([{ audience: 'GM', authorId: gmId }, { audience: 'ALL', authorId: gmId }, { audience: 'ALL', authorId: null }]);
   });
