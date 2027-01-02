@@ -209,7 +209,7 @@ export async function prepareCampaignExport(
   const manifest = JSON.stringify({
     formatVersion: 1,
     exportedAt: new Date().toISOString(),
-    exportedFrom: `CozyVTT v${process.env.npm_package_version || '1.9.0'}`,
+    exportedFrom: `CozyVTT v${process.env.npm_package_version || '1.10.0'}`,
     campaignName: campaign.name,
     gameSystem: campaign.gameSystem || 'NONE',
     ...counts,
