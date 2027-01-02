@@ -21,7 +21,7 @@
   "dependencies": {
     "@tanstack/react-query": "^5.108.11",
     "axios": "^1.23.0",
-    "framer-motion": "^15.0.3",
+    "framer-motion": "^15.0.4",
     "lucide-react": "^1.96.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
