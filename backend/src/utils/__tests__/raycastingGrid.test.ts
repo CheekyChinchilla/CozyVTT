@@ -15,7 +15,6 @@ import { castSight, computeVisibility, SIGHT_LIMITS, type Point, type Visibility
 import { WallGrid } from '../spatialIndex';
 import type { WallSegment, WallType } from '../../types/walls';
 import { WallsByCell } from '../../__tests__/helpers/wallsByCell';
-import { costMs } from '../../__tests__/helpers/costOfWork';
 
 interface Seg { ax: number; ay: number; bx: number; by: number }
 
@@ -296,15 +295,6 @@ describe('the grid one cast keeps until its last ray', () => {
   });
 });
 
-/** The fastest of five runs, in milliseconds, so one slow tick does not decide. */
-function fastest(fn: () => void): number {
-  let best = Infinity;
-  for (let i = 0; i < 5; i++) {
-    best = Math.min(best, costMs(fn));
-  }
-  return best;
-}
-
 describe('what sight costs as walls are added', () => {
   /** Walls on grid lines at the same density as each other: the map grows with them. */
   function mapWith(count: number): { walls: WallSegment[]; width: number; height: number } {
@@ -327,10 +317,10 @@ describe('what sight costs as walls are added', () => {
   it('grows about as fast as the walls do, not as their square', () => {
     const small = mapWith(200);
     const large = mapWith(2000);
-    const smallMs = fastest(() => computeVisibility({ x: small.width / 2, y: small.height / 2 }, small.walls, small.width, small.height, 0));
-    const largeMs = fastest(() => computeVisibility({ x: large.width / 2, y: large.height / 2 }, large.walls, large.width, large.height, 0));
-    // Ten times the walls: testing every wall from every ray costs about a
-    // hundred times as much and more; walking the grid, a few times as much.
-    expect(largeMs).toBeLessThan(smallMs * 25 + 5);
+    const testsOf = (map: typeof small) => castSight({ x: map.width / 2, y: map.height / 2 }, map.walls, map.width, map.height, 0).tests;
+    // Counted in the walls each ray was tested against, which is the same on
+    // every machine. Ten times the walls: testing every wall from every ray
+    // costs about a hundred times as much; walking the grid, far less.
+    expect(testsOf(large)).toBeLessThan(testsOf(small) * 25);
   });
 });
